@@ -621,6 +621,34 @@ async function handleApi(req, res, url) {
     return ok(res, { nickname: player.nickname });
   }
 
+  const delMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)\/delete$/);
+  if (delMatch && method === 'POST') {
+    if (!requireAdmin(req, url, res)) return;
+    const playerId = delMatch[1];
+    const player = db.get('SELECT id, nickname FROM players WHERE id = ?', playerId);
+    if (!player) return fail(res, 404, '玩家不存在');
+    const time = Date.now();
+    db.transaction(() => {
+      // 停在他车位上的别人的车：先结算收益并取回，腾空车位
+      for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
+        WHERE s.playerId = ? AND c.playerId != ?`, playerId, playerId)) {
+        settleCar(car, time);
+        releaseCar(car.id);
+      }
+      // 他自己的车（无论停在哪）：直接移除（账号删除后收益无意义）
+      db.run('DELETE FROM cars WHERE playerId = ?', playerId);
+      db.run('DELETE FROM slots WHERE playerId = ?', playerId);
+      db.run('DELETE FROM sessions WHERE playerId = ?', playerId);   // 立即踢下线
+      db.run('DELETE FROM ledger WHERE playerId = ?', playerId);
+      db.run('DELETE FROM messages WHERE "to" = ? OR "from" = ?', playerId, playerId);
+      db.run('UPDATE invites SET usedBy = NULL WHERE usedBy = ?', playerId);  // 邀请码回收复用
+      db.run('DELETE FROM players WHERE id = ?', playerId);
+      trimHistory('ledger', 800);
+    });
+    sendSse({ type: 'refresh' });
+    return ok(res, { nickname: player.nickname });
+  }
+
   let match = pathname.match(/^\/api\/admin\/players\/([^/]+)\/reset$/);
   if (match && method === 'POST') {
     if (!requireAdmin(req, url, res)) return;

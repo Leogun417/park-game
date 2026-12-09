@@ -448,7 +448,8 @@ function renderAdminPage() {
       ' <button class="btn adm-adjust" data-pid="' + p.id + '">+</button>' +
       ' <button class="btn adm-adjust" data-pid="' + p.id + '" data-neg="1">−</button></td>' +
       '<td><button class="btn adm-resetpin" data-pid="' + p.id + '">重置PIN</button> ' +
-      '<button class="btn danger adm-reset" data-pid="' + p.id + '">重置</button></td></tr>';
+      '<button class="btn danger adm-reset" data-pid="' + p.id + '">重置</button> ' +
+      '<button class="btn danger adm-delete" data-pid="' + p.id + '" data-nick="' + p.nickname + '">删除</button></td></tr>';
   });
   if (!overview.players || !overview.players.length) {
     html += '<tr><td colspan="6" class="sub">还没有玩家</td></tr>';
@@ -770,6 +771,17 @@ function bind() {
       try {
         await api('/api/admin/reset-pin', { method: 'POST', body: { playerId: pinBtn.dataset.pid } });
         toast('PIN 已重置');
+      } catch (err) { toast(err.message, true); }
+    } else if (t.closest('.adm-delete')) {
+      const del = t.closest('.adm-delete');
+      const nick = del.dataset.nick;
+      const typed = prompt('危险操作！将永久删除账号「' + nick + '」的全部数据：\n金币、车辆、车位、流水、登录态，且不可恢复。\n如确认，请输入该玩家昵称：');
+      if (typed === null) return;
+      if (typed.trim() !== nick) { toast('昵称不匹配，已取消', true); return; }
+      try {
+        await api('/api/admin/players/' + del.dataset.pid + '/delete', { method: 'POST', body: {} });
+        toast('账号「' + nick + '」已删除');
+        await refreshAdminView();
       } catch (err) { toast(err.message, true); }
     } else if (reset) {
       if (!confirm('确认重置该玩家？将清空金币、车辆和流水。')) return;
