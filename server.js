@@ -27,6 +27,9 @@ const TOKEN_TTL = 30 * 24 * 3600 * 1000;
 const NICKNAME_COOLDOWN = 30 * 24 * 3600 * 1000;
 const PARK_COOLDOWN = 60 * 1000;
 const TICKET_COOLDOWN = 30 * 1000;
+const REPORT_MIN_PARKED = 2 * 60 * 60 * 1000;   // 停满 2 小时可被举报
+const REPORT_DAILY_LIMIT = 5;                   // 每人每天计分举报上限
+const REPORT_REWARD_RATES = [0.03, 0.024, 0.018, 0.012, 0.006];  // 前5名按现金比例，依次递减
 
 // 车型：按真实落地价梯度排列。收益系数由车价和难度曲线自动推导：
 // 车价越高，8 小时收益占车价的比例越低（85% → 6.5%），形成“先易后难”。
@@ -71,6 +74,8 @@ MODELS.forEach(m => {
 // ---------------- 存储层 ----------------
 
 const db = openStore(DATA_DIR);
+try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
+setInterval(() => { try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); } }, 60 * 1000);
 
 function uid(prefix) {
   return prefix + '_' + crypto.randomBytes(12).toString('hex');
@@ -249,6 +254,38 @@ function closeStream(token) {
       res.end();
     }
   }
+}
+
+// 昨日举报榜奖励：前5名按现金百分比递减发放（见 REPORT_REWARD_RATES 常量）
+function settleReportRewards(now) {
+  const y = new Date(now - 24 * 60 * 60 * 1000);
+  const yKey = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+  const last = db.get("SELECT value FROM meta WHERE key = 'reportRewardDay'")?.value;
+  if (last === yKey) return;
+  const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
+  const rows = db.all(`SELECT reporterId, count(*) AS c FROM reports
+    WHERE createdAt >= ? AND createdAt < ? GROUP BY reporterId
+    ORDER BY c DESC, createdAt ASC LIMIT 5`, yStart, yStart + 24 * 60 * 60 * 1000);
+  if (!rows.length) {
+    db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
+    return;
+  }
+  const rewarded = [];
+  db.transaction(() => {
+    rows.forEach((row, i) => {
+      const rate = REPORT_REWARD_RATES[i] || 0;
+      const p = db.get("SELECT id, nickname, coins FROM players WHERE id = ? AND status = 'active'", row.reporterId);
+      if (!p || rate <= 0) return;
+      const reward = Math.floor(p.coins * rate);
+      if (reward <= 0) return;
+      db.run('UPDATE players SET coins = coins + ? WHERE id = ?', reward, p.id);
+      pushLedger(p.id, 'REPORT_REWARD', reward, 'daily-' + yKey, now);
+      rewarded.push({ rank: i + 1, nickname: p.nickname, reports: row.c, reward });
+    });
+    db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
+    trimHistory('ledger', 800);
+  });
+  if (rewarded.length) sendSse({ type: 'report-reward', list: rewarded });
 }
 
 setInterval(() => {
@@ -524,6 +561,47 @@ async function handleApi(req, res, url) {
     return ok(res, { fine, event });
   }
 
+  // 举报：效果等同车位主贴条（车主按贴条罚款），但车位主本应得的收益充公
+  if (pathname === '/api/report' && method === 'POST') {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const slot = db.get('SELECT * FROM slots WHERE id = ?', String(b.slotId || ''));
+    if (!slot) return fail(res, 400, '车位不存在');
+    const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
+    if (!car || (b.carId && b.carId !== car.id)) return fail(res, 409, '车位上的车辆已变化');
+    if (car.playerId === player.id) return fail(res, 400, '不能举报自己的车');
+    const time = Date.now();
+    if (time - car.parkedAt < REPORT_MIN_PARKED) {
+      const left = Math.ceil((REPORT_MIN_PARKED - (time - car.parkedAt)) / 60000);
+      return fail(res, 400, '该车停放未满 2 小时（还差 ' + left + ' 分钟）');
+    }
+    const dayStart = new Date(time); dayStart.setHours(0, 0, 0, 0);
+    const usedToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
+      player.id, dayStart.getTime()).c;
+    if (usedToday >= REPORT_DAILY_LIMIT) {
+      return fail(res, 429, '今日举报次数已达上限（' + REPORT_DAILY_LIMIT + ' 次）');
+    }
+    const fine = db.transaction(() => {
+      const amount = Math.floor((car.accruedCoin + settleCar(car, time)) * TICKET_RATE);
+      if (amount > 0) {
+        db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
+        pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time);
+        // 车位主本应得的罚款收益充公：不转账、不记账，谁都得不到
+      }
+      releaseCar(car.id);
+      db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
+      db.run('INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)',
+        uid('r'), player.id, car.playerId, slot.playerId, slot.id, time);
+      trimHistory('ledger', 800);
+      return amount;
+    });
+    const event = { ...movement(slot, car, 'out', 'report'), by: player.nickname };
+    sendSse(event);
+    sendSse({ type: 'ticketed', by: player.nickname + '（举报）', fine, message: '你的车被其他玩家举报赶走，罚款已充公' }, car.playerId);
+    return ok(res, { fine, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
+  }
+
   if (pathname === '/api/cars' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
@@ -554,13 +632,19 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/leaderboard' && method === 'GET') {
     if (!requireUser(req, url, res)) return;
-    const rows = db.all("SELECT id, nickname, coins FROM players WHERE status = 'active' ORDER BY coins DESC, createdAt, id LIMIT 20");
-    const list = rows.map((p, i) => {
+    const players = db.all("SELECT id, nickname, coins, createdAt FROM players WHERE status = 'active'");
+    const withAsset = players.map(p => {
+      const asset = p.coins + db.all('SELECT modelId FROM cars WHERE playerId = ?', p.id)
+        .reduce((sum, c) => sum + modelOf(c).price, 0);
       const models = db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', p.id).map(modelOf);
       const best = models.sort((x, y) => y.price - x.price)[0] || MODELS[0];
-      return { ...p, rank: i + 1, bestModel: best.name };
+      return { id: p.id, nickname: p.nickname, coins: p.coins, asset, bestModel: best.name, createdAt: p.createdAt };
     });
-    return ok(res, { list });
+    const cash = [...withAsset].sort((a, b) => b.coins - a.coins || a.createdAt - b.createdAt)
+      .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
+    const asset = [...withAsset].sort((a, b) => b.asset - a.asset || a.createdAt - b.createdAt)
+      .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
+    return ok(res, { cash, asset });
   }
 
   if (pathname === '/api/ledger' && method === 'GET') {

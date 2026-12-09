@@ -136,7 +136,7 @@ async function loadAll() {
       slots = slotsD.slots;
       if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
     }
-    rank = rankD.list;
+    rank = rankD;
     ledger = ledgerD.list;
     messages = msgD.list;
     updateHeader();
@@ -225,6 +225,11 @@ function connectSse() {
       if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
     } else if (d.type === 'income') {
       toast('停车收益 +' + d.amount + ' 金币');
+    } else if (d.type === 'report-reward') {
+      (d.list || []).forEach(w => {
+        if (w.nickname === me.nickname) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
+      });
+      scheduleRefresh();
     } else if (d.type === 'ticketed') {
       toast(d.by + ' 贴了你的条' + (d.fine ? '，罚金 ' + d.fine : '') + (d.message ? ' · ' + d.message : ''));
     } else if (d.type === 'adjust') {
@@ -374,16 +379,22 @@ function renderGarage() {
 }
 
 function renderRank() {
-  let html = '<h2>金币排行榜</h2>';
-  if (!rank.length) return $('#tab-rank').innerHTML = html + '<div class="empty-state">还没有玩家</div>';
-  html += '<div class="card"><table><thead><tr><th>排名</th><th>昵称</th><th>金币</th><th>最好的车</th></tr></thead><tbody>';
-  rank.forEach(r => {
-    html += '<tr><td>' + (r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1] : r.rank) + '</td>' +
-      '<td>' + esc(r.nickname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-      '<td><b>' + r.coins.toLocaleString('zh-CN') + '</b></td><td>' + esc(r.bestModel) + '</td></tr>';
-  });
-  html += '</tbody></table></div>';
-  $('#tab-rank').innerHTML = html;
+  if (!rank || !rank.cash) return $('#tab-rank').innerHTML = '<h2>排行榜</h2><div class="empty-state">还没有玩家</div>';
+  const fmt = n => n.toLocaleString('zh-CN');
+  const board = (title, unit, list, valueKey) => {
+    let html = '<h2>' + title + '</h2><div class="card"><table><thead><tr><th>排名</th><th>昵称</th><th>最好的车</th><th>' + unit + '</th></tr></thead><tbody>';
+    list.forEach(r => {
+      html += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
+        '<td>' + esc(r.nickname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
+        '<td>' + esc(r.bestModel) + '</td><td><b>' + fmt(r[valueKey]) + '</b></td></tr>';
+    });
+    html += '</tbody></table></div>';
+    return html;
+  };
+  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆价值。每日凌晨结算举报榜：前 5 名按当日现金 ' +
+    '3% / 2.4% / 1.8% / 1.2% / 0.6% 获得奖励。</p>';
+  $('#tab-rank').innerHTML = board('现金排行榜', '现金', rank.cash, 'coins') +
+    board('总资产排行榜', '总资产', rank.asset, 'asset') + note;
 }
 
 const LEDGER_NAME = {
@@ -575,6 +586,14 @@ function openVehicleDetails(slot) {
     actions = '<form id="vehicle-detail-actions"><label class="dialog-field">留言（可选）<input id="ticket-msg" maxlength="80"></label>' +
       '<footer class="parking-dialog-footer"><p>贴条时划转一半收益</p>' +
       '<button class="dialog-action danger" id="ticket-confirm">贴条赶走</button></footer></form>';
+  } else {
+    const parkedMs = Date.now() - (car.parkedAt || 0);
+    const ready = parkedMs >= 2 * 60 * 60 * 1000;
+    const leftMin = Math.ceil((2 * 60 * 60 * 1000 - parkedMs) / 60000);
+    actions = '<footer class="parking-dialog-footer"><p>' + (ready
+      ? '该车已停放超过 2 小时。举报等同贴条：车主按贴条罚款，但车位主收益充公，你获得 1 次举报积分（每日计 5 次）。'
+      : '该车停放未满 2 小时，满 2 小时后可举报（还差约 ' + leftMin + ' 分钟）。') + '</p>' +
+      (ready ? '<button class="dialog-action danger" id="report-confirm">举报赶走</button>' : '') + '</footer>';
   }
 
   openModal('车辆详情',
@@ -586,6 +605,17 @@ function openVehicleDetails(slot) {
   updateVehicleDetail(slot);
   refreshVehicleDetail();
   detailTimer = setInterval(refreshVehicleDetail, 30000);
+
+  const reportBtn = $('#report-confirm');
+  if (reportBtn) reportBtn.onclick = async () => {
+    reportBtn.disabled = true;
+    try {
+      const d = await api('/api/report', { method: 'POST', body: { slotId: slot.id, carId: car.id } });
+      closeModal();
+      toast('举报成功，车主罚款 ' + d.fine.toLocaleString('zh-CN') + ' 已充公；今日剩余举报次数 ' + d.creditsLeft);
+      scheduleRefresh();
+    } catch (err) { toast(err.message, true); reportBtn.disabled = false; }
+  };
 
   if (ownCar) {
     $('#unpark-confirm').onclick = async (e) => {
