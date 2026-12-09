@@ -1,6 +1,8 @@
 const slotPositions = [29, 50, 71];
 const parkingY = 49;
 const roadY = 76;
+const gateX = 107;
+const parkedHeading = -180;
 export function escapeMarkup(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
 }
@@ -23,10 +25,11 @@ export class ParkingScene {
       </div>
       <div class="parking-details"></div>`;
         this.stage = root.querySelector('.parking-stage');
+        this.stage.style.setProperty('--parked-heading', parkedHeading + 'deg');
         this.bays = root.querySelector('.parking-bays');
         this.details = root.querySelector('.parking-details');
     }
-    show(ownerId, viewerId, slots) {
+    show(ownerId, slots) {
         if (this.ownerId !== ownerId) {
             for (const { animation, sprite } of this.movements.values()) {
                 animation.cancel();
@@ -56,7 +59,7 @@ export class ParkingScene {
             const info = car
                 ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
                 : '可停车';
-            const action = !car ? '停车' : car.playerId === viewerId ? '取车' : ownerId === viewerId ? '贴条' : '查看';
+            const action = car ? '车辆详情' : '停车';
             return `<button type="button" class="parking-detail" data-scene-slot="${escapeMarkup(slot.id)}">
         <span class="detail-index">${slot.index + 1}号位</span>
         <span class="detail-name">${subject}</span><small>${info}</small>
@@ -86,13 +89,29 @@ export class ParkingScene {
         sprite.src = event.model.image;
         sprite.alt = '';
         this.stage.append(sprite);
-        const point = (left, top, angle, offset) => ({ left: left + '%', top: top + '%', transform: `translate(-50%, -50%) rotate(${angle}deg)`, offset });
+        const approachX = x - 8;
+        const exitX = x + 12;
+        const driveTime = event.direction === 'in' ? (gateX - approachX) * 11 : (gateX - exitX) * 11;
+        const duration = driveTime + (event.direction === 'in' ? 890 : 640);
+        const point = (left, top, angle, elapsed, easing = 'linear') => ({ left: left + '%', top: top + '%', transform: `translate(-50%, -50%) rotate(${angle}deg)`,
+            offset: elapsed / duration, easing });
         const motion = event.direction === 'in'
-            ? [point(107, roadY, -90, 0), point(x + 7, roadY, -90, .56),
-                point(x, roadY - 7, 0, .76), point(x, parkingY, 0, 1)]
-            : [point(x, parkingY, 0, 0), point(x, roadY - 7, 0, .32),
-                point(x + 7, roadY, 90, .53), point(107, roadY, 90, 1)];
-        const animation = sprite.animate(motion, { duration: 1000, easing: 'ease-in-out', fill: 'both' });
+            ? [
+                point(gateX, roadY, -90, 0, 'ease-out'),
+                point(approachX, roadY, -90, driveTime),
+                point(approachX, roadY, -90, driveTime + 130, 'ease-in'),
+                point(x - 4, roadY - 2, -125, driveTime + 330),
+                point(x, roadY - 9, parkedHeading, driveTime + 570, 'ease-out'),
+                point(x, parkingY, parkedHeading, duration)
+            ]
+            : [
+                point(x, parkingY, parkedHeading, 0, 'ease-in'),
+                point(x, roadY - 11, parkedHeading, 250),
+                point(x + 4, roadY - 4, -220, 450),
+                point(exitX, roadY, -270, 640),
+                point(gateX, roadY, -270, duration)
+            ];
+        const animation = sprite.animate(motion, { duration, fill: 'both' });
         this.movements.set(event.slotId, { animation, sprite });
         this.toggleParkedCar(event.slotId, true);
         const clean = () => {
