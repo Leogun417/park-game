@@ -1,0 +1,107 @@
+# 抢车位 · 朋友局
+
+零依赖 Node 实现，单进程 + 一个 JSON 文件，适合 2 核 2G 小主机、20 来个朋友玩。
+
+## 文件
+
+```
+park-game/
+├── server.js          # 全部后端逻辑 + 静态文件托管
+├── public/
+│   ├── index.html     # 登录与页面骨架
+│   ├── app.js         # 前端交互
+│   └── style.css      # 样式
+└── data/
+    └── data.json      # 首次启动时自动生成（含初始邀请码）
+```
+
+## 本地启动
+
+```bash
+cd park-game
+node server.js
+```
+
+浏览器打开 `http://localhost:8080`。
+
+首次启动会在控制台打印 **8 个初始邀请码**和**随机生成的管理员口令**（只在控制台显示，前端没有默认值）。新朋友填「邀请码 + 昵称」注册一次，以后只填昵称就能进。如果想自己指定管理员口令，可用环境变量：
+
+```bash
+ADMIN_PIN=你的口令 node server.js
+```
+
+## 部署到云主机
+
+1. 安装 Node.js 18+（推荐 20/22）：
+
+   ```bash
+   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+   sudo apt-get install -y nodejs
+   ```
+
+2. 上传目录：
+
+   ```bash
+   scp -r park-game root@服务器IP:/opt/
+   ```
+
+3. 启动：
+
+   ```bash
+   cd /opt/park-game
+   node server.js
+   ```
+
+4. 安全组放行 **8080**，朋友访问 `http://服务器IP:8080`。
+
+5. 如果嫌 `:8080` 难看，可以把 80 转发到 8080（依然没有 HTTPS）：
+
+   ```bash
+   sudo iptables -t nat -A PREROUTING -p tcp --dport 80 -j REDIRECT --to-port 8080
+   ```
+
+### 用 systemd 守护（可选）
+
+`/etc/systemd/system/parkgame.service`：
+
+```ini
+[Unit]
+Description=Park Game
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/park-game
+Environment=ADMIN_PIN=改成你自己的口令
+ExecStart=/usr/bin/node /opt/park-game/server.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now parkgame
+sudo systemctl status parkgame
+```
+
+## 数据备份
+
+所有数据都在 `/opt/park-game/data/data.json`。加一条 crontab 每天备份、保留 7 天：
+
+```bash
+0 3 * * * mkdir -p /opt/park-game/backup && cp /opt/park-game/data/data.json /opt/park-game/backup/data.$(date +\%F).json && find /opt/park-game/backup -name 'data.*.json' -mtime +7 -delete
+```
+
+恢复时停服务，把备份文件复制回 `data/data.json`，再启动即可。
+
+## 安全提醒
+
+- 没有域名、没有 HTTPS，**不要用公共 WiFi 登录**。
+- 玩家没有口令，输入昵称即可进入，别用别人猜得到的昵称。
+- 管理员口令首次启动随机生成并存在 `data.json`，只打印到控制台；不要写进前端或公开渠道。
+- 建议 SSH 改端口、密钥登录、禁密码登录，安全组只开必要端口。
+- 邀请码一次性、30 天有效，别发到公开群里。
+- 车型图片来自 Wikimedia Commons（多为 CC BY-SA），远程引用，加载需要服务器能访问外网。

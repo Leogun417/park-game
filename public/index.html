@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抢车位 · 朋友局</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="auth" class="auth-wrap">
+  <div class="auth-card">
+    <div class="logo">🚗</div>
+    <h1>抢车位 · 朋友局</h1>
+    <p class="sub">小圈子怀旧服 · IP 直连 · 无域名</p>
+
+    <div class="auth-tabs">
+      <button type="button" data-auth="enter" class="active">进入游戏</button>
+      <button type="button" data-auth="admin">管理员</button>
+    </div>
+
+    <form id="form-enter" class="auth-form">
+      <label>邀请码（新朋友填）<input name="inviteCode" placeholder="老朋友留空即可"></label>
+      <label>昵称<input name="nickname" maxlength="12" placeholder="输入昵称直接进入" required></label>
+      <button type="submit" class="primary">进入</button>
+    </form>
+
+    <form id="form-admin" class="auth-form hidden">
+      <label>管理员口令<input name="pin" type="password" placeholder="仅管理员本人知道" required></label>
+      <button type="submit" class="primary">管理入口</button>
+    </form>
+
+    <div id="auth-msg" class="msg"></div>
+    <p class="tip">新朋友填一次邀请码，以后输入昵称就能进。别用公共 WiFi。</p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="brand">🚗 抢车位 <span>朋友局</span></div>
+    <div class="me">
+      <span id="me-nick"></span>
+      <span class="coin">💰 <b id="me-coins">0</b></span>
+      <button id="btn-logout" class="link">退出</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="home" class="active">🏠 我的车位</button>
+    <button data-tab="lots">🅿️ 抢车位</button>
+    <button data-tab="garage">🚙 车库</button>
+    <button data-tab="rank">🏆 排行榜</button>
+    <button data-tab="ledger">📜 流水</button>
+    <button data-tab="settings">⚙️ 设置</button>
+    <button data-tab="admin" id="tab-admin" class="hidden">🔧 管理</button>
+  </nav>
+
+  <main>
+    <section id="tab-home" class="tab-panel active"></section>
+    <section id="tab-lots" class="tab-panel"></section>
+    <section id="tab-garage" class="tab-panel"></section>
+    <section id="tab-rank" class="tab-panel"></section>
+    <section id="tab-ledger" class="tab-panel"></section>
+    <section id="tab-settings" class="tab-panel"></section>
+    <section id="tab-admin" class="tab-panel"></section>
+  </main>
+</div>
+
+<div id="modal-mask" class="hidden">
+  <div id="modal-box"></div>
+</div>
+<div id="toast-area"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
