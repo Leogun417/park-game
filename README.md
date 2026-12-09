@@ -1,129 +1,49 @@
 # 抢车位 · 朋友局
 
-零依赖 Node 实现，单进程 + 一个 JSON 文件，适合 2 核 2G 小主机、20 来个朋友玩。
-
-## 服务器约束（开发红线）
-
-目标主机固定为 **2 vCPU / 2GB RAM / 3Mbps 带宽 / 单机单进程**，设计规模 20–30 人。当前架构就是按这个上限写的，**不要在现有基础上继续堆重功能**：
-
-| 维度 | 硬上限 |
-|---|---|
-| 依赖 | 0 npm 依赖，仅 Node 内置模块 |
-| 服务 | 1 个 Node 进程，不引入数据库 / Redis / MQ / Docker / Nginx |
-| 内存 | Node 常驻 < 100MB |
-| CPU | 全量结算 < 1s；不做服务端图片处理、bcrypt、复杂搜索 |
-| 存储 | 单个 `data.json` < 5MB/年；不本地存图片/视频/附件 |
-| 带宽 | 首屏本地资源 < 300KB；车型图片由浏览器直连 Wikimedia |
-| 规模 | 30 玩家 / 90 个车位 |
-
-如果新需求突破上表，**先升级主机（至少 4C4G）或换数据库架构**，不要直接加依赖硬扛。完整约束和禁止项见 [`docs/抢车位-需求文档.md`](docs/抢车位-需求文档.md)。
-
-## 文件
-
-```
-park-game/
-├── server.js          # 全部后端逻辑 + 静态文件托管
-├── public/
-│   ├── index.html     # 登录与页面骨架
-│   ├── app.js         # 前端交互
-│   └── style.css      # 样式
-├── docs/
-│   └── 抢车位-需求文档.md  # 完整需求与服务器硬约束
-└── data/
-    └── data.json      # 首次启动时自动生成（含初始邀请码）
-```
+一个 Node 进程和一个本地 SQLite 数据库，供 20–30 位朋友游玩。玩家可以拜访停车场，点空位停车，主动取车或给占位的朋友贴条。停车和离场动画在浏览器里播放，金币和车位状态由服务端结算。
 
 ## 本地启动
 
+使用 Node.js 22.16+，推荐 Node.js 24 LTS。仓库包含编译后的前端文件，启动游戏不需要安装 npm 依赖。
+
 ```bash
-cd park-game
 node server.js
 ```
 
-浏览器打开 `http://localhost:8080`。
+打开 `http://localhost:8080`。空库首次启动时，控制台会显示 8 个初始邀请码和生成的管理员口令。也可通过 `ADMIN_PIN` 指定管理口令。管理台支持独立登录。玩家第一次用邀请码和昵称注册，以后按昵称进入。
 
-首次启动会在控制台打印 **8 个初始邀请码**和**随机生成的管理员口令**（只在控制台显示，前端没有默认值）。新朋友填「邀请码 + 昵称」注册一次，以后只填昵称就能进。如果想自己指定管理员口令，可用环境变量：
-
-```bash
-ADMIN_PIN=你的口令 node server.js
-```
-
-**管理台**：登录页切到「管理员」页签，输入口令即可进入，**不需要玩家账号**。主功能是生成邀请码（点一下即可复制）；另含玩家总览、补偿金币、重置玩家、立即结算。已在游戏内登录的管理员，可在「设置 → 进入管理台」直达。
-
-## 部署到云主机
-
-> 目标服务器 `117.72.101.237:22` 的完整命令见 [`docs/部署到服务器.md`](docs/部署到服务器.md)。
-
-1. 安装 Node.js 18+（推荐 20/22）：
-
-   ```bash
-   curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-   sudo apt-get install -y nodejs
-   ```
-
-2. 上传目录：
-
-   ```bash
-   scp -r park-game root@服务器IP:/opt/
-   ```
-
-3. 启动：
-
-   ```bash
-   cd /opt/park-game
-   node server.js
-   ```
-
-4. 安全组放行 **8080**，朋友访问 `http://服务器IP:8080`。
-
-5. 如果嫌 `:8080` 难看，可以把 80 转发到 8080（依然没有 HTTPS）：
-
-   ```bash
-   sudo iptables -t nat -A PREROUTING -p tcp --dport 80 -j REDIRECT --to-port 8080
-   ```
-
-### 用 systemd 守护（可选）
-
-`/etc/systemd/system/parkgame.service`：
-
-```ini
-[Unit]
-Description=Park Game
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/park-game
-Environment=ADMIN_PIN=改成你自己的口令
-ExecStart=/usr/bin/node /opt/park-game/server.js
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-```
+可用环境变量为 `ADMIN_PIN`（管理口令）、`PORT`（默认 `8080`）、`HOST`（默认监听 `0.0.0.0`）和 `DATA_DIR`（默认项目下的 `data`）。本地独立试玩可以设置临时数据目录。
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now parkgame
-sudo systemctl status parkgame
+HOST=127.0.0.1 DATA_DIR="$(mktemp -d)" node server.js
 ```
 
-## 数据备份
-
-所有数据都在 `/opt/park-game/data/data.json`。加一条 crontab 每天备份、保留 7 天：
+## 开发
 
 ```bash
-0 3 * * * mkdir -p /opt/park-game/backup && cp /opt/park-game/data/data.json /opt/park-game/backup/data.$(date +\%F).json && find /opt/park-game/backup -name 'data.*.json' -mtime +7 -delete
+npm ci
+npm run typecheck
+npm run build
+npm test
 ```
 
-恢复时停服务，把备份文件复制回 `data/data.json`，再启动即可。
+停车场组件位于 `src/parking-scene.ts`，编译到 `public/parking-scene.js`。修改组件后同时提交源码和编译产物，服务器直接托管生成的 JavaScript。原有页面逻辑在 `public/app.js`，服务端入口是 `server.js`，SQLite 表和旧存档迁移在 `storage.js`。
 
-## 安全提醒
+原创新画面和 25 张车型贴图位于 `public/art`，使用内置 ImageGen 生成后打包为 WebP。场景提示词为「原创中式社区停车场，俯视、暖色院落和绿植，路面留空，右侧为入口，无车辆和文字」。车型提示词为「同一俯视角度的 Q 版车，5 行 5 列透明图集，25 个独立车型、统一轮廓风格、无品牌标记」。游戏按需加载图片，服务器只提供静态文件。
 
-- 没有域名、没有 HTTPS，**不要用公共 WiFi 登录**。
-- 玩家没有口令，输入昵称即可进入，别用别人猜得到的昵称。
-- 管理员口令首次启动随机生成并存在 `data.json`，只打印到控制台；不要写进前端或公开渠道。
-- 建议 SSH 改端口、密钥登录、禁密码登录，安全组只开必要端口。
-- 邀请码一次性、30 天有效，别发到公开群里。
-- 车型图片来自 Wikimedia Commons（多为 CC BY-SA），远程引用，加载需要服务器能访问外网。
+## 存档与备份
+
+第一次启动时，如果 `data/park.sqlite` 尚未初始化且同目录有旧 `data.json`，会自动导入。玩家、余额、有效停车、邀请码、有效会话、留言和流水会保留。旧 JSON 原样保留，后续启动以 SQLite 为准。旧数据若有双向关系断裂的停车记录，相关车辆会回到空闲，已入账金币保持原值。JSON 无法读取或导入失败时服务退出，可修复旧文件后重试。
+
+```bash
+mkdir -p backup
+node backup.js "backup/park-$(date +%F-%H%M%S).sqlite"
+```
+
+备份命令可以在应用运行时执行。恢复前先停止服务并备份现库，再用已核验的备份替换 `data/park.sqlite`。不要将存档、备份、口令或会话提交到 Git。
+
+## 部署
+
+目标资源仍是 2 vCPU / 2 GB RAM / 3 Mbps，单机单进程，最多 30 位新注册玩家和 49 条 SSE 连接。首次加载应用界面的本地资源目标为 300 KB，车市图片按可见范围加载。无需独立数据库服务。
+
+现有线上环境是 CentOS 7 / Node 16，需先准备支持新版 Node 的环境再部署本分支。部署和迁移步骤见 [部署说明](docs/部署到服务器.md)。

@@ -11,9 +11,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const { openStore } = require('./storage');
+
 const PORT = Number(process.env.PORT || 8080);
-const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'data.json');
+const HOST = process.env.HOST || '0.0.0.0';
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const BASE_RATE = 20;
@@ -28,126 +30,90 @@ const TICKET_COOLDOWN = 30 * 1000;
 
 // 车型：按真实落地价梯度排列。收益系数由车价和难度曲线自动推导：
 // 车价越高，8 小时收益占车价的比例越低（85% → 6.5%），形成“先易后难”。
-const WIKI = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/';
 const INCOME_RATIO_START = 0.85;
 const INCOME_EXPONENT = 0.45;
-const car = (id, name, price, image) => ({ id, name, price, image });
+const car = (id, name, price) => ({ id, name, price, image: '/art/cars/' + id + '.webp' });
 const MODELS = [
-  car('m01', '五菱宏光 MINIEV', 32800, WIKI + 'd/d9/2021_Wuling_Hongguang_Mini_EV_side_trimmed.jpg/500px-2021_Wuling_Hongguang_Mini_EV_side_trimmed.jpg'),
-  car('m02', '比亚迪海鸥', 69800, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/2023_BYD_Seagull_%28front%29.jpg/500px-2023_BYD_Seagull_%28front%29.jpg'),
-  car('m16', '哈弗 H6', 98000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/2024_Haval_H6_front_view.png/500px-2024_Haval_H6_front_view.png'),
-  car('m03', '比亚迪秦 PLUS', 99800, WIKI + '7/7c/BYD_Qin_Plus_006.jpg/500px-BYD_Qin_Plus_006.jpg'),
-  car('m17', '比亚迪海豚', 115800, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/BYD_Dolphin_IAA_2023_1X7A0634.jpg/500px-BYD_Dolphin_IAA_2023_1X7A0634.jpg'),
-  car('m18', '大众朗逸', 129900, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ce/2018_SAIC-Volkswagen_Lavida_%28front%29.jpg/500px-2018_SAIC-Volkswagen_Lavida_%28front%29.jpg'),
-  car('m19', '丰田卡罗拉', 135800, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b4/White_Toyota_Corolla_sedan_in_San_Jose_California_dllu.jpg/500px-White_Toyota_Corolla_sedan_in_San_Jose_California_dllu.jpg'),
-  car('m20', '本田思域', 149900, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/6/63/Honda_Civic_Hybrid_%282022%2C_Europe%29_IAA_2023_1X7A0545_%282%29.jpg/500px-Honda_Civic_Hybrid_%282022%2C_Europe%29_IAA_2023_1X7A0545_%282%29.jpg'),
-  car('m06', '比亚迪汉 EV', 209800, WIKI + '3/3d/BYD_Han_EV_IAA_2023_1X7A0646.jpg/500px-BYD_Han_EV_IAA_2023_1X7A0646.jpg'),
-  car('m05', '小米 SU7', 215900, WIKI + 'f/fc/%28CHN-Shanghai%29_Private_Xiaomi_SU7_%E6%B2%AAA7WE106_2024-11-24.jpg/500px-%28CHN-Shanghai%29_Private_Xiaomi_SU7_%E6%B2%AAA7WE106_2024-11-24.jpg'),
-  car('m04', '特斯拉 Model 3', 231900, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3c/2019_Tesla_Model_3_Long_Range_Dual_Motor_in_Red_Multi-Coat%2C_front_left%2C_2021-05-30.jpg/500px-2019_Tesla_Model_3_Long_Range_Dual_Motor_in_Red_Multi-Coat%2C_front_left%2C_2021-05-30.jpg'),
-  car('m08', '理想 L6', 249800, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/2025_Li_Auto_L6_black_front.jpg/500px-2025_Li_Auto_L6_black_front.jpg'),
-  car('m21', '特斯拉 Model Y', 263500, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/81/2024_Tesla_Model_Y_Long_Range%2C_front_left%2C_07-28-2024.jpg/500px-2024_Tesla_Model_Y_Long_Range%2C_front_left%2C_07-28-2024.jpg'),
-  car('m07', '极氪 001', 269800, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/1/12/2023_Zeekr_001_purple_front.jpg/500px-2023_Zeekr_001_purple_front.jpg'),
-  car('m09', '问界 M7', 289800, WIKI + '2/24/Aito_M7_001.jpg/500px-Aito_M7_001.jpg'),
-  car('m10', '蔚来 ET5', 298000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/NIO_ET5%2C_front_20220915.jpg/500px-NIO_ET5%2C_front_20220915.jpg'),
-  car('m12', '奔驰 C 级', 332000, 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/2022_Mercedes_C_Class.jpg/500px-2022_Mercedes_C_Class.jpg'),
-  car('m11', '宝马 3 系', 359900, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/2019_BMW_3-Series_335d_M-Sport_%28F31%29_-_3.0_xDrive_%28310PS%29_Automatic_-_2025-04-05%2C_Front_Left.jpg/500px-2019_BMW_3-Series_335d_M-Sport_%28F31%29_-_3.0_xDrive_%28310PS%29_Automatic_-_2025-04-05%2C_Front_Left.jpg'),
-  car('m13', '奥迪 A6L', 429000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/2019_FAW-Audi_A6_L_%28front%29.jpg/500px-2019_FAW-Audi_A6_L_%28front%29.jpg'),
-  car('m22', '宝马 5 系', 449900, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/BMW_5-Series_%28G30%29_520d_%282020%29_%2853327095400%29.jpg/500px-BMW_5-Series_%28G30%29_520d_%282020%29_%2853327095400%29.jpg'),
-  car('m24', '路虎卫士', 688000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Land_Rover_Defender_110_Station_Wagon_2016_-_front.jpg/500px-Land_Rover_Defender_110_Station_Wagon_2016_-_front.jpg'),
-  car('m23', '奔驰 S 级', 928000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Mercedes-Benz_S_500_%28W222%29_front_view.jpg/500px-Mercedes-Benz_S_500_%28W222%29_front_view.jpg'),
-  car('m14', '保时捷 911', 1298000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/2023_Porsche_992_Turbo_S_in_Peridot_Metallic%2C_front_left.jpg/500px-2023_Porsche_992_Turbo_S_in_Peridot_Metallic%2C_front_left.jpg'),
-  car('m25', '宾利飞驰', 2580000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/Bentley_Flying_Spur_Hybrid_%282019%29_1X7A0376.jpg/500px-Bentley_Flying_Spur_Hybrid_%282019%29_1X7A0376.jpg'),
-  car('m15', '劳斯莱斯幻影', 10000000, 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0e/2019_Rolls-Royce_Phantom_VIII.jpg/500px-2019_Rolls-Royce_Phantom_VIII.jpg')
+  car('m01', '五菱宏光 MINIEV', 32800),
+  car('m02', '比亚迪海鸥', 69800),
+  car('m16', '哈弗 H6', 98000),
+  car('m03', '比亚迪秦 PLUS', 99800),
+  car('m17', '比亚迪海豚', 115800),
+  car('m18', '大众朗逸', 129900),
+  car('m19', '丰田卡罗拉', 135800),
+  car('m20', '本田思域', 149900),
+  car('m06', '比亚迪汉 EV', 209800),
+  car('m05', '小米 SU7', 215900),
+  car('m04', '特斯拉 Model 3', 231900),
+  car('m08', '理想 L6', 249800),
+  car('m21', '特斯拉 Model Y', 263500),
+  car('m07', '极氪 001', 269800),
+  car('m09', '问界 M7', 289800),
+  car('m10', '蔚来 ET5', 298000),
+  car('m12', '奔驰 C 级', 332000),
+  car('m11', '宝马 3 系', 359900),
+  car('m13', '奥迪 A6L', 429000),
+  car('m22', '宝马 5 系', 449900),
+  car('m24', '路虎卫士', 688000),
+  car('m23', '奔驰 S 级', 928000),
+  car('m14', '保时捷 911', 1298000),
+  car('m25', '宾利飞驰', 2580000),
+  car('m15', '劳斯莱斯幻影', 10000000)
 ];
 
 MODELS.forEach(m => {
   const ratio = INCOME_RATIO_START * Math.pow(m.price / MODELS[0].price, -INCOME_EXPONENT);
-  m.multiplier = Math.round((m.price * ratio / (CAP_MINUTES * BASE_RATE)) * 100) / 100;
+  const factor = Math.round((m.price * ratio / (CAP_MINUTES * BASE_RATE)) * 100);
+  m.multiplier = factor / 100;
+  m.maxIncome = Math.floor(CAP_MINUTES * BASE_RATE * factor / 100);
 });
 
 // ---------------- 存储层 ----------------
 
-function defaultData() {
-  return {
-    players: [], invites: [], cars: [], slots: [],
-    ledger: [], messages: [], sessions: [],
-    meta: { lastSettleAt: Date.now(), adminPin: '' }
-  };
-}
-
-function loadData() {
-  try {
-    if (!fs.existsSync(DATA_FILE)) return defaultData();
-    const raw = fs.readFileSync(DATA_FILE, 'utf8');
-    return Object.assign(defaultData(), JSON.parse(raw));
-  } catch (e) {
-    console.error('[data] 读取失败，使用空库：', e.message);
-    return defaultData();
-  }
-}
-
-let db = loadData();
-
-function save() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DATA_FILE);
-}
-
-function getAdminPin() {
-  if (process.env.ADMIN_PIN) return String(process.env.ADMIN_PIN);
-  if (!db.meta.adminPin) {
-    db.meta.adminPin = String(crypto.randomInt(100000, 1000000));
-    save();
-  }
-  return db.meta.adminPin;
-}
+const db = openStore(DATA_DIR);
 
 function uid(prefix) {
-  return prefix + '_' + crypto.randomBytes(6).toString('hex');
+  return prefix + '_' + crypto.randomBytes(12).toString('hex');
 }
 
-function now() {
-  return Date.now();
-}
-
-function createCar(playerId, modelId) {
-  return {
-    id: uid('car'), playerId, modelId,
-    status: 'IDLE', parkedSlotId: null, parkedAt: 0,
-    lastSettleAt: now(), settledMinutes: 0, accruedCoin: 0,
-    factor: 0, lastSlotId: null, lastParkAt: 0,
-    createdAt: now()
-  };
-}
-
-function createSlot(playerId, index) {
-  return { id: uid('slot'), playerId, index, carId: null, lastTicketAt: 0, updatedAt: now() };
-}
-
-function seedInvites(count) {
-  const made = [];
-  for (let i = 0; i < count; i++) {
-    const code = crypto.randomBytes(4).toString('hex').toUpperCase();
-    db.invites.push({ code, usedBy: null, createdAt: now(), expiresAt: now() + 30 * 24 * 3600 * 1000 });
-    made.push(code);
+function createStarter(playerId, time) {
+  db.run('INSERT INTO cars (id, playerId, modelId, createdAt) VALUES (?, ?, ?, ?)',
+    uid('car'), playerId, MODELS[0].id, time);
+  for (let index = 0; index < SLOT_PER_PLAYER; index++) {
+    db.run('INSERT INTO slots (id, playerId, "index") VALUES (?, ?, ?)', uid('slot'), playerId, index);
   }
-  save();
-  return made;
 }
 
-if (db.invites.filter(i => !i.usedBy).length === 0 && db.players.length === 0) {
-  const codes = seedInvites(8);
-  console.log('\n===== 初始邀请码（也可在管理页生成）=====');
-  console.log(codes.join('\n'));
-  console.log('======================================\n');
+function seedInvites(count, time) {
+  db.run('DELETE FROM invites WHERE usedBy IS NULL AND expiresAt <= ?', time);
+  const codes = [];
+  while (codes.length < count) {
+    const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    if (db.run('INSERT OR IGNORE INTO invites VALUES (?, NULL, ?, ?)',
+      code, time, time + TOKEN_TTL).changes) codes.push(code);
+  }
+  return codes;
 }
 
-const adminPin = getAdminPin();
-console.log('===== 管理员口令（仅控制台显示，前端不提供）=====');
-console.log(adminPin);
-console.log('==============================================\n');
+function newSession(role, playerId, time) {
+  db.run('DELETE FROM sessions WHERE expiresAt <= ?', time);
+  const token = uid(role === 'admin' ? 'a' : 't');
+  db.run('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)', token, role, playerId, time, time + TOKEN_TTL);
+  return token;
+}
+
+const startup = db.transaction(() => {
+  const time = Date.now();
+  const empty = !db.get('SELECT 1 FROM players LIMIT 1');
+  const activeInvite = db.get('SELECT 1 FROM invites WHERE usedBy IS NULL AND expiresAt > ? LIMIT 1', time);
+  const codes = empty && !activeInvite ? seedInvites(8, time) : [];
+  const previousPin = db.get("SELECT value FROM meta WHERE key = 'adminPin'")?.value;
+  const generatedPin = !process.env.ADMIN_PIN && !previousPin ? String(crypto.randomInt(100000, 1000000)) : null;
+  if (generatedPin) db.run("INSERT INTO meta VALUES ('adminPin', ?)", generatedPin);
+  return { codes, generatedPin, pin: process.env.ADMIN_PIN || previousPin || generatedPin };
+});
+if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.join('\n'));
+if (startup.generatedPin) console.log('初始管理员口令：' + startup.generatedPin);
 
 // ---------------- 工具 ----------------
 
@@ -169,64 +135,54 @@ function fail(res, status, msg) {
   json(res, status, { ok: false, error: msg });
 }
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let buf = '';
-    req.on('data', chunk => {
-      buf += chunk;
-      if (buf.length > 1024 * 1024) reject(new Error('请求体过大'));
-    });
-    req.on('end', () => {
-      try {
-        resolve(buf ? JSON.parse(buf) : {});
-      } catch (e) {
-        reject(new Error('JSON 格式错误'));
-      }
-    });
-    req.on('error', reject);
-  });
+async function readBody(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= 16384) chunks.push(chunk);
+  }
+  if (size > 16384) throw Object.assign(new Error('请求体过大'), { status: 413 });
+  try {
+    const value = size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+    if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error();
+    return value;
+  } catch {
+    throw Object.assign(new Error('JSON 格式错误'), { status: 400 });
+  }
 }
 
 function getToken(req, url) {
   const h = req.headers.authorization || '';
   if (h.startsWith('Bearer ')) return h.slice(7).trim();
-  return url.searchParams.get('token');
+  return url.pathname === '/api/events' ? url.searchParams.get('token') : null;
 }
 
 function findSession(req, url) {
-  const token = getToken(req, url);
-  if (!token) return null;
-  const s = db.sessions.find(x => x.token === token && x.expiresAt > now());
-  return s || null;
+  return db.get('SELECT * FROM sessions WHERE token = ? AND expiresAt > ?', getToken(req, url), Date.now());
 }
 
 function requireUser(req, url, res) {
   const s = findSession(req, url);
-  if (!s || s.role !== 'user') {
-    fail(res, 401, '请先登录');
-    return null;
+  if (s?.role === 'user') {
+    const player = db.get("SELECT * FROM players WHERE id = ? AND status = 'active'", s.playerId);
+    if (player) return player;
   }
-  const p = db.players.find(x => x.id === s.playerId && x.status === 'active');
-  if (!p) {
-    fail(res, 401, '账号不可用');
-    return null;
-  }
-  return { session: s, player: p };
+  fail(res, 401, '请先登录');
+  return null;
 }
 
 function requireAdmin(req, url, res) {
   const s = findSession(req, url);
-  if (!s || s.role !== 'admin') {
-    fail(res, 403, '管理员口令不正确');
-    return null;
-  }
-  return s;
+  if (s?.role === 'admin') return s;
+  fail(res, 403, '请先登录管理台');
+  return null;
 }
 
 function publicPlayer(p) {
   return {
     id: p.id, nickname: p.nickname, coins: p.coins,
-    createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt || 0
+    createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt
   };
 }
 
@@ -234,104 +190,127 @@ function modelOf(car) {
   return MODELS.find(m => m.id === car.modelId) || MODELS[0];
 }
 
+const carsWithContext = `
+  SELECT c.*, owner.nickname AS ownerNickname, host.nickname AS parkedAtOwner, s."index" AS slotIndex
+  FROM cars c JOIN players owner ON owner.id = c.playerId
+  LEFT JOIN slots s ON s.id = c.parkedSlotId LEFT JOIN players host ON host.id = s.playerId`;
+
 function carView(car) {
-  const owner = db.players.find(p => p.id === car.playerId);
-  const slot = car.parkedSlotId ? db.slots.find(s => s.id === car.parkedSlotId) : null;
-  const slotOwner = slot ? db.players.find(p => p.id === slot.playerId) : null;
   return {
-    id: car.id, playerId: car.playerId, ownerNickname: owner ? owner.nickname : '',
-    modelId: car.modelId, model: modelOf(car),
-    status: car.status, accruedCoin: car.accruedCoin || 0,
-    settledMinutes: car.settledMinutes || 0,
-    factor: car.factor || 0,
-    parkedAt: car.parkedAt || 0,
-    parkedSlotId: car.parkedSlotId || null,
-    parkedAtOwner: slotOwner ? slotOwner.nickname : '',
-    slotIndex: slot ? slot.index : null
+    id: car.id, playerId: car.playerId, ownerId: car.playerId, ownerNickname: car.ownerNickname,
+    modelId: car.modelId, model: modelOf(car), createdAt: car.createdAt,
+    status: car.parkedSlotId ? 'PARKED' : 'IDLE', accruedCoin: car.accruedCoin,
+    settledMinutes: car.settledMinutes, factor: car.factor / 100, parkedAt: car.parkedAt,
+    parkedSlotId: car.parkedSlotId, parkedAtOwner: car.parkedAtOwner || '', slotIndex: car.slotIndex
   };
 }
 
-function slotView(slot) {
-  const owner = db.players.find(p => p.id === slot.playerId);
-  const car = slot.carId ? db.cars.find(c => c.id === slot.carId) : null;
-  return {
-    id: slot.id, index: slot.index,
-    ownerId: slot.playerId, ownerNickname: owner ? owner.nickname : '',
-    car: car ? carView(car) : null
-  };
+function allSlots() {
+  const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
+    .map(car => [car.parkedSlotId, carView(car)]));
+  return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.nickname AS ownerNickname
+    FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.nickname, s."index"`)
+    .map(slot => ({ ...slot, car: parked.get(slot.id) || null }));
 }
 
-function pushLedger(playerId, type, amount, ref) {
-  db.ledger.push({ id: uid('l'), playerId, type, amount, ref: ref || null, createdAt: now() });
-  if (db.ledger.length > 800) db.ledger.splice(0, db.ledger.length - 800);
+function trimHistory(table, maxRows) {
+  db.run(`DELETE FROM ${table} WHERE rowid <=
+    (SELECT rowid FROM ${table} ORDER BY rowid DESC LIMIT 1 OFFSET ?)`, maxRows);
+}
+
+function pushLedger(playerId, type, amount, ref, time) {
+  db.run('INSERT INTO ledger VALUES (?, ?, ?, ?, ?, ?)', uid('l'), playerId, type, amount, ref, time);
 }
 
 // ---------------- SSE ----------------
 
-const sseClients = new Map();
+const streams = new Map();
 
-function addSse(playerId, res) {
-  if (!sseClients.has(playerId)) sseClients.set(playerId, new Set());
-  sseClients.get(playerId).add(res);
-  res.on('close', () => {
-    const set = sseClients.get(playerId);
-    if (set) set.delete(res);
-  });
+function sendSse(event, playerId) {
+  const payload = 'data: ' + JSON.stringify(event) + '\n\n';
+  for (const [res, client] of streams) {
+    if (client.expiresAt <= Date.now() || res.writableLength > 65536) {
+      streams.delete(res);
+      res.end();
+    } else if (!playerId || playerId === client.playerId) {
+      res.write(payload);
+    }
+  }
 }
 
-function sendSse(playerId, event) {
-  const set = sseClients.get(playerId);
-  if (!set || set.size === 0) return;
-  const payload = 'data: ' + JSON.stringify(event) + '\n\n';
-  for (const r of set) {
-    try { r.write(payload); } catch (e) { /* 忽略断开的连接 */ }
+function closeStream(token) {
+  for (const [res, client] of streams) {
+    if (token === client.token) {
+      streams.delete(res);
+      res.end();
+    }
   }
 }
 
 setInterval(() => {
-  for (const set of sseClients.values()) {
-    for (const r of set) {
-      try { r.write(': ping\n\n'); } catch (e) { /* ignore */ }
+  for (const [res, client] of streams) {
+    if (client.expiresAt <= Date.now() || res.writableLength > 65536) {
+      streams.delete(res);
+      res.end();
+    } else {
+      res.write(': ping\n\n');
     }
   }
 }, 25000).unref();
 
-// ---------------- 定时结算 ----------------
+// ---------------- 结算 ----------------
 
-function settle() {
-  const t = now();
-  let changed = false;
-  for (const car of db.cars) {
-    if (car.status !== 'PARKED') continue;
-    const deltaMin = Math.floor((t - (car.lastSettleAt || t)) / 60000);
-    if (deltaMin <= 0) continue;
-    const remain = CAP_MINUTES - (car.settledMinutes || 0);
-    if (remain <= 0) {
-      car.lastSettleAt = t;
-      changed = true;
-      continue;
-    }
-    const eff = Math.min(deltaMin, remain);
-    const income = Math.floor(eff * BASE_RATE * (car.factor || 0));
-    if (income > 0) {
-      const owner = db.players.find(p => p.id === car.playerId);
-      if (owner) {
-        owner.coins += income;
-        pushLedger(owner.id, 'PARK_INCOME', income, car.id);
-        sendSse(owner.id, { type: 'income', amount: income, total: owner.coins });
-      }
-      car.accruedCoin = (car.accruedCoin || 0) + income;
-      changed = true;
-    }
-    car.settledMinutes = (car.settledMinutes || 0) + eff;
-    if (eff >= remain) car.lastSettleAt = t;
-    else car.lastSettleAt = (car.lastSettleAt || t) + eff * 60000;
+function settleCar(car, time) {
+  const delta = Math.floor((time - car.lastSettleAt) / 60000);
+  const minutes = Math.min(delta, CAP_MINUTES - car.settledMinutes);
+  if (minutes <= 0) return 0;
+
+  const totalMinutes = car.settledMinutes + minutes;
+  // Subtract cumulative totals so grouping minutes never changes the amount earned.
+  const totalIncome = n => Math.floor(n * BASE_RATE * car.factor / 100);
+  const income = totalIncome(totalMinutes) - totalIncome(car.settledMinutes);
+  db.run(`UPDATE cars SET settledMinutes = ?, accruedCoin = accruedCoin + ?,
+    lastSettleAt = lastSettleAt + ? WHERE id = ?`,
+  totalMinutes, income, minutes * 60000, car.id);
+  if (income > 0) {
+    db.run('UPDATE players SET coins = coins + ? WHERE id = ?', income, car.playerId);
+    pushLedger(car.playerId, 'PARK_INCOME', income, car.id, time);
   }
-  db.meta.lastSettleAt = t;
-  if (changed) save();
+  return income;
 }
 
-setInterval(settle, 60000).unref();
+function settle() {
+  const time = Date.now();
+  const changes = db.transaction(() => {
+    const totals = new Map();
+    for (const car of db.all(`SELECT * FROM cars WHERE parkedSlotId IS NOT NULL
+      AND settledMinutes < ? AND lastSettleAt <= ?`, CAP_MINUTES, time - 60000)) {
+      const income = settleCar(car, time);
+      if (income) totals.set(car.playerId, (totals.get(car.playerId) || 0) + income);
+    }
+    if (totals.size) trimHistory('ledger', 800);
+    return totals;
+  });
+  for (const [playerId, amount] of changes) {
+    sendSse({ type: 'income', amount, total: db.get('SELECT coins FROM players WHERE id = ?', playerId).coins }, playerId);
+  }
+}
+
+function releaseCar(carId) {
+  db.run(`UPDATE cars SET parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+    settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
+}
+
+function movement(slot, car, direction, reason) {
+  return {
+    type: 'movement', id: uid('move'), direction, reason, slotId: slot.id, slotIndex: slot.index,
+    lotOwnerId: slot.playerId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
+  };
+}
+
+setInterval(() => {
+  try { settle(); } catch (error) { console.error('[settle]', error); }
+}, 60000).unref();
 settle();
 
 // ---------------- 路由 ----------------
@@ -340,261 +319,232 @@ async function handleApi(req, res, url) {
   const pathname = url.pathname;
   const method = req.method;
 
-  // 注册
   if (pathname === '/api/auth/register' && method === 'POST') {
     const b = await readBody(req);
     const code = String(b.inviteCode || '').trim().toUpperCase();
     const nickname = String(b.nickname || '').trim().slice(0, 12);
     if (!nickname) return fail(res, 400, '请输入昵称');
-    const invite = db.invites.find(i => i.code === code && !i.usedBy && i.expiresAt > now());
+
+    const time = Date.now();
+    const invite = db.get('SELECT code FROM invites WHERE code = ? AND usedBy IS NULL AND expiresAt > ?', code, time);
     if (!invite) return fail(res, 400, '邀请码无效或已过期');
-    if (db.players.some(p => p.nickname === nickname)) return fail(res, 400, '昵称已被占用');
+    if (db.get('SELECT 1 FROM players WHERE nickname = ?', nickname)) return fail(res, 400, '昵称已被占用');
+    if (db.get('SELECT count(*) AS count FROM players').count >= 30) return fail(res, 409, '朋友局人数已满');
 
-    const player = {
-      id: uid('p'), nickname,
-      coins: 0, status: 'active', createdAt: now(), lastLoginAt: now(), nicknameChangedAt: 0
-    };
-    db.players.push(player);
-    db.cars.push(createCar(player.id, MODELS[0].id));
-    for (let i = 0; i < SLOT_PER_PLAYER; i++) db.slots.push(createSlot(player.id, i));
-    invite.usedBy = player.id;
-
-    const token = uid('t');
-    db.sessions.push({ token, role: 'user', playerId: player.id, createdAt: now(), expiresAt: now() + TOKEN_TTL });
-    save();
-    return ok(res, { token, player: publicPlayer(player) });
+    const player = { id: uid('p'), nickname, coins: 0, createdAt: time, nicknameChangedAt: 0 };
+    const token = db.transaction(() => {
+      db.run("INSERT INTO players VALUES (?, ?, 0, 'active', ?, ?, 0)", player.id, nickname, time, time);
+      createStarter(player.id, time);
+      db.run('UPDATE invites SET usedBy = ? WHERE code = ?', player.id, code);
+      return newSession('user', player.id, time);
+    });
+    sendSse({ type: 'refresh' });
+    return ok(res, { token, player });
   }
 
-  // 登录
   if (pathname === '/api/auth/login' && method === 'POST') {
     const b = await readBody(req);
     const nickname = String(b.nickname || '').trim();
     if (!nickname) return fail(res, 400, '请输入昵称');
-    const player = db.players.find(p => p.nickname === nickname && p.status === 'active');
+    const player = db.get("SELECT * FROM players WHERE nickname = ? AND status = 'active'", nickname);
     if (!player) return fail(res, 401, '没有这个昵称，新朋友请填邀请码注册');
-    player.lastLoginAt = now();
-    const token = uid('t');
-    db.sessions.push({ token, role: 'user', playerId: player.id, createdAt: now(), expiresAt: now() + TOKEN_TTL });
-    save();
+    const time = Date.now();
+    const token = db.transaction(() => {
+      db.run('UPDATE players SET lastLoginAt = ? WHERE id = ?', time, player.id);
+      return newSession('user', player.id, time);
+    });
     return ok(res, { token, player: publicPlayer(player) });
   }
 
-  // 管理员登录
   if (pathname === '/api/admin/login' && method === 'POST') {
     const b = await readBody(req);
-    if (String(b.pin || '') !== getAdminPin()) return fail(res, 403, '管理员口令不正确');
-    const token = uid('a');
-    db.sessions.push({ token, role: 'admin', playerId: null, createdAt: now(), expiresAt: now() + TOKEN_TTL });
-    save();
+    if (String(b.pin || '') !== startup.pin) return fail(res, 403, '管理员口令不正确');
+    const token = db.transaction(() => newSession('admin', null, Date.now()));
     return ok(res, { token });
   }
 
-  // 管理员登出（独立管理台使用）
-  if (pathname === '/api/admin/logout' && method === 'POST') {
-    const s = findSession(req, url);
-    if (s && s.role === 'admin') {
-      db.sessions = db.sessions.filter(x => x.token !== s.token);
-      save();
-    }
-    return ok(res);
-  }
-
-  // 登出
-  if (pathname === '/api/auth/logout' && method === 'POST') {
+  if ((pathname === '/api/auth/logout' || pathname === '/api/admin/logout') && method === 'POST') {
     const token = getToken(req, url);
+    const role = pathname.startsWith('/api/admin/') ? 'admin' : 'user';
     if (token) {
-      db.sessions = db.sessions.filter(s => s.token !== token);
-      save();
+      db.run('DELETE FROM sessions WHERE token = ? AND role = ?', token, role);
+      closeStream(token);
     }
     return ok(res);
   }
 
-  // 我的信息
   if (pathname === '/api/me' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    return ok(res, { player: publicPlayer(a.player) });
+    const player = requireUser(req, url, res);
+    if (player) return ok(res, { player: publicPlayer(player) });
+    return;
   }
 
-  // 改昵称
   if (pathname === '/api/me/nickname' && method === 'POST') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    if (a.player.nicknameChangedAt && now() - a.player.nicknameChangedAt < NICKNAME_COOLDOWN) {
+    const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const time = Date.now();
+    if (player.nicknameChangedAt && time - player.nicknameChangedAt < NICKNAME_COOLDOWN) {
       return fail(res, 400, '30 天内只能改一次昵称');
     }
-    const b = await readBody(req);
-    const nick = String(b.nickname || '').trim().slice(0, 12);
-    if (!nick) return fail(res, 400, '昵称不能为空');
-    if (db.players.some(p => p.id !== a.player.id && p.nickname === nick)) return fail(res, 400, '昵称已被占用');
-    a.player.nickname = nick;
-    a.player.nicknameChangedAt = now();
-    save();
-    return ok(res, { player: publicPlayer(a.player) });
+    const nickname = String(b.nickname || '').trim().slice(0, 12);
+    if (!nickname) return fail(res, 400, '昵称不能为空');
+    if (db.get('SELECT 1 FROM players WHERE id != ? AND nickname = ?', player.id, nickname)) {
+      return fail(res, 400, '昵称已被占用');
+    }
+    db.run('UPDATE players SET nickname = ?, nicknameChangedAt = ? WHERE id = ?', nickname, time, player.id);
+    sendSse({ type: 'refresh' });
+    return ok(res, { player: publicPlayer({ ...player, nickname, nicknameChangedAt: time }) });
   }
 
-  // 车位列表
   if (pathname === '/api/slots' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    const slots = db.slots.map(slotView);
-    slots.sort((x, y) => {
-      if (x.ownerId === a.player.id) return -1;
-      if (y.ownerId === a.player.id) return 1;
-      return x.ownerNickname.localeCompare(y.ownerNickname, 'zh');
-    });
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const slots = allSlots().sort((a, b) =>
+      Number(b.ownerId === player.id) - Number(a.ownerId === player.id) ||
+      a.ownerNickname.localeCompare(b.ownerNickname, 'zh') || a.index - b.index);
     return ok(res, { slots });
   }
 
-  // 停车
   if (pathname === '/api/park' && method === 'POST') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
     const b = await readBody(req);
-    const car = db.cars.find(c => c.id === b.carId && c.playerId === a.player.id);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(b.carId || ''), player.id);
     if (!car) return fail(res, 400, '没有这辆车');
-    if (car.status !== 'IDLE') return fail(res, 400, '这辆车已经停着了');
-    const slot = db.slots.find(s => s.id === b.slotId);
+    if (car.parkedSlotId) return fail(res, 409, '这辆车已经停着了');
+    const slot = db.get('SELECT * FROM slots WHERE id = ?', String(b.slotId || ''));
     if (!slot) return fail(res, 400, '车位不存在');
-    if (slot.carId) return fail(res, 400, '车位已被占用');
-    if (car.lastSlotId === slot.id && now() - car.lastParkAt < PARK_COOLDOWN) {
+    if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) return fail(res, 409, '车位已被占用');
+    const time = Date.now();
+    if (car.lastSlotId === slot.id && time - car.lastParkAt < PARK_COOLDOWN) {
       return fail(res, 400, '同一车位 60 秒冷却中');
     }
-    const isSelf = slot.playerId === a.player.id;
-    car.status = 'PARKED';
-    car.parkedSlotId = slot.id;
-    car.parkedAt = now();
-    car.lastSettleAt = now();
-    car.settledMinutes = 0;
-    car.accruedCoin = 0;
-    car.factor = isSelf ? 0 : modelOf(car).multiplier;
-    car.lastSlotId = slot.id;
-    car.lastParkAt = now();
-    slot.carId = car.id;
-    slot.updatedAt = now();
-    save();
-    sendSse(slot.playerId, {
-      type: 'parked', by: a.player.nickname,
-      slotIndex: slot.index, model: modelOf(car).name, self: isSelf
-    });
-    return ok(res, { self: isSelf });
+    const self = slot.playerId === player.id;
+    const factor = self ? 0 : Math.round(modelOf(car).multiplier * 100);
+    db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
+      accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ? WHERE id = ?`,
+    slot.id, time, time, factor, slot.id, time, car.id);
+    const event = { ...movement(slot, car, 'in', 'park'), by: player.nickname };
+    sendSse(event);
+    return ok(res, { self, event });
   }
 
-  // 贴条
-  if (pathname === '/api/ticket' && method === 'POST') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
+  if (pathname === '/api/unpark' && method === 'POST') {
     const b = await readBody(req);
-    const slot = db.slots.find(s => s.id === b.slotId);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(b.carId || ''), player.id);
+    if (!car?.parkedSlotId) return fail(res, 409, '找不到这辆正在停放的车');
+    if (b.slotId && b.slotId !== car.parkedSlotId) return fail(res, 409, '车辆位置已变化，请刷新');
+    const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
+    const income = db.transaction(() => {
+      const amount = settleCar(car, Date.now());
+      releaseCar(car.id);
+      if (amount) trimHistory('ledger', 800);
+      return amount;
+    });
+    const event = { ...movement(slot, car, 'out', 'unpark'), by: player.nickname };
+    sendSse(event);
+    return ok(res, { income, event });
+  }
+
+  if (pathname === '/api/ticket' && method === 'POST') {
+    const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const slot = db.get('SELECT * FROM slots WHERE id = ?', String(b.slotId || ''));
     if (!slot) return fail(res, 400, '车位不存在');
-    if (slot.playerId !== a.player.id) return fail(res, 400, '只能贴自己车位的条');
-    if (!slot.carId) return fail(res, 400, '车位是空的');
-    if (slot.lastTicketAt && now() - slot.lastTicketAt < TICKET_COOLDOWN) {
+    if (slot.playerId !== player.id) return fail(res, 403, '只能贴自己车位的条');
+    const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
+    if (!car || (b.carId && b.carId !== car.id)) return fail(res, 409, '车位上的车辆已变化');
+    if (car.playerId === player.id) return fail(res, 400, '自己的车可以直接取回');
+    const time = Date.now();
+    if (slot.lastTicketAt && time - slot.lastTicketAt < TICKET_COOLDOWN) {
       return fail(res, 400, '贴条冷却中（30 秒）');
     }
-    const car = db.cars.find(c => c.id === slot.carId);
-    const owner = car ? db.players.find(p => p.id === car.playerId) : null;
-    const fine = Math.floor((car && car.accruedCoin ? car.accruedCoin : 0) * TICKET_RATE);
-    if (owner && fine > 0 && owner.id !== a.player.id) {
-      owner.coins -= fine;
-      a.player.coins += fine;
-      pushLedger(owner.id, 'TICKET_FINE', -fine, car.id);
-      pushLedger(a.player.id, 'TICKET_FINE', fine, car.id);
-    }
     const msg = String(b.message || '').trim().slice(0, 80);
-    if (msg && owner) {
-      db.messages.push({ id: uid('m'), from: a.player.id, to: owner.id, text: msg, createdAt: now() });
-      if (db.messages.length > 300) db.messages.splice(0, db.messages.length - 300);
-    }
-    if (car) {
-      car.status = 'IDLE';
-      car.parkedSlotId = null;
-      car.accruedCoin = 0;
-      car.settledMinutes = 0;
-      car.factor = 0;
-      car.lastSettleAt = now();
-    }
-    slot.carId = null;
-    slot.lastTicketAt = now();
-    slot.updatedAt = now();
-    save();
-    if (owner) sendSse(owner.id, { type: 'ticketed', by: a.player.nickname, fine, message: msg });
-    return ok(res, { fine });
+    const fine = db.transaction(() => {
+      const amount = Math.floor((car.accruedCoin + settleCar(car, time)) * TICKET_RATE);
+      if (amount > 0) {
+        db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
+        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, player.id);
+        pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time);
+        pushLedger(player.id, 'TICKET_FINE', amount, car.id, time);
+      }
+      if (msg) {
+        db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
+        trimHistory('messages', 300);
+      }
+      releaseCar(car.id);
+      db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
+      trimHistory('ledger', 800);
+      return amount;
+    });
+    const event = { ...movement(slot, car, 'out', 'ticket'), by: player.nickname };
+    sendSse(event);
+    sendSse({ type: 'ticketed', by: player.nickname, fine, message: msg }, car.playerId);
+    return ok(res, { fine, event });
   }
 
-  // 我的车 + 车型
   if (pathname === '/api/cars' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    const mine = db.cars.filter(c => c.playerId === a.player.id).map(carView);
-    return ok(res, { cars: mine, models: MODELS, baseRate: BASE_RATE });
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(carView);
+    return ok(res, { cars, models: MODELS, baseRate: BASE_RATE });
   }
 
-  // 买车
   if (pathname === '/api/cars/buy' && method === 'POST') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
     const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
     const model = MODELS.find(m => m.id === b.modelId);
     if (!model) return fail(res, 400, '车型不存在');
-    const ownedCount = db.cars.filter(c => c.playerId === a.player.id && c.modelId === model.id).length;
-    if (ownedCount >= MAX_PER_MODEL) return fail(res, 400, '同一种车最多拥有 3 辆');
-    if (a.player.coins < model.price) return fail(res, 400, '金币不够');
-    a.player.coins -= model.price;
-    db.cars.push(createCar(a.player.id, model.id));
-    pushLedger(a.player.id, 'BUY_CAR', -model.price, model.id);
-    save();
-    return ok(res, { coins: a.player.coins });
+    const count = db.get('SELECT count(*) AS count FROM cars WHERE playerId = ? AND modelId = ?', player.id, model.id).count;
+    if (count >= MAX_PER_MODEL) return fail(res, 400, '同一种车最多拥有 3 辆');
+    if (player.coins < model.price) return fail(res, 400, '金币不够');
+    const time = Date.now();
+    const coins = player.coins - model.price;
+    db.transaction(() => {
+      db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
+      db.run('INSERT INTO cars (id, playerId, modelId, createdAt) VALUES (?, ?, ?, ?)',
+        uid('car'), player.id, model.id, time);
+      pushLedger(player.id, 'BUY_CAR', -model.price, model.id, time);
+      trimHistory('ledger', 800);
+    });
+    return ok(res, { coins });
   }
 
-  // 排行榜
   if (pathname === '/api/leaderboard' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    const list = db.players
-      .filter(p => p.status === 'active')
-      .slice()
-      .sort((x, y) => y.coins - x.coins)
-      .slice(0, 20)
-      .map((p, i) => {
-        const cars = db.cars.filter(c => c.playerId === p.id).map(modelOf);
-        const best = cars.sort((x, y) => y.multiplier - x.multiplier)[0] || MODELS[0];
-        return { rank: i + 1, id: p.id, nickname: p.nickname, coins: p.coins, bestModel: best.name };
-      });
+    if (!requireUser(req, url, res)) return;
+    const rows = db.all("SELECT id, nickname, coins FROM players WHERE status = 'active' ORDER BY coins DESC, createdAt, id LIMIT 20");
+    const list = rows.map((p, i) => {
+      const models = db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', p.id).map(modelOf);
+      const best = models.sort((x, y) => y.price - x.price)[0] || MODELS[0];
+      return { ...p, rank: i + 1, bestModel: best.name };
+    });
     return ok(res, { list });
   }
 
-  // 流水
   if (pathname === '/api/ledger' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    const list = db.ledger
-      .filter(l => l.playerId === a.player.id)
-      .slice(-100)
-      .reverse()
-      .map(l => ({ id: l.id, type: l.type, amount: l.amount, createdAt: l.createdAt }));
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const list = db.all('SELECT id, type, amount, createdAt FROM ledger WHERE playerId = ? ORDER BY rowid DESC LIMIT 100', player.id);
     return ok(res, { list });
   }
 
-  // 留言
   if (pathname === '/api/messages' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
-    const list = db.messages
-      .filter(m => m.to === a.player.id)
-      .slice(-20)
-      .reverse()
-      .map(m => {
-        const from = db.players.find(p => p.id === m.from);
-        return { id: m.id, from: from ? from.nickname : '某人', text: m.text, createdAt: m.createdAt };
-      });
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const list = db.all(`SELECT m.id, p.nickname AS "from", m.text, m.createdAt
+      FROM messages m JOIN players p ON p.id = m."from" WHERE m."to" = ? ORDER BY m.rowid DESC LIMIT 20`, player.id);
     return ok(res, { list });
   }
 
-  // SSE
   if (pathname === '/api/events' && method === 'GET') {
-    const a = requireUser(req, url, res);
-    if (!a) return;
+    if (!requireUser(req, url, res)) return;
+    const session = findSession(req, url);
+    if (streams.size >= 49) return fail(res, 429, '实时连接数已满');
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache',
@@ -602,62 +552,71 @@ async function handleApi(req, res, url) {
       'X-Accel-Buffering': 'no'
     });
     res.write(': connected\n\n');
-    addSse(a.player.id, res);
+    streams.set(res, session);
+    res.on('close', () => streams.delete(res));
     return;
   }
 
-  // ---------- 管理接口 ----------
-
   if (pathname === '/api/admin/invites' && method === 'POST') {
-    if (!requireAdmin(req, url, res)) return;
     const b = await readBody(req);
-    const count = Math.min(50, Math.max(1, Number(b.count) || 1));
-    return ok(res, { codes: seedInvites(count) });
+    if (!requireAdmin(req, url, res)) return;
+    const count = Math.min(50, Math.max(1, Math.trunc(Number(b.count)) || 1));
+    const codes = db.transaction(() => seedInvites(count, Date.now()));
+    return ok(res, { codes });
   }
 
   if (pathname === '/api/admin/overview' && method === 'GET') {
     if (!requireAdmin(req, url, res)) return;
-    const players = db.players.map(p => ({
-      id: p.id, nickname: p.nickname, coins: p.coins,
-      carCount: db.cars.filter(c => c.playerId === p.id).length,
-      usedSlots: db.slots.filter(s => s.playerId === p.id && s.carId).length,
-      createdAt: p.createdAt
-    }));
-    const slots = db.slots.map(slotView);
-    const invites = db.invites.map(i => ({ code: i.code, usedBy: i.usedBy, expiresAt: i.expiresAt }));
-    return ok(res, { players, slots, invites });
+    const players = db.all(`SELECT p.id, p.nickname, p.coins, p.createdAt,
+      (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
+      (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
+      FROM players p ORDER BY p.createdAt, p.id`);
+    const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());
+    return ok(res, { players, slots: allSlots(), invites });
   }
 
-  let m = pathname.match(/^\/api\/admin\/players\/([^/]+)\/reset$/);
-  if (m && method === 'POST') {
+  let match = pathname.match(/^\/api\/admin\/players\/([^/]+)\/reset$/);
+  if (match && method === 'POST') {
     if (!requireAdmin(req, url, res)) return;
-    const p = db.players.find(x => x.id === m[1]);
-    if (!p) return fail(res, 404, '玩家不存在');
-    db.cars = db.cars.filter(c => c.playerId !== p.id);
-    db.slots = db.slots.filter(s => s.playerId !== p.id);
-    db.cars.push(createCar(p.id, MODELS[0].id));
-    for (let i = 0; i < SLOT_PER_PLAYER; i++) db.slots.push(createSlot(p.id, i));
-    p.coins = 0;
-    p.nicknameChangedAt = 0;
-    db.ledger = db.ledger.filter(l => l.playerId !== p.id);
-    db.messages = db.messages.filter(x => x.to !== p.id && x.from !== p.id);
-    save();
+    const playerId = match[1];
+    if (!db.get('SELECT 1 FROM players WHERE id = ?', playerId)) return fail(res, 404, '玩家不存在');
+    const time = Date.now();
+    db.transaction(() => {
+      for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
+        WHERE s.playerId = ? AND c.playerId != ?`, playerId, playerId)) {
+        settleCar(car, time);
+        releaseCar(car.id);
+      }
+      db.run('DELETE FROM cars WHERE playerId = ?', playerId);
+      db.run('DELETE FROM slots WHERE playerId = ?', playerId);
+      createStarter(playerId, time);
+      db.run('UPDATE players SET coins = 0, nicknameChangedAt = 0 WHERE id = ?', playerId);
+      db.run('DELETE FROM ledger WHERE playerId = ?', playerId);
+      db.run('DELETE FROM messages WHERE "to" = ? OR "from" = ?', playerId, playerId);
+      trimHistory('ledger', 800);
+    });
+    sendSse({ type: 'refresh' });
     return ok(res);
   }
 
-  m = pathname.match(/^\/api\/admin\/players\/([^/]+)\/adjust$/);
-  if (m && method === 'POST') {
-    if (!requireAdmin(req, url, res)) return;
-    const p = db.players.find(x => x.id === m[1]);
-    if (!p) return fail(res, 404, '玩家不存在');
+  match = pathname.match(/^\/api\/admin\/players\/([^/]+)\/adjust$/);
+  if (match && method === 'POST') {
     const b = await readBody(req);
-    const amount = Math.trunc(Number(b.amount) || 0);
-    if (!amount) return fail(res, 400, '金额不能为 0');
-    p.coins += amount;
-    pushLedger(p.id, 'ADMIN_ADJUST', amount, null);
-    save();
-    sendSse(p.id, { type: 'adjust', amount, total: p.coins });
-    return ok(res, { coins: p.coins });
+    if (!requireAdmin(req, url, res)) return;
+    const player = db.get('SELECT * FROM players WHERE id = ?', match[1]);
+    if (!player) return fail(res, 404, '玩家不存在');
+    const amount = Math.trunc(Number(b.amount));
+    const coins = player.coins + amount;
+    if (!amount || !Number.isSafeInteger(amount) || !Number.isSafeInteger(coins)) {
+      return fail(res, 400, '请输入有效的非零整数金额');
+    }
+    db.transaction(() => {
+      db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
+      pushLedger(player.id, 'ADMIN_ADJUST', amount, null, Date.now());
+      trimHistory('ledger', 800);
+    });
+    sendSse({ type: 'adjust', amount, total: coins }, player.id);
+    return ok(res, { coins });
   }
 
   if (pathname === '/api/admin/settle' && method === 'POST') {
@@ -678,6 +637,7 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon'
 };
 
@@ -685,11 +645,14 @@ function serveStatic(res, pathname) {
   let rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   rel = path.normalize(rel).replace(/^(\.\.[/\\])+/, '');
   const full = path.join(PUBLIC_DIR, rel);
-  if (!full.startsWith(PUBLIC_DIR)) return fail(res, 403, '禁止访问');
+  if (!full.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 403, '禁止访问');
   fs.readFile(full, (err, data) => {
     if (err) return fail(res, 404, '页面不存在');
     const ext = path.extname(full).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': ext === '.webp' ? 'public, max-age=604800' : 'no-cache'
+    });
     res.end(data);
   });
 }
@@ -708,14 +671,12 @@ const server = http.createServer(async (req, res) => {
       serveStatic(res, url.pathname);
     }
   } catch (e) {
-    console.error('[error]', e);
-    if (!res.headersSent) fail(res, 500, '服务器开小差了：' + e.message);
+    if (!e.status) console.error('[error]', e);
+    if (!res.headersSent) fail(res, e.status || 500, e.status ? e.message : '服务器开小差了');
     else res.end();
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('抢车位·朋友局 已启动');
-  console.log('访问地址：http://<服务器IP>:' + PORT);
-  console.log('管理员口令已在启动时打印到控制台（可用环境变量 ADMIN_PIN 指定）');
+server.listen(PORT, HOST, () => {
+  console.log('抢车位·朋友局 已启动，端口 ' + server.address().port);
 });

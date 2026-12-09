@@ -1,6 +1,5 @@
 # 运行时数据（含邀请码、管理员口令、玩家数据）
-data/*.json
-data/*.tmp
+/data/
 
 # 备份与日志
 backup/

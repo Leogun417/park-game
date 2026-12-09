@@ -12,7 +12,7 @@
   <div class="auth-card">
     <div class="logo">🚗</div>
     <h1>抢车位 · 朋友局</h1>
-    <p class="sub">小圈子怀旧服 · IP 直连 · 无域名</p>
+    <p class="sub">找个车位，开进朋友的院子。</p>
 
     <div class="auth-tabs">
       <button type="button" data-auth="enter" class="active">进入游戏</button>
@@ -46,17 +46,44 @@
   </header>
 
   <nav class="tabs">
-    <button data-tab="home" class="active">🏠 我的车位</button>
-    <button data-tab="lots">🅿️ 抢车位</button>
-    <button data-tab="garage">🚙 车库</button>
-    <button data-tab="rank">🏆 排行榜</button>
-    <button data-tab="ledger">📜 流水</button>
-    <button data-tab="settings">⚙️ 设置</button>
+    <button data-tab="home" class="active">我的停车场</button>
+    <button data-tab="lots">拜访车场</button>
+    <button data-tab="garage">车库</button>
+    <button data-tab="rank">排行榜</button>
+    <button data-tab="ledger">流水</button>
+    <button data-tab="settings">设置</button>
   </nav>
 
   <main>
-    <section id="tab-home" class="tab-panel active"></section>
-    <section id="tab-lots" class="tab-panel"></section>
+    <section id="tab-home" class="tab-panel active">
+      <div class="lot-layout">
+        <div class="lot-main">
+          <div class="lot-heading">
+            <div><h1>我的停车场</h1><p id="home-lot-count"></p></div>
+            <button class="lot-link" type="button" data-open-lots>拜访车场 <span aria-hidden="true">↗</span></button>
+          </div>
+          <div id="home-scene"></div>
+        </div>
+        <aside class="lot-sidebar">
+          <div class="lot-side-card"><h2>我的车</h2><div id="home-cars"></div></div>
+          <div class="lot-side-card"><h2>最近留言</h2><div id="home-messages"></div></div>
+        </aside>
+      </div>
+    </section>
+    <section id="tab-lots" class="tab-panel">
+      <div class="lot-layout">
+        <div class="lot-main">
+          <div class="lot-heading">
+            <div><h1 id="guest-lot-title">拜访车场</h1><p id="guest-lot-count"></p></div>
+            <label class="lot-picker">选择车场 <select id="lot-owner"></select></label>
+          </div>
+          <div id="guest-scene"></div>
+        </div>
+        <aside class="lot-sidebar">
+          <div class="lot-side-card"><h2>车场</h2><div class="lot-directory" id="lot-directory"></div></div>
+        </aside>
+      </div>
+    </section>
     <section id="tab-garage" class="tab-panel"></section>
     <section id="tab-rank" class="tab-panel"></section>
     <section id="tab-ledger" class="tab-panel"></section>
@@ -107,6 +134,6 @@
 </div>
 <div id="toast-area"></div>
 
-<script src="/app.js"></script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>

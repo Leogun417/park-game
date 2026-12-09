@@ -1,4 +1,4 @@
-'use strict';
+import { ParkingScene, escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -16,6 +16,14 @@ let messages = [];
 let overview = null;
 let es = null;
 let currentTab = 'home';
+let guestOwner = '';
+let refreshTimer = 0;
+let loading = false;
+let reloadRequested = false;
+let lotRevision = 0;
+
+const homeScene = new ParkingScene($('#home-scene'));
+const guestScene = new ParkingScene($('#guest-scene'));
 
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -33,21 +41,9 @@ async function api(path, options = {}) {
   return data;
 }
 
-function esc(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
 function fmt(ts) {
   if (!ts) return '-';
   return new Date(ts).toLocaleString('zh-CN', { hour12: false });
-}
-
-function carImg(m, cls) {
-  if (!m || !m.image) return '';
-  return '<img class="' + (cls || 'car-thumb') + '" src="' + esc(m.image) +
-    '" alt="' + esc(m.name) + '" loading="lazy" onerror="this.style.display=\'none\'">';
 }
 
 function toast(msg, warn) {
@@ -89,6 +85,8 @@ function localLogout() {
   localStorage.removeItem('q_token');
   localStorage.removeItem('q_admin_token');
   if (es) { es.close(); es = null; }
+  clearTimeout(refreshTimer);
+  guestOwner = '';
   $('#app').classList.add('hidden');
   $('#admin-page').classList.add('hidden');
   $('#auth').classList.remove('hidden');
@@ -103,32 +101,51 @@ async function enterApp() {
   $('#admin-page').classList.add('hidden');
   $('#app').classList.remove('hidden');
   updateHeader();
+  switchTab('home');
   await loadAll();
   connectSse();
 }
 
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(loadAll, 100);
+}
+
 async function loadAll() {
   if (!token) return;
+  if (loading) {
+    reloadRequested = true;
+    return;
+  }
+  loading = true;
+  const sessionToken = token;
+  const revision = lotRevision;
   try {
     const [meD, carsD, slotsD, rankD, ledgerD, msgD] = await Promise.all([
       api('/api/me'), api('/api/cars'), api('/api/slots'),
       api('/api/leaderboard'), api('/api/ledger'), api('/api/messages')
     ]);
+    if (sessionToken !== token) return;
     me = meD.player;
     cars = carsD.cars;
     models = carsD.models;
     baseRate = carsD.baseRate || 20;
-    slots = slotsD.slots;
+    if (revision === lotRevision) slots = slotsD.slots;
     rank = rankD.list;
     ledger = ledgerD.list;
     messages = msgD.list;
     updateHeader();
     renderAll();
-    if (adminToken) await loadAdmin();
   } catch (e) {
-    if (e.message.includes('登录')) {
+    if (sessionToken === token && e.message.includes('登录')) {
       localLogout();
       authMsg('登录已过期，请重新登录');
+    }
+  } finally {
+    loading = false;
+    if (reloadRequested) {
+      reloadRequested = false;
+      scheduleRefresh();
     }
   }
 }
@@ -190,23 +207,58 @@ async function copyCode(code) {
 function connectSse() {
   if (es) es.close();
   es = new EventSource('/api/events?token=' + encodeURIComponent(token));
+  es.onopen = scheduleRefresh;
   es.onmessage = (e) => {
     let d;
-    try { d = JSON.parse(e.data); } catch (err) { return; }
-    if (d.type === 'income') {
-      toast('💰 停车收益 +' + d.amount + '（共 ' + d.total + '）');
-    } else if (d.type === 'parked') {
-      toast('🅿️ ' + d.by + ' 停进了你的 ' + (d.slotIndex + 1) + ' 号位' + (d.self ? '（自己的车位）' : ''), d.self);
+    try { d = JSON.parse(e.data); } catch { return; }
+    if (d.type === 'movement') {
+      showMovement(d);
+      applyMovement(d);
+      if (d.reason === 'park' && d.lotOwnerId === me.id && d.carOwnerId !== me.id) {
+        toast(d.by + ' 停进了你的 ' + (d.slotIndex + 1) + ' 号位');
+      }
+      if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
+    } else if (d.type === 'income') {
+      toast('停车收益 +' + d.amount + ' 金币');
     } else if (d.type === 'ticketed') {
-      toast('🧾 ' + d.by + ' 贴了你的条' + (d.fine ? '，罚金 ' + d.fine : '') + (d.message ? '：' + d.message : ''));
+      toast(d.by + ' 贴了你的条' + (d.fine ? '，罚金 ' + d.fine : '') + (d.message ? ' · ' + d.message : ''));
     } else if (d.type === 'adjust') {
-      toast('🎁 管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
+      toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
     }
-    loadAll();
+    scheduleRefresh();
   };
 }
 
-// ---------------- 渲染 ----------------
+function showMovement(event) {
+  if ($('#app').classList.contains('hidden')) return;
+  if (currentTab === 'home') homeScene.play(event);
+  if (currentTab === 'lots') guestScene.play(event);
+}
+
+function applyMovement(event) {
+  const slot = slots.find(s => s.id === event.slotId);
+  const previous = slot?.car?.id;
+  if (!slot || (event.direction === 'in' ? previous === event.carId : previous !== event.carId)) return;
+  slot.car = event.direction === 'in' ? {
+    id: event.carId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
+    accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier
+  } : null;
+  lotRevision++;
+  renderHome();
+  renderLots();
+}
+
+function finishMovement(event) {
+  closeModal();
+  if (currentTab !== 'home' || event.lotOwnerId !== me.id) {
+    guestOwner = event.lotOwnerId;
+    renderLots();
+    switchTab('lots');
+  }
+  showMovement(event);
+  applyMovement(event);
+  scheduleRefresh();
+}
 
 function renderAll() {
   if (!me) return;
@@ -218,101 +270,58 @@ function renderAll() {
   renderSettings();
 }
 
+function lotSlots(ownerId) {
+  return slots.filter(s => s.ownerId === ownerId).sort((a, b) => a.index - b.index);
+}
+
+function lotCount(list) {
+  return list.filter(s => !s.car).length + ' 个空位 / ' + list.length + ' 个车位';
+}
+
 function renderHome() {
-  const mySlots = slots.filter(s => s.ownerId === me.id);
-  const idleCars = cars.filter(c => c.status === 'IDLE');
-  const occupiedByOthers = mySlots.filter(s => s.car && s.car.ownerId !== me.id);
-  const myParked = cars.filter(c => c.status === 'PARKED');
+  const mine = lotSlots(me.id);
+  $('#home-lot-count').textContent = lotCount(mine);
+  homeScene.show(me.id, me.id, mine);
 
-  let html = '<h2>我的停车场 <span class="hint">每人 3 个车位 · 自己的车都能停</span></h2>';
-  html += '<div class="stat-line"><span>空闲车辆 <b>' + idleCars.length + '</b></span>' +
-    '<span>停车中 <b>' + myParked.length + '</b></span>' +
-    '<span>被占车位 <b>' + occupiedByOthers.length + '/3</b></span></div>';
-  html += '<div class="grid cols-3">';
+  $('#home-cars').innerHTML = cars.map(c => {
+    const parked = c.status === 'PARKED';
+    const state = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + (c.slotIndex + 1) + ' 号位' : '待出发';
+    const action = parked ? 'data-unpark' : 'data-park-car';
+    return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
+      '<div class="lot-car-text"><b>' + esc(c.model.name) + '</b><small>' + state + '</small></div>' +
+      '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
+      (parked ? '取车' : '去停车') + '</button></div>';
+  }).join('');
 
-  mySlots.forEach(s => {
-    if (!s.car) {
-      html += '<div class="card empty"><div class="title">' + (s.index + 1) + ' 号位 <span class="badge">空位</span></div>' +
-        '<div class="sub">可以停自己的车，也可以等朋友来停</div>' +
-        '<div class="actions"><button class="btn primary" data-park-slot="' + s.id + '">去停车</button></div></div>';
-    } else {
-      const c = s.car;
-      const self = c.ownerId === me.id;
-      html += '<div class="card"><div class="title">' + (s.index + 1) + ' 号位 ' +
-        '<span class="badge ' + (self ? 'self' : 'parked') + '">' + (self ? '自己的车' : '被占') + '</span></div>' +
-        '<div class="row"><span>' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' + '</span><span class="sub">' + esc(c.ownerNickname) + '</span></div>' +
-        '<div class="row"><span class="sub">已产生</span><b>' + c.accruedCoin + ' 金币</b></div>' +
-        '<div class="row"><span class="sub">计息</span><span class="sub">' + c.settledMinutes + '/480 分钟</span></div>';
-      if (!self) {
-        html += '<div class="actions"><button class="btn danger" data-ticket="' + s.id + '">贴条赶走</button></div>';
-      }
-      html += '</div>';
-    }
-  });
-  html += '</div>';
-
-  html += '<h2>我的车 <span class="hint">多辆车可以同时停在不同车位</span></h2>';
-  html += '<div class="grid cols-2">';
-  cars.forEach(c => {
-    const m = c.model;
-    html += '<div class="card"><div class="title">' + carImg(m, 'car-thumb') + '<span class="car-name">' + esc(m.name) + '</span>' +
-      '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
-      (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
-      '<div class="stat-line"><span>收益系数 <b>×' + m.multiplier + '</b></span>' +
-      '<span>预计 <b>' + (baseRate * m.multiplier).toFixed(1) + ' 金币/分钟</b></span></div>';
-    if (c.status === 'PARKED') {
-      html += '<div class="sub">停在 ' + esc(c.parkedAtOwner) + ' 的 ' + (c.slotIndex + 1) + ' 号位 · 已赚 ' + c.accruedCoin + ' 金币' +
-        (c.factor === 0 ? ' · 自己的车位无收益' : '') + '</div>';
-    } else {
-      html += '<div class="actions"><button class="btn primary" data-park-car="' + c.id + '">找车位停下</button></div>';
-    }
-    html += '</div>';
-  });
-  html += '</div>';
-
-  html += '<h2>最近留言</h2>';
-  if (!messages.length) {
-    html += '<div class="card empty-state">还没有人给你留言</div>';
-  } else {
-    html += '<div class="card"><table><thead><tr><th>来自</th><th>内容</th><th>时间</th></tr></thead><tbody>';
-    messages.slice(0, 5).forEach(m => {
-      html += '<tr><td>' + esc(m.from) + '</td><td>' + esc(m.text) + '</td><td>' + fmt(m.createdAt) + '</td></tr>';
-    });
-    html += '</tbody></table></div>';
-  }
-
-  $('#tab-home').innerHTML = html;
+  $('#home-messages').innerHTML = messages.length
+    ? messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + esc(m.from) + '</b><p>' + esc(m.text) +
+      '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
+    : '<p class="lot-empty">还没有留言</p>';
 }
 
 function renderLots() {
-  const groups = {};
-  slots.forEach(s => {
-    const key = s.ownerId;
-    if (!groups[key]) groups[key] = { name: s.ownerNickname, list: [] };
-    groups[key].list.push(s);
-  });
-
-  let html = '<h2>全部车位 <span class="hint">点空位停车 · 点自己车位上的车贴条</span></h2>';
-  Object.keys(groups).forEach(oid => {
-    const g = groups[oid];
-    html += '<div class="card" style="margin-bottom:12px"><div class="title">' +
-      (oid === me.id ? '我（' + esc(g.name) + '）' : esc(g.name)) + '</div>';
-    g.list.sort((a, b) => a.index - b.index).forEach(s => {
-      if (!s.car) {
-        html += '<div class="row"><span>' + (s.index + 1) + ' 号位 · <span class="badge idle">空位</span></span>' +
-          '<button class="btn primary" data-park-slot="' + s.id + '">停车</button></div>';
-      } else {
-        const c = s.car;
-        const mineSlot = s.ownerId === me.id;
-        html += '<div class="row"><span>' + (s.index + 1) + ' 号位 · ' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
-          ' <span class="sub">(' + esc(c.ownerNickname) + ')</span></span>';
-        if (mineSlot) html += '<button class="btn danger" data-ticket="' + s.id + '">贴条</button>';
-        html += '</div>';
-      }
-    });
-    html += '</div>';
-  });
-  $('#tab-lots').innerHTML = html;
+  const owners = [...new Map(slots.map(s => [s.ownerId, s.ownerNickname]))];
+  if (!owners.some(([id]) => id === guestOwner)) {
+    guestOwner = owners.find(([id]) => id !== me.id)?.[0] || me.id;
+  }
+  const shown = lotSlots(guestOwner);
+  const nickname = owners.find(([id]) => id === guestOwner)?.[1];
+  $('#guest-lot-title').textContent = guestOwner === me.id ? '我的停车场' : (nickname || '') + '的停车场';
+  $('#guest-lot-count').textContent = lotCount(shown);
+  const ownerSelect = $('#lot-owner');
+  const choices = owners.map(([id, name]) => '<option value="' + esc(id) + '">' +
+    esc(id === me.id ? '我的停车场' : name) + '</option>').join('');
+  if (ownerSelect.dataset.choices !== choices) {
+    ownerSelect.innerHTML = choices;
+    ownerSelect.dataset.choices = choices;
+  }
+  ownerSelect.value = guestOwner;
+  $('#lot-directory').innerHTML = owners.map(([id, name]) => {
+    const available = lotSlots(id).filter(s => !s.car).length;
+    return '<button type="button" data-lot-owner="' + esc(id) + '" aria-pressed="' + (id === guestOwner) +
+      '"><span>' + esc(id === me.id ? '我的停车场' : name) + '</span><small>' + available + ' 个空位</small></button>';
+  }).join('');
+  guestScene.show(guestOwner, me.id, shown);
 }
 
 function renderGarage() {
@@ -322,7 +331,10 @@ function renderGarage() {
       '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
       (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
       '<div class="stat-line"><span>系数 <b>×' + c.model.multiplier + '</b></span>' +
-      '<span>已入库 <b>' + fmt(c.createdAt) + '</b></span></div></div>';
+      '<span>已入库 <b>' + fmt(c.createdAt) + '</b></span></div>' +
+      '<div class="actions"><button class="btn" ' +
+      (c.status === 'IDLE' ? 'data-park-car' : 'data-unpark') + '="' + esc(c.id) + '">' +
+      (c.status === 'IDLE' ? '去停车' : '取车') + '</button></div></div>';
   });
   html += '</div>';
 
@@ -336,7 +348,7 @@ function renderGarage() {
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>系数 <b>×' + m.multiplier + '</b></span></div>' +
       '<div class="sub">预计 ' + (baseRate * m.multiplier).toFixed(1) + ' 金币/分钟 · 8 小时封顶 ' +
-      Math.floor(480 * baseRate * m.multiplier).toLocaleString('zh-CN') + '</div>' +
+      m.maxIncome.toLocaleString('zh-CN') + '</div>' +
       '<div class="actions"><span class="badge">已拥有 ' + owned + '/3</span>' +
       '<button class="btn primary" data-buy="' + m.id + '"' + (afford && !limit ? '' : ' disabled') + '>' +
       (limit ? '已达上限' : afford ? '购买' : '金币不足') + '</button></div></div>';
@@ -462,45 +474,99 @@ function openParkModal(carId, slotId) {
     '<button class="btn primary" id="park-confirm">确认停车</button></div>';
   openModal(html);
   $('#modal-cancel').onclick = closeModal;
-  $('#park-confirm').onclick = async () => {
+  $('#park-confirm').onclick = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
     try {
-      await api('/api/park', {
+      const d = await api('/api/park', {
         method: 'POST',
         body: { carId: $('#park-car').value, slotId: $('#park-slot').value }
       });
-      toast('停车成功，开始赚钱啦');
-      closeModal();
-      loadAll();
-    } catch (e) { toast(e.message, true); }
+      toast(d.self ? '已停入自家车位' : '停车成功，开始赚金币');
+      finishMovement(d.event);
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message, true);
+      scheduleRefresh();
+    }
   };
 }
 
 function openTicketModal(slotId) {
   const s = slots.find(x => x.id === slotId);
-  if (!s || !s.car) return;
-  const fine = Math.floor(s.car.accruedCoin * 0.5);
-  let html = '<h3>贴条 · ' + (s.index + 1) + ' 号位</h3>' +
-    '<div class="sub">' + esc(s.car.ownerNickname) + ' 的 ' + esc(s.car.model.name) +
-    ' 停在这里，已赚 ' + s.car.accruedCoin + ' 金币，可收罚金 ' + fine + ' 金币。</div>' +
-    '<label>留句话（可选）<input id="ticket-msg" maxlength="80" placeholder="比如：下次别停我车位了"></label>' +
+  if (!s?.car) return;
+  openModal('<h3>给 ' + (s.index + 1) + ' 号位贴条</h3>' +
+    '<div class="sub">' + esc(s.car.ownerNickname) + '的' + esc(s.car.model.name) +
+    '已赚 ' + s.car.accruedCoin + ' 金币。贴条时会先补结整分钟，再划转一半收益。</div>' +
+    '<label>留言（可选）<input id="ticket-msg" maxlength="80"></label>' +
     '<div class="actions"><button class="btn" id="modal-cancel">取消</button>' +
-    '<button class="btn danger" id="ticket-confirm">贴条赶走</button></div>';
-  openModal(html);
+    '<button class="btn danger" id="ticket-confirm">贴条赶走</button></div>');
   $('#modal-cancel').onclick = closeModal;
-  $('#ticket-confirm').onclick = async () => {
+  $('#ticket-confirm').onclick = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
     try {
-      const d = await api('/api/ticket', { method: 'POST', body: { slotId, message: $('#ticket-msg').value } });
+      const d = await api('/api/ticket', {
+        method: 'POST', body: { slotId, carId: s.car.id, message: $('#ticket-msg').value }
+      });
       toast('贴条成功，罚金 +' + d.fine);
-      closeModal();
-      loadAll();
-    } catch (e) { toast(e.message, true); }
+      finishMovement(d.event);
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message, true);
+      scheduleRefresh();
+    }
   };
+}
+
+function openUnparkModal(carId) {
+  const car = cars.find(c => c.id === carId && c.parkedSlotId);
+  if (!car) return;
+  openModal('<h3>取回' + esc(car.model.name) + '</h3>' +
+    '<div class="sub">停在 ' + esc(car.parkedAtOwner) + ' 的 ' + (car.slotIndex + 1) +
+    ' 号位。开走前会结清已满的分钟。</div>' +
+    '<div class="actions"><button class="btn" id="modal-cancel">取消</button>' +
+    '<button class="btn primary" id="unpark-confirm">开回车库</button></div>');
+  $('#modal-cancel').onclick = closeModal;
+  $('#unpark-confirm').onclick = async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      const d = await api('/api/unpark', { method: 'POST', body: { carId, slotId: car.parkedSlotId } });
+      toast(d.income ? '已取车，补结 +' + d.income + ' 金币' : '车辆已开回车库');
+      finishMovement(d.event);
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message, true);
+      scheduleRefresh();
+    }
+  };
+}
+
+function selectSceneSlot(slotId) {
+  const slot = slots.find(s => s.id === slotId);
+  if (!slot) return;
+  if (!slot.car) openParkModal(null, slotId);
+  else if (slot.car.playerId === me.id) openUnparkModal(slot.car.id);
+  else if (slot.ownerId === me.id) openTicketModal(slotId);
+  else {
+    const c = slot.car;
+    openModal('<h3>' + esc(c.model.name) + '</h3><p>' + esc(c.ownerNickname) +
+      '停在 ' + esc(slot.ownerNickname) + ' 的 ' + (slot.index + 1) + ' 号位。</p>' +
+      '<p>已赚 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</p>' +
+      '<div class="actions"><button class="btn" id="modal-cancel">关闭</button></div>');
+    $('#modal-cancel').onclick = closeModal;
+  }
 }
 
 // ---------------- 事件绑定 ----------------
 
 function bind() {
   $$('[data-auth]').forEach(b => b.onclick = () => setAuthTab(b.dataset.auth));
+  $('#lot-owner').onchange = (event) => {
+    guestOwner = event.target.value;
+    renderLots();
+  };
 
   $('#form-enter').onsubmit = async (e) => {
     e.preventDefault();
@@ -556,8 +622,10 @@ function bind() {
   document.addEventListener('click', async (e) => {
     const t = e.target;
     const parkCar = t.closest('[data-park-car]');
-    const parkSlot = t.closest('[data-park-slot]');
-    const ticket = t.closest('[data-ticket]');
+    const sceneSlot = t.closest('[data-scene-slot]');
+    const unpark = t.closest('[data-unpark]');
+    const lotOwner = t.closest('[data-lot-owner]');
+    const openLots = t.closest('[data-open-lots]');
     const buy = t.closest('[data-buy]');
     const gen = t.closest('#adm-gen');
     const codeBox = t.closest('.code-box[data-code]');
@@ -571,9 +639,14 @@ function bind() {
       copyCode(codeBox.dataset.code);
     } else if (openAdmin) {
       showAdminPage();
-    } else if (parkCar) openParkModal(parkCar.dataset.parkCar, null);
-    else if (parkSlot) openParkModal(null, parkSlot.dataset.parkSlot);
-    else if (ticket) openTicketModal(ticket.dataset.ticket);
+    } else if (lotOwner) {
+      guestOwner = lotOwner.dataset.lotOwner;
+      renderLots();
+    } else if (openLots) {
+      switchTab('lots');
+    } else if (sceneSlot) selectSceneSlot(sceneSlot.dataset.sceneSlot);
+    else if (unpark) openUnparkModal(unpark.dataset.unpark);
+    else if (parkCar) openParkModal(parkCar.dataset.parkCar, null);
     else if (buy) {
       try {
         await api('/api/cars/buy', { method: 'POST', body: { modelId: buy.dataset.buy } });
