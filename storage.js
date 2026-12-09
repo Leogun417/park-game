@@ -82,6 +82,7 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
+      if (version === 2) return db;   // 当前版本
       if (version === 1) {
         // v1 -> v2: 登录 PIN 保护（老玩家 pinHash 为空，下次登录时补设）
         connection.exec(`ALTER TABLE players ADD COLUMN pinHash TEXT`);
