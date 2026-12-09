@@ -26,8 +26,8 @@
     </form>
 
     <form id="form-admin" class="auth-form hidden">
-      <label>管理员口令<input name="pin" type="password" placeholder="仅管理员本人知道" required></label>
-      <button type="submit" class="primary">管理入口</button>
+      <label>管理员口令<input name="pin" type="password" placeholder="输入口令直接进入管理台" required></label>
+      <button type="submit" class="primary">进入管理台</button>
     </form>
 
     <div id="auth-msg" class="msg"></div>
@@ -52,7 +52,6 @@
     <button data-tab="rank">🏆 排行榜</button>
     <button data-tab="ledger">📜 流水</button>
     <button data-tab="settings">⚙️ 设置</button>
-    <button data-tab="admin" id="tab-admin" class="hidden">🔧 管理</button>
   </nav>
 
   <main>
@@ -62,7 +61,44 @@
     <section id="tab-rank" class="tab-panel"></section>
     <section id="tab-ledger" class="tab-panel"></section>
     <section id="tab-settings" class="tab-panel"></section>
-    <section id="tab-admin" class="tab-panel"></section>
+  </main>
+</div>
+
+<!-- 独立管理台：只需管理员口令，无需玩家账号 -->
+<div id="admin-page" class="hidden">
+  <header class="topbar">
+    <div class="brand">🔧 管理台 <span>抢车位 · 朋友局</span></div>
+    <div class="me">
+      <button id="btn-admin-back" class="link">返回游戏</button>
+      <button id="btn-admin-logout" class="link">退出管理</button>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>邀请码 <span class="hint">点一下即可复制，发给新朋友</span></h2>
+      <div class="card">
+        <div class="actions">
+          <input id="adm-count" class="inline-input" type="number" value="5" min="1" max="50">
+          <button class="btn primary" id="adm-gen">生成邀请码</button>
+        </div>
+        <div class="sub" style="margin-top:10px">
+          未使用 <b id="adm-unused">0</b> 个 · 已使用 <b id="adm-used">0</b> 个 · 30 天有效
+        </div>
+        <div id="adm-codes" class="code-list"></div>
+      </div>
+
+      <h2>玩家</h2>
+      <div class="card"><div id="adm-players"></div></div>
+
+      <h2>系统</h2>
+      <div class="card">
+        <div class="actions">
+          <button class="btn" id="adm-settle">立即结算一次</button>
+        </div>
+        <div class="sub" style="margin-top:8px">正常每 1 分钟自动结算；单次停车 8 小时封顶。</div>
+      </div>
+    </section>
   </main>
 </div>
 

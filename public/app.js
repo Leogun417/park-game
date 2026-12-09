@@ -78,10 +78,6 @@ function updateHeader() {
 }
 
 function switchTab(name) {
-  if (name === 'admin' && !adminToken) {
-    toast('请先在登录页开启管理入口', true);
-    return;
-  }
   currentTab = name;
   $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
@@ -94,8 +90,8 @@ function localLogout() {
   localStorage.removeItem('q_admin_token');
   if (es) { es.close(); es = null; }
   $('#app').classList.add('hidden');
+  $('#admin-page').classList.add('hidden');
   $('#auth').classList.remove('hidden');
-  $('#tab-admin').classList.add('hidden');
 }
 
 // ---------------- 登录 / 初始化 ----------------
@@ -104,8 +100,8 @@ async function enterApp() {
   const d = await api('/api/me');
   me = d.player;
   $('#auth').classList.add('hidden');
+  $('#admin-page').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  if (adminToken) $('#tab-admin').classList.remove('hidden');
   updateHeader();
   await loadAll();
   connectSse();
@@ -143,7 +139,52 @@ async function loadAdmin() {
   } catch (e) {
     overview = null;
   }
-  renderAdmin();
+  renderAdminPage();
+}
+
+// 管理台可见时刷新管理数据，否则刷新玩家数据
+function refreshAdminView() {
+  if ($('#admin-page').classList.contains('hidden')) loadAll();
+  else loadAdmin();
+}
+
+// ---------------- 管理台（独立于玩家账号） ----------------
+
+function showAdminPage() {
+  $('#auth').classList.add('hidden');
+  $('#app').classList.add('hidden');
+  $('#admin-page').classList.remove('hidden');
+  loadAdmin();
+}
+
+function hideAdminPage() {
+  $('#admin-page').classList.add('hidden');
+  if (me) {
+    $('#app').classList.remove('hidden');
+  } else {
+    $('#auth').classList.remove('hidden');
+    setAuthTab('enter');
+  }
+}
+
+async function copyCode(code) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    toast('已复制 ' + code);
+  } catch (e) {
+    toast('复制失败，请长按选中手动复制', true);
+  }
 }
 
 function connectSse() {
@@ -175,7 +216,6 @@ function renderAll() {
   renderRank();
   renderLedger();
   renderSettings();
-  if (adminToken) renderAdmin();
 }
 
 function renderHome() {
@@ -345,25 +385,35 @@ function renderSettings() {
     '<div class="actions"><input id="new-nick" class="inline-input" maxlength="12" value="' + esc(me.nickname) + '">' +
     '<button class="btn primary" id="btn-nick"' + (canChange ? '' : ' disabled') + '>保存</button></div>' +
     (canChange ? '' : '<div class="sub" style="margin-top:8px">冷却中，暂时不能修改</div>') +
-    '</div>';
+    '</div>' +
+    (adminToken ? '<div class="card" style="max-width:460px"><div class="title">管理台</div>' +
+      '<div class="sub">生成邀请码、调整金币、强制结算</div>' +
+      '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
 }
 
-function renderAdmin() {
-  const panel = $('#tab-admin');
+function renderAdminPage() {
+  const codesBox = $('#adm-codes');
+  const playersBox = $('#adm-players');
   if (!overview) {
-    panel.innerHTML = '<h2>管理</h2><div class="empty-state">加载中…</div>';
+    codesBox.innerHTML = '<div class="empty-state">加载中…</div>';
+    playersBox.innerHTML = '<div class="empty-state">加载中…</div>';
     return;
   }
-  const unused = (overview.invites || []).filter(i => !i.usedBy);
-  let html = '<h2>邀请码</h2><div class="card"><div class="actions">' +
-    '<input id="invite-count" class="inline-input" type="number" value="5" min="1" max="50">' +
-    '<button class="btn primary" id="btn-gen-invite">生成邀请码</button></div>' +
-    '<div class="sub" style="margin-top:10px">未使用 ' + unused.length + ' 个（30 天有效）</div>' +
-    '<div style="margin-top:8px">' + unused.slice(0, 20).map(i =>
-      '<div class="code-box" style="display:inline-block;margin:0 6px 6px 0">' + esc(i.code) + '</div>').join('') +
-    '</div></div>';
 
-  html += '<h2>玩家</h2><div class="card"><table><thead><tr><th>昵称</th><th>金币</th><th>车</th><th>占车位</th><th>调整</th><th>重置</th></tr></thead><tbody>';
+  const all = overview.invites || [];
+  const unused = all.filter(i => !i.usedBy);
+  const used = all.filter(i => i.usedBy);
+  $('#adm-unused').textContent = unused.length;
+  $('#adm-used').textContent = used.length;
+
+  // 新的排前面，最多渲染 200 个避免 DOM 膨胀
+  const shown = all.slice(-200).reverse();
+  codesBox.innerHTML = shown.length
+    ? shown.map(i => '<span class="code-box' + (i.usedBy ? ' used' : '') + '" data-code="' + esc(i.code) + '"' +
+      ' title="' + (i.usedBy ? '已被使用' : '点击复制') + '">' + esc(i.code) + '</span>').join('')
+    : '<div class="empty-state">还没有邀请码，点上面「生成邀请码」</div>';
+
+  let html = '<table><thead><tr><th>昵称</th><th>金币</th><th>车</th><th>占车位</th><th>调整</th><th>重置</th></tr></thead><tbody>';
   (overview.players || []).forEach(p => {
     html += '<tr><td>' + esc(p.nickname) + '</td><td>' + p.coins + '</td><td>' + p.carCount + '</td><td>' + p.usedSlots + '/3</td>' +
       '<td><input class="inline-input adm-amount" data-pid="' + p.id + '" type="number" value="100" style="width:70px">' +
@@ -371,13 +421,11 @@ function renderAdmin() {
       ' <button class="btn adm-adjust" data-pid="' + p.id + '" data-neg="1">−</button></td>' +
       '<td><button class="btn danger adm-reset" data-pid="' + p.id + '">重置</button></td></tr>';
   });
-  html += '</tbody></table></div>';
-
-  html += '<h2>系统</h2><div class="card"><div class="actions">' +
-    '<button class="btn" id="btn-force-settle">立即结算一次</button></div>' +
-    '<div class="sub" style="margin-top:8px">正常每 1 分钟自动结算；单次停车 8 小时封顶。</div></div>';
-
-  panel.innerHTML = html;
+  if (!overview.players || !overview.players.length) {
+    html += '<tr><td colspan="6" class="sub">还没有玩家</td></tr>';
+  }
+  html += '</tbody></table>';
+  playersBox.innerHTML = html;
 }
 
 // ---------------- 弹窗 ----------------
@@ -469,17 +517,33 @@ function bind() {
 
   $('#form-admin').onsubmit = async (e) => {
     e.preventDefault();
-    if (!token) return authMsg('请先用玩家账号登录，再开启管理入口');
     const body = Object.fromEntries(new FormData(e.target).entries());
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
     try {
       const d = await api('/api/admin/login', { method: 'POST', body });
       adminToken = d.token;
       localStorage.setItem('q_admin_token', adminToken);
-      $('#tab-admin').classList.remove('hidden');
-      await loadAdmin();
-      switchTab('admin');
-      toast('管理入口已开启');
-    } catch (err) { authMsg(err.message); }
+      e.target.reset();
+      showAdminPage();
+      toast('已进入管理台');
+    } catch (err) {
+      authMsg(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  $('#btn-admin-back').onclick = hideAdminPage;
+
+  $('#btn-admin-logout').onclick = async () => {
+    try { await api('/api/admin/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
+    adminToken = '';
+    localStorage.removeItem('q_admin_token');
+    $('#admin-page').classList.add('hidden');
+    if (me) $('#app').classList.remove('hidden');
+    else { $('#auth').classList.remove('hidden'); setAuthTab('enter'); }
+    toast('已退出管理台');
   };
 
   $('#btn-logout').onclick = async () => {
@@ -495,13 +559,19 @@ function bind() {
     const parkSlot = t.closest('[data-park-slot]');
     const ticket = t.closest('[data-ticket]');
     const buy = t.closest('[data-buy]');
-    const gen = t.closest('#btn-gen-invite');
+    const gen = t.closest('#adm-gen');
+    const codeBox = t.closest('.code-box[data-code]');
     const adjust = t.closest('.adm-adjust');
     const reset = t.closest('.adm-reset');
-    const settleBtn = t.closest('#btn-force-settle');
+    const settleBtn = t.closest('#adm-settle');
+    const openAdmin = t.closest('#btn-open-admin');
     const nickBtn = t.closest('#btn-nick');
 
-    if (parkCar) openParkModal(parkCar.dataset.parkCar, null);
+    if (codeBox) {
+      copyCode(codeBox.dataset.code);
+    } else if (openAdmin) {
+      showAdminPage();
+    } else if (parkCar) openParkModal(parkCar.dataset.parkCar, null);
     else if (parkSlot) openParkModal(null, parkSlot.dataset.parkSlot);
     else if (ticket) openTicketModal(ticket.dataset.ticket);
     else if (buy) {
@@ -512,7 +582,7 @@ function bind() {
       } catch (err) { toast(err.message, true); }
     } else if (gen) {
       try {
-        const n = Number($('#invite-count').value) || 1;
+        const n = Math.min(50, Math.max(1, Number($('#adm-count').value) || 1));
         const d = await api('/api/admin/invites', { method: 'POST', body: { count: n } });
         toast('生成 ' + d.codes.length + ' 个邀请码');
         await loadAdmin();
@@ -525,20 +595,20 @@ function bind() {
         const amount = adjust.dataset.neg ? -val : val;
         await api('/api/admin/players/' + pid + '/adjust', { method: 'POST', body: { amount } });
         toast('已调整 ' + amount);
-        await loadAll();
+        await refreshAdminView();
       } catch (err) { toast(err.message, true); }
     } else if (reset) {
       if (!confirm('确认重置该玩家？将清空金币、车辆和流水。')) return;
       try {
         await api('/api/admin/players/' + reset.dataset.pid + '/reset', { method: 'POST', body: {} });
         toast('已重置');
-        await loadAll();
+        await refreshAdminView();
       } catch (err) { toast(err.message, true); }
     } else if (settleBtn) {
       try {
         await api('/api/admin/settle', { method: 'POST', body: {} });
         toast('结算完成');
-        await loadAll();
+        await refreshAdminView();
       } catch (err) { toast(err.message, true); }
     } else if (nickBtn) {
       try {
@@ -567,13 +637,15 @@ async function init() {
       authMsg('登录已过期，请重新登录');
     }
   }
+  // 没有玩家身份时，只要有管理员口令就直接进管理台
   if (adminToken) {
     try {
       await api('/api/admin/overview');
-      $('#tab-admin').classList.remove('hidden');
+      showAdminPage();
+      return;
     } catch (e) {
-      localStorage.removeItem('q_admin_token');
       adminToken = '';
+      localStorage.removeItem('q_admin_token');
     }
   }
   setAuthTab('enter');

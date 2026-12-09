@@ -389,6 +389,16 @@ async function handleApi(req, res, url) {
     return ok(res, { token });
   }
 
+  // 管理员登出（独立管理台使用）
+  if (pathname === '/api/admin/logout' && method === 'POST') {
+    const s = findSession(req, url);
+    if (s && s.role === 'admin') {
+      db.sessions = db.sessions.filter(x => x.token !== s.token);
+      save();
+    }
+    return ok(res);
+  }
+
   // 登出
   if (pathname === '/api/auth/logout' && method === 'POST') {
     const token = getToken(req, url);
@@ -691,6 +701,9 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) {
       await handleApi(req, res, url);
+    } else if (url.pathname === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
     } else {
       serveStatic(res, url.pathname);
     }

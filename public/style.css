@@ -295,6 +295,25 @@ td .btn { padding: 4px 9px; }
 }
 .empty-state { color: var(--muted); text-align: center; padding: 30px 10px; }
 
+/* ---- 独立管理台 ---- */
+#admin-page main { max-width: 860px; }
+.code-list { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.code-list .code-box {
+  cursor: pointer;
+  user-select: all;
+  -webkit-user-select: all;
+  transition: transform .12s, background .12s;
+}
+.code-list .code-box:hover { background: #eef2f7; transform: translateY(-1px); }
+.code-list .code-box.used {
+  color: var(--muted);
+  background: #fbfbfc;
+  border-style: solid;
+  font-weight: 500;
+  cursor: default;
+}
+.code-list .code-box.used:hover { transform: none; background: #fbfbfc; }
+
 @media (max-width: 560px) {
   .topbar { padding: 0 12px; }
   .me { gap: 8px; font-size: 12px; }
