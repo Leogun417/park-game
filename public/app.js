@@ -224,14 +224,15 @@ function connectSse() {
       }
       if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
     } else if (d.type === 'income') {
-      toast('停车收益 +' + d.amount + ' 金币');
+      toast('停车收益挂账 +' + d.amount + ' 金币（回车库时结算）');
     } else if (d.type === 'report-reward') {
       (d.list || []).forEach(w => {
         if (w.nickname === me.nickname) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
       });
       scheduleRefresh();
     } else if (d.type === 'ticketed') {
-      toast(d.by + ' 贴了你的条' + (d.fine ? '，罚金 ' + d.fine : '') + (d.message ? ' · ' + d.message : ''));
+      toast(d.by + (d.income ? ' 结算了你的停车收益 +' + d.income.toLocaleString('zh-CN') : '') +
+        (d.fine ? '，罚款 -' + d.fine.toLocaleString('zh-CN') : '') + (d.message ? ' · ' + d.message : ''));
     } else if (d.type === 'adjust') {
       toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
     }
@@ -572,7 +573,8 @@ function updateVehicleDetail(slot) {
   $('#vehicle-detail-stats').innerHTML = '<dl class="vehicle-metrics">' +
     '<div class="metric-earned"><dt>已结算收益</dt><dd>' + car.accruedCoin.toLocaleString('zh-CN') + ' <small>金币</small></dd></div>' +
     '<div><dt>每分钟收益</dt><dd>' + rate + ' <small>金币</small></dd></div>' +
-    '<div><dt>已计息</dt><dd>' + (car.settledMinutes ?? 0) + ' <small>/ 480 分钟</small></dd></div></dl>' +
+    '<div><dt>已停放</dt><dd>' + ((car.settledMinutes ?? 0) / 60).toFixed(1) + ' <small>/ 8 小时</small></dd></div>' +
+    '<div><dt>待结算收益</dt><dd>' + (car.accruedCoin ?? 0).toLocaleString('zh-CN') + ' <small>金币</small></dd></div></dl>' +
     '<p class="vehicle-parked-at">停入时间 <time>' + time + '</time></p>';
 }
 
@@ -595,7 +597,7 @@ function openVehicleDetails(slot) {
   let actions = '';
   if (ownCar) {
     actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +
-      '<p>取车时会补结已满的分钟</p><button type="button" class="dialog-action" id="unpark-confirm">开回车库</button></footer>';
+      '<p>回车库时统一结算停车收益</p><button type="button" class="dialog-action" id="unpark-confirm">开回车库</button></footer>';
   } else if (canTicket) {
     actions = '<form id="vehicle-detail-actions"><label class="dialog-field">留言（可选）<input id="ticket-msg" maxlength="80"></label>' +
       '<footer class="parking-dialog-footer"><p>罚款 = 停放收益的一半 与 车辆价值 0.8% 取高者（越高级的车罚款越重）</p>' +
@@ -637,7 +639,7 @@ function openVehicleDetails(slot) {
       button.disabled = true;
       try {
         const d = await api('/api/unpark', { method: 'POST', body: { carId: car.id, slotId: slot.id } });
-        toast(d.income ? '已取车，补结 +' + d.income + ' 金币' : '车辆已开回车库');
+        toast(d.income ? '已回车库，结算停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : '车辆已开回车库');
         finishMovement(d.event);
       } catch (error) {
         button.disabled = false;

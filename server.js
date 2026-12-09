@@ -314,11 +314,18 @@ function settleCar(car, time) {
   db.run(`UPDATE cars SET settledMinutes = ?, accruedCoin = accruedCoin + ?,
     lastSettleAt = lastSettleAt + ? WHERE id = ?`,
   totalMinutes, income, minutes * 60000, car.id);
-  if (income > 0) {
-    db.run('UPDATE players SET coins = coins + ? WHERE id = ?', income, car.playerId);
-    pushLedger(car.playerId, 'PARK_INCOME', income, car.id, time);
-  }
   return income;
+}
+
+// 回库清算：把车上挂账的待结算收益一次性打进车主钱包
+function settleToWallet(car, time) {
+  const income = settleCar(car, time);
+  const total = Math.floor(car.accruedCoin) + income;
+  if (total > 0) {
+    db.run('UPDATE players SET coins = coins + ? WHERE id = ?', total, car.playerId);
+    pushLedger(car.playerId, 'PARK_INCOME', total, car.id, time);
+  }
+  return total;
 }
 
 function settle() {
@@ -514,7 +521,7 @@ async function handleApi(req, res, url) {
     if (b.slotId && b.slotId !== car.parkedSlotId) return fail(res, 409, '车辆位置已变化，请刷新');
     const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
     const income = db.transaction(() => {
-      const amount = settleCar(car, Date.now());
+      const amount = settleToWallet(car, Date.now());
       releaseCar(car.id);
       if (amount) trimHistory('ledger', 800);
       return amount;
@@ -539,8 +546,8 @@ async function handleApi(req, res, url) {
       return fail(res, 400, '贴条冷却中（30 秒）');
     }
     const msg = String(b.message || '').trim().slice(0, 80);
-    const fine = db.transaction(() => {
-      settleCar(car, time);   // 先补结收益（报表口径一致），罚款改由车档×时长决定
+    const { amount: fine, income } = db.transaction(() => {
+      const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
       const price = modelOf(car).price;
       const parkedMin = Math.min(Math.floor((time - car.parkedAt) / 60000), CAP_MINUTES);
       const amount = Math.round(TICKET_PRICE_K * Math.sqrt(price) * Math.min(1, parkedMin / CAP_MINUTES));
@@ -557,12 +564,12 @@ async function handleApi(req, res, url) {
       releaseCar(car.id);
       db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
       trimHistory('ledger', 800);
-      return amount;
+      return { amount, income };
     });
     const event = { ...movement(slot, car, 'out', 'ticket'), by: player.nickname };
     sendSse(event);
-    sendSse({ type: 'ticketed', by: player.nickname, fine, message: msg }, car.playerId);
-    return ok(res, { fine, event });
+    sendSse({ type: 'ticketed', by: player.nickname, fine, income, message: msg }, car.playerId);
+    return ok(res, { fine, income, event });
   }
 
   // 举报：效果等同车位主贴条（车主按贴条罚款），但车位主本应得的收益充公
@@ -586,8 +593,8 @@ async function handleApi(req, res, url) {
     if (usedToday >= REPORT_DAILY_LIMIT) {
       return fail(res, 429, '今日举报次数已达上限（' + REPORT_DAILY_LIMIT + ' 次）');
     }
-    const fine = db.transaction(() => {
-      settleCar(car, time);
+    const { amount: fine, income } = db.transaction(() => {
+      const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
       const price = modelOf(car).price;
       const parkedMin = Math.min(Math.floor((time - car.parkedAt) / 60000), CAP_MINUTES);
       const amount = Math.round(TICKET_PRICE_K * Math.sqrt(price) * Math.min(1, parkedMin / CAP_MINUTES));
@@ -601,12 +608,12 @@ async function handleApi(req, res, url) {
       db.run('INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)',
         uid('r'), player.id, car.playerId, slot.playerId, slot.id, time);
       trimHistory('ledger', 800);
-      return amount;
+      return { amount, income };
     });
     const event = { ...movement(slot, car, 'out', 'report'), by: player.nickname };
     sendSse(event);
-    sendSse({ type: 'ticketed', by: player.nickname + '（举报）', fine, message: '你的车被其他玩家举报赶走，罚款已充公' }, car.playerId);
-    return ok(res, { fine, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
+    sendSse({ type: 'ticketed', by: player.nickname + '（举报）', fine, income, message: '你的车被其他玩家举报赶走，罚款已充公' }, car.playerId);
+    return ok(res, { fine, income, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
   }
 
   if (pathname === '/api/cars' && method === 'GET') {
@@ -738,7 +745,7 @@ async function handleApi(req, res, url) {
       // 停在他车位上的别人的车：先结算收益并取回，腾空车位
       for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
         WHERE s.playerId = ? AND c.playerId != ?`, playerId, playerId)) {
-        settleCar(car, time);
+        settleToWallet(car, time);   // 挂账收益清算给车主，避免收益随删号蒸发
         releaseCar(car.id);
       }
       // 他自己的车（无论停在哪）：直接移除（账号删除后收益无意义）
@@ -764,7 +771,7 @@ async function handleApi(req, res, url) {
     db.transaction(() => {
       for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
         WHERE s.playerId = ? AND c.playerId != ?`, playerId, playerId)) {
-        settleCar(car, time);
+        settleToWallet(car, time);   // 挂账收益清算给车主
         releaseCar(car.id);
       }
       db.run('DELETE FROM cars WHERE playerId = ?', playerId);
