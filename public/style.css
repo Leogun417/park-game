@@ -169,8 +169,8 @@ h2:first-child { margin-top: 4px; }
 .card .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 
 .car-thumb {
-  width: 56px;
-  height: 36px;
+  width: 62px;
+  height: 34px;
   object-fit: contain;
   border-radius: 6px;
   vertical-align: middle;
@@ -180,11 +180,11 @@ h2:first-child { margin-top: 4px; }
   padding: 2px;
   flex: none;
 }
-.car-thumb.sm { width: 44px; height: 28px; }
+.car-thumb.sm { width: 52px; height: 28px; }
 .car-thumb.big {
   display: block;
   width: 100%;
-  height: 108px;
+  height: 160px;
   margin: 0 0 8px;
   border-radius: 9px;
   object-fit: contain;
@@ -349,9 +349,8 @@ td .btn { padding: 4px 9px; }
 }
 .pick-car-art, .vehicle-hero-art {
   object-fit: contain;
-  transform: rotate(180deg);
 }
-.pick-car-art { width: 62px; height: 78px; }
+.pick-car-art { width: 84px; height: 46px; }
 .pick-card strong { font-size: 12px; }
 .pick-card small { color: #536758; font-size: 11px; }
 .pick-option:only-of-type .pick-card {
@@ -395,7 +394,7 @@ td .btn { padding: 4px 9px; }
   border-radius: 12px;
   background: #e9efde;
 }
-.vehicle-hero-art { width: 73px; height: 103px; flex: none; }
+.vehicle-hero-art { width: 112px; height: 61px; flex: none; }
 .vehicle-hero h3 { margin: 0 0 5px; font-size: clamp(17px, 4.2vw, 23px); }
 .vehicle-hero p { margin: 2px 0; color: #4a6050; font-size: 13px; overflow-wrap: anywhere; }
 #vehicle-detail-stats { margin: 12px 0; }
@@ -569,12 +568,12 @@ td .btn { padding: 4px 9px; }
 .parking-bay {
   position: absolute;
   left: var(--bay-x);
-  top: 49%;
-  width: 16%;
-  height: 32%;
+  top: var(--bay-y);
+  width: 22%;
+  height: 16%;
   transform: translate(-50%, -50%);
   border: 2px solid #f9e8accf;
-  border-radius: 5px 5px 2px 2px;
+  border-radius: 6px;
   background: #efe9c417;
   padding: 0;
   color: #fff4cc;
@@ -602,10 +601,10 @@ td .btn { padding: 4px 9px; }
 }
 .bay-car {
   position: absolute;
-  left: 13%;
-  top: 3%;
-  width: 74%;
-  height: 94%;
+  left: 3%;
+  top: 4%;
+  width: 94%;
+  height: 92%;
   object-fit: contain;
   transform: rotate(var(--parked-heading));
   filter: drop-shadow(2px 3px 4px #101a14a8);
@@ -614,18 +613,19 @@ td .btn { padding: 4px 9px; }
 .moving-car {
   position: absolute;
   z-index: 2;
-  width: 12%;
-  height: 30%;
+  width: 20%;
+  height: 13%;
   object-fit: contain;
   pointer-events: none;
   filter: drop-shadow(2px 3px 4px #101a14a8);
 }
 .parking-gate {
   position: absolute;
-  right: 4%;
-  top: 75.5%;
+  right: 1%;
+  top: 50%;
   transform: translateY(-50%);
-  padding: 1px 5px;
+  writing-mode: vertical-rl;
+  padding: 5px 1px;
   color: #fff4cc;
   border-radius: 4px;
   background: #253333ba;
@@ -687,10 +687,9 @@ td .btn { padding: 4px 9px; }
 }
 .lot-car + .lot-car, .lot-note + .lot-note { border-top: 1px solid var(--line); }
 .lot-car-art {
-  width: 41px;
-  height: 55px;
+  width: 58px;
+  height: 32px;
   object-fit: contain;
-  transform: rotate(180deg);
   flex: none;
 }
 .lot-car-text { flex: 1; min-width: 0; }
@@ -786,7 +785,6 @@ td .btn { padding: 4px 9px; }
   background: var(--card);
   color: var(--muted);
 }
-#app .car-thumb { transform: rotate(180deg); }
 #app .car-thumb.big { background: #f5f1e7; }
 
 @media (max-width: 800px) {
