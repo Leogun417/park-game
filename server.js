@@ -21,6 +21,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const BASE_RATE = 20;
 const CAP_MINUTES = 480;
 const TICKET_RATE = 0.5;
+const TICKET_PRICE_K = 22;   // 贴条罚款 = 22×√车价×停放时长比例（8h 封顶）：严格随车档与时长单调递增
 const SLOT_PER_PLAYER = 3;
 const MAX_PER_MODEL = 3;
 const TOKEN_TTL = 30 * 24 * 3600 * 1000;
@@ -539,7 +540,10 @@ async function handleApi(req, res, url) {
     }
     const msg = String(b.message || '').trim().slice(0, 80);
     const fine = db.transaction(() => {
-      const amount = Math.floor((car.accruedCoin + settleCar(car, time)) * TICKET_RATE);
+      settleCar(car, time);   // 先补结收益（报表口径一致），罚款改由车档×时长决定
+      const price = modelOf(car).price;
+      const parkedMin = Math.min(Math.floor((time - car.parkedAt) / 60000), CAP_MINUTES);
+      const amount = Math.round(TICKET_PRICE_K * Math.sqrt(price) * Math.min(1, parkedMin / CAP_MINUTES));
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, player.id);
@@ -583,7 +587,10 @@ async function handleApi(req, res, url) {
       return fail(res, 429, '今日举报次数已达上限（' + REPORT_DAILY_LIMIT + ' 次）');
     }
     const fine = db.transaction(() => {
-      const amount = Math.floor((car.accruedCoin + settleCar(car, time)) * TICKET_RATE);
+      settleCar(car, time);
+      const price = modelOf(car).price;
+      const parkedMin = Math.min(Math.floor((time - car.parkedAt) / 60000), CAP_MINUTES);
+      const amount = Math.round(TICKET_PRICE_K * Math.sqrt(price) * Math.min(1, parkedMin / CAP_MINUTES));
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time);

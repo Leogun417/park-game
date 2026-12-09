@@ -598,14 +598,14 @@ function openVehicleDetails(slot) {
       '<p>取车时会补结已满的分钟</p><button type="button" class="dialog-action" id="unpark-confirm">开回车库</button></footer>';
   } else if (canTicket) {
     actions = '<form id="vehicle-detail-actions"><label class="dialog-field">留言（可选）<input id="ticket-msg" maxlength="80"></label>' +
-      '<footer class="parking-dialog-footer"><p>贴条时划转一半收益</p>' +
+      '<footer class="parking-dialog-footer"><p>罚款 = 停放收益的一半 与 车辆价值 0.8% 取高者（越高级的车罚款越重）</p>' +
       '<button class="dialog-action danger" id="ticket-confirm">贴条赶走</button></footer></form>';
   } else {
     const parkedMs = Date.now() - (car.parkedAt || 0);
     const ready = parkedMs >= 2 * 60 * 60 * 1000;
     const leftMin = Math.ceil((2 * 60 * 60 * 1000 - parkedMs) / 60000);
     actions = '<footer class="parking-dialog-footer"><p>' + (ready
-      ? '该车已停放超过 2 小时。举报等同贴条：车主按贴条罚款，但车位主收益充公，你获得 1 次举报积分（每日计 5 次）。'
+      ? '该车已停放超过 2 小时。举报等同贴条：车主按贴条罚款（高级车罚款更重），但车位主收益充公，你获得 1 次举报积分（每日计 5 次）。'
       : '该车停放未满 2 小时，满 2 小时后可举报（还差约 ' + leftMin + ' 分钟）。') + '</p>' +
       (ready ? '<button class="dialog-action danger" id="report-confirm">举报赶走</button>' : '') + '</footer>';
   }
