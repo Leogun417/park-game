@@ -26,14 +26,12 @@ const NICKNAME_COOLDOWN = 30 * 24 * 3600 * 1000;
 const PARK_COOLDOWN = 60 * 1000;
 const TICKET_COOLDOWN = 30 * 1000;
 
-// 车型：按真实落地价梯度排列。收益系数由车价自动推导，满 8 小时收益约为车价的 60%。
+// 车型：按真实落地价梯度排列。收益系数由车价和难度曲线自动推导：
+// 车价越高，8 小时收益占车价的比例越低（85% → 6.5%），形成“先易后难”。
 const WIKI = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/';
-const INCOME_DIVISOR = 16000;
-const car = (id, name, price, image) => ({
-  id, name, price,
-  multiplier: Math.round((price / INCOME_DIVISOR) * 100) / 100,
-  image
-});
+const INCOME_RATIO_START = 0.85;
+const INCOME_EXPONENT = 0.45;
+const car = (id, name, price, image) => ({ id, name, price, image });
 const MODELS = [
   car('m01', '五菱宏光 MINIEV', 32800, WIKI + 'd/d9/2021_Wuling_Hongguang_Mini_EV_side_trimmed.jpg/500px-2021_Wuling_Hongguang_Mini_EV_side_trimmed.jpg'),
   car('m02', '比亚迪海鸥', 69800, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/2023_BYD_Seagull_%28front%29.jpg/500px-2023_BYD_Seagull_%28front%29.jpg'),
@@ -61,6 +59,11 @@ const MODELS = [
   car('m25', '宾利飞驰', 2580000, 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/Bentley_Flying_Spur_Hybrid_%282019%29_1X7A0376.jpg/500px-Bentley_Flying_Spur_Hybrid_%282019%29_1X7A0376.jpg'),
   car('m15', '劳斯莱斯幻影', 10000000, 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0e/2019_Rolls-Royce_Phantom_VIII.jpg/500px-2019_Rolls-Royce_Phantom_VIII.jpg')
 ];
+
+MODELS.forEach(m => {
+  const ratio = INCOME_RATIO_START * Math.pow(m.price / MODELS[0].price, -INCOME_EXPONENT);
+  m.multiplier = Math.round((m.price * ratio / (CAP_MINUTES * BASE_RATE)) * 100) / 100;
+});
 
 // ---------------- 存储层 ----------------
 
