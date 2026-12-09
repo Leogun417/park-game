@@ -9,7 +9,8 @@ const schema = `
   CREATE TABLE players (
     id TEXT PRIMARY KEY, nickname TEXT NOT NULL UNIQUE, coins INTEGER NOT NULL,
     status TEXT NOT NULL, createdAt INTEGER NOT NULL, lastLoginAt INTEGER NOT NULL,
-    nicknameChangedAt INTEGER NOT NULL
+    nicknameChangedAt INTEGER NOT NULL, pinHash TEXT, pinFailCount INTEGER NOT NULL DEFAULT 0,
+    pinLockUntil INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE TABLE slots (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
@@ -81,12 +82,20 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version === 1) return;
+      if (version === 1) {
+        // v1 -> v2: 登录 PIN 保护（老玩家 pinHash 为空，下次登录时补设）
+        connection.exec(`ALTER TABLE players ADD COLUMN pinHash TEXT`);
+        connection.exec(`ALTER TABLE players ADD COLUMN pinFailCount INTEGER NOT NULL DEFAULT 0`);
+        connection.exec(`ALTER TABLE players ADD COLUMN pinLockUntil INTEGER NOT NULL DEFAULT 0`);
+        connection.exec('PRAGMA user_version = 2');
+        return db;
+      }
+      if (version !== 0) throw new Error('数据库版本比当前程序更新');
       if (version !== 0) throw new Error('数据库版本比当前程序更新');
       connection.exec(schema);
       const legacyPath = path.join(dir, 'data.json');
       if (fs.existsSync(legacyPath)) importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
-      connection.exec('PRAGMA user_version = 1');
+      connection.exec('PRAGMA user_version = 2');
     });
     return db;
   } catch (error) {
@@ -102,7 +111,8 @@ function importLegacy(db, legacy) {
   }
 
   for (const p of legacy.players) {
-    db.run('INSERT INTO players VALUES (?, ?, ?, ?, ?, ?, ?)',
+    db.run(`INSERT INTO players (id, nickname, coins, status, createdAt, lastLoginAt, nicknameChangedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`,
       p.id, p.nickname, p.coins, p.status || 'active', p.createdAt,
       p.lastLoginAt || p.createdAt, p.nicknameChangedAt || 0);
   }

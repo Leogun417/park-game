@@ -95,6 +95,10 @@ function seedInvites(count, time) {
   return codes;
 }
 
+function hashPin(nickname, pin) {
+  return crypto.scryptSync(String(pin), 'qcw:' + String(nickname), 16).toString('hex');
+}
+
 function newSession(role, playerId, time) {
   db.run('DELETE FROM sessions WHERE expiresAt <= ?', time);
   const token = uid(role === 'admin' ? 'a' : 't');
@@ -324,6 +328,8 @@ async function handleApi(req, res, url) {
     const code = String(b.inviteCode || '').trim().toUpperCase();
     const nickname = String(b.nickname || '').trim().slice(0, 12);
     if (!nickname) return fail(res, 400, '请输入昵称');
+    const pin = String(b.pin || '').trim();
+    if (!/^\d{4}$/.test(pin)) return fail(res, 400, '请设置 4 位数字 PIN');
 
     const time = Date.now();
     const invite = db.get('SELECT code FROM invites WHERE code = ? AND usedBy IS NULL AND expiresAt > ?', code, time);
@@ -333,7 +339,8 @@ async function handleApi(req, res, url) {
 
     const player = { id: uid('p'), nickname, coins: 0, createdAt: time, nicknameChangedAt: 0 };
     const token = db.transaction(() => {
-      db.run("INSERT INTO players VALUES (?, ?, 0, 'active', ?, ?, 0)", player.id, nickname, time, time);
+      db.run(`INSERT INTO players (id, nickname, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash)
+        VALUES (?, ?, 0, 'active', ?, ?, 0, ?)`, player.id, nickname, time, time, hashPin(nickname, pin));
       createStarter(player.id, time);
       db.run('UPDATE invites SET usedBy = ? WHERE code = ?', player.id, code);
       return newSession('user', player.id, time);
@@ -349,8 +356,38 @@ async function handleApi(req, res, url) {
     const player = db.get("SELECT * FROM players WHERE nickname = ? AND status = 'active'", nickname);
     if (!player) return fail(res, 401, '没有这个昵称，新朋友请填邀请码注册');
     const time = Date.now();
+    // 老玩家（PIN 上线前注册）首次在新环境登录：先补设 PIN
+    if (!player.pinHash) return fail(res, 409, 'NEED_PIN_SETUP');
+    if (player.pinLockUntil > time) {
+      return fail(res, 429, 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试');
+    }
+    if (hashPin(nickname, String(b.pin || '').trim()) !== player.pinHash) {
+      const fails = player.pinFailCount + 1;
+      const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
+      db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
+      return fail(res, 403, lock ? 'PIN 连续错误 5 次，已锁定 10 分钟' : 'PIN 不正确（' + fails + '/5）');
+    }
     const token = db.transaction(() => {
-      db.run('UPDATE players SET lastLoginAt = ? WHERE id = ?', time, player.id);
+      db.run('UPDATE players SET lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', time, player.id);
+      return newSession('user', player.id, time);
+    });
+    return ok(res, { token, player: publicPlayer(player) });
+  }
+
+  // 老玩家补设 PIN（仅当从未设置过；已被设置过的昵称无法借此绕过验证）
+  if (pathname === '/api/auth/setup-pin' && method === 'POST') {
+    const b = await readBody(req);
+    const nickname = String(b.nickname || '').trim();
+    const pin = String(b.pin || '').trim();
+    if (!nickname) return fail(res, 400, '请输入昵称');
+    if (!/^\d{4}$/.test(pin)) return fail(res, 400, 'PIN 需为 4 位数字');
+    const player = db.get("SELECT * FROM players WHERE nickname = ? AND status = 'active'", nickname);
+    if (!player) return fail(res, 404, '玩家不存在');
+    if (player.pinHash) return fail(res, 403, '该昵称已设置过 PIN，请直接登录或联系房主重置');
+    const time = Date.now();
+    const token = db.transaction(() => {
+      db.run('UPDATE players SET pinHash = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
+        hashPin(nickname, pin), time, player.id);
       return newSession('user', player.id, time);
     });
     return ok(res, { token, player: publicPlayer(player) });
@@ -573,6 +610,15 @@ async function handleApi(req, res, url) {
       FROM players p ORDER BY p.createdAt, p.id`);
     const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());
     return ok(res, { players, slots: allSlots(), invites });
+  }
+
+  if (pathname === '/api/admin/reset-pin' && method === 'POST') {
+    if (!requireAdmin(req, url, res)) return;
+    const b = await readBody(req);
+    const player = db.get("SELECT id, nickname, pinHash FROM players WHERE id = ?", String(b.playerId || ''));
+    if (!player) return fail(res, 404, '玩家不存在');
+    db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
+    return ok(res, { nickname: player.nickname });
   }
 
   let match = pathname.match(/^\/api\/admin\/players\/([^/]+)\/reset$/);

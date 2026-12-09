@@ -447,7 +447,8 @@ function renderAdminPage() {
       '<td><input class="inline-input adm-amount" data-pid="' + p.id + '" type="number" value="100" style="width:70px">' +
       ' <button class="btn adm-adjust" data-pid="' + p.id + '">+</button>' +
       ' <button class="btn adm-adjust" data-pid="' + p.id + '" data-neg="1">−</button></td>' +
-      '<td><button class="btn danger adm-reset" data-pid="' + p.id + '">重置</button></td></tr>';
+      '<td><button class="btn adm-resetpin" data-pid="' + p.id + '">重置PIN</button> ' +
+      '<button class="btn danger adm-reset" data-pid="' + p.id + '">重置</button></td></tr>';
   });
   if (!overview.players || !overview.players.length) {
     html += '<tr><td colspan="6" class="sub">还没有玩家</td></tr>';
@@ -636,17 +637,39 @@ function bind() {
     scheduleRefresh();
   };
 
+  let pinSetupMode = false;
+  const pinLabel = $('#pin-label input');
+  $('#form-enter').addEventListener('input', () => {
+    const body = Object.fromEntries(new FormData($('#form-enter')).entries());
+    const isNew = !!(body.inviteCode || '').trim();
+    pinLabel.placeholder = pinSetupMode ? '设定 4 位数字 PIN'
+      : isNew ? '新朋友在此设定你的 4 位 PIN' : '输入你的 4 位数字 PIN';
+    $('#enter-btn').textContent = pinSetupMode ? '设置 PIN 并进入' : '进入';
+  });
   $('#form-enter').onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target).entries());
     const isNew = !!(body.inviteCode || '').trim();
     try {
-      const d = await api(isNew ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body });
+      const path = pinSetupMode ? '/api/auth/setup-pin' : isNew ? '/api/auth/register' : '/api/auth/login';
+      const d = await api(path, { method: 'POST', body });
       token = d.token;
       localStorage.setItem('q_token', token);
+      pinSetupMode = false;
       await enterApp();
-      toast(isNew ? '欢迎加入，先去抢个车位吧' : '欢迎回来');
-    } catch (err) { authMsg(err.message); }
+      toast(isNew && !pinSetupMode ? '欢迎加入，先去抢个车位吧' : '欢迎回来');
+    } catch (err) {
+      if (err.message === 'NEED_PIN_SETUP') {
+        // 老玩家首次在新环境登录：锁定昵称，转入补设 PIN 模式
+        pinSetupMode = true;
+        $('#form-enter input[name="nickname"]').readOnly = true;
+        $('#form-enter input[name="inviteCode"]').closest('label').classList.add('hidden');
+        pinLabel.focus();
+        authMsg('该昵称首次在此设备登录，请设置 4 位 PIN 后进入');
+        return;
+      }
+      authMsg(err.message);
+    }
   };
 
   $('#form-admin').onsubmit = async (e) => {
@@ -740,6 +763,13 @@ function bind() {
         await api('/api/admin/players/' + pid + '/adjust', { method: 'POST', body: { amount } });
         toast('已调整 ' + amount);
         await refreshAdminView();
+      } catch (err) { toast(err.message, true); }
+    } else if (t.closest('.adm-resetpin')) {
+      const pinBtn = t.closest('.adm-resetpin');
+      if (!confirm('确认重置该玩家的 PIN？重置后他下次登录时需重新设置。')) return;
+      try {
+        await api('/api/admin/reset-pin', { method: 'POST', body: { playerId: pinBtn.dataset.pid } });
+        toast('PIN 已重置');
       } catch (err) { toast(err.message, true); }
     } else if (reset) {
       if (!confirm('确认重置该玩家？将清空金币、车辆和流水。')) return;

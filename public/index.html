@@ -21,8 +21,9 @@
 
     <form id="form-enter" class="auth-form">
       <label>邀请码（新朋友填）<input name="inviteCode" placeholder="老朋友留空即可"></label>
-      <label>昵称<input name="nickname" maxlength="12" placeholder="输入昵称直接进入" required></label>
-      <button type="submit" class="primary">进入</button>
+      <label>昵称<input name="nickname" maxlength="12" placeholder="输入昵称" required></label>
+      <label id="pin-label">PIN<input name="pin" type="password" inputmode="numeric" maxlength="4" placeholder="4 位数字；新朋友在此设定你的 PIN" required></label>
+      <button type="submit" class="primary" id="enter-btn">进入</button>
     </form>
 
     <form id="form-admin" class="auth-form hidden">
