@@ -16,7 +16,7 @@ let messages = [];
 let overview = null;
 let es = null;
 let currentTab = 'home';
-let guestOwner = '';
+let activeLotOwnerId = '';
 let refreshTimer = 0;
 let loading = false;
 let reloadRequested = false;
@@ -24,8 +24,7 @@ let lotRevision = 0;
 let vehicleDetail = null;
 let detailTimer = 0;
 
-const homeScene = new ParkingScene($('#home-scene'));
-const guestScene = new ParkingScene($('#guest-scene'));
+const parkingScene = new ParkingScene($('#parking-scene'));
 
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json' };
@@ -89,7 +88,7 @@ function localLogout() {
   if (es) { es.close(); es = null; }
   clearTimeout(refreshTimer);
   closeModal();
-  guestOwner = '';
+  activeLotOwnerId = '';
   $('#app').classList.add('hidden');
   $('#admin-page').classList.add('hidden');
   $('#auth').classList.remove('hidden');
@@ -236,9 +235,7 @@ function connectSse() {
 }
 
 function showMovement(event) {
-  if ($('#app').classList.contains('hidden')) return;
-  if (currentTab === 'home') homeScene.play(event);
-  if (currentTab === 'lots') guestScene.play(event);
+  if (currentTab === 'home' && !$('#app').classList.contains('hidden')) parkingScene.play(event);
 }
 
 function applyMovement(event) {
@@ -251,17 +248,13 @@ function applyMovement(event) {
   } : null;
   lotRevision++;
   if (vehicleDetail?.slotId === slot.id) updateVehicleDetail(slot);
-  renderHome();
-  renderLots();
+  renderParkingLot();
+  renderFriends();
 }
 
 function finishMovement(event) {
   closeModal();
-  if (currentTab !== 'home' || event.lotOwnerId !== me.id) {
-    guestOwner = event.lotOwnerId;
-    renderLots();
-    switchTab('lots');
-  }
+  openParkingLot(event.lotOwnerId);
   showMovement(event);
   applyMovement(event);
   scheduleRefresh();
@@ -269,8 +262,8 @@ function finishMovement(event) {
 
 function renderAll() {
   if (!me) return;
-  renderHome();
-  renderLots();
+  renderParkingLot();
+  renderFriends();
   renderGarage();
   renderRank();
   renderLedger();
@@ -285,10 +278,21 @@ function lotCount(list) {
   return list.filter(s => !s.car).length + ' 个空位 / ' + list.length + ' 个车位';
 }
 
-function renderHome() {
-  const mine = lotSlots(me.id);
-  $('#home-lot-count').textContent = lotCount(mine);
-  homeScene.show(me.id, mine);
+function openParkingLot(ownerId) {
+  activeLotOwnerId = ownerId;
+  renderParkingLot();
+  switchTab('home');
+}
+
+function renderParkingLot() {
+  const shown = lotSlots(activeLotOwnerId || me.id);
+  const owner = shown[0];
+  const isMine = !owner || owner.ownerId === me.id;
+  $('#lot-title').textContent = isMine ? '我的停车场' : owner.ownerNickname + '的停车场';
+  $('#lot-count').textContent = lotCount(shown);
+  $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
+  $('#lot-messages').classList.toggle('hidden', !isMine);
+  parkingScene.show(owner?.ownerId || me.id, shown);
 
   $('#home-cars').innerHTML = cars.map(c => {
     const parked = c.status === 'PARKED';
@@ -306,29 +310,34 @@ function renderHome() {
     : '<p class="lot-empty">还没有留言</p>';
 }
 
-function renderLots() {
-  const owners = [...new Map(slots.map(s => [s.ownerId, s.ownerNickname]))];
-  if (!owners.some(([id]) => id === guestOwner)) {
-    guestOwner = owners.find(([id]) => id !== me.id)?.[0] || me.id;
+function renderFriends() {
+  const friends = new Map();
+  for (const slot of slots) {
+    if (slot.ownerId === me.id) continue;
+    if (!friends.has(slot.ownerId)) friends.set(slot.ownerId, []);
+    friends.get(slot.ownerId).push(slot);
   }
-  const shown = lotSlots(guestOwner);
-  const nickname = owners.find(([id]) => id === guestOwner)?.[1];
-  $('#guest-lot-title').textContent = guestOwner === me.id ? '我的停车场' : (nickname || '') + '的停车场';
-  $('#guest-lot-count').textContent = lotCount(shown);
-  const ownerSelect = $('#lot-owner');
-  const choices = owners.map(([id, name]) => '<option value="' + esc(id) + '">' +
-    esc(id === me.id ? '我的停车场' : name) + '</option>').join('');
-  if (ownerSelect.dataset.choices !== choices) {
-    ownerSelect.innerHTML = choices;
-    ownerSelect.dataset.choices = choices;
+  $('#friends-count').textContent = friends.size ? friends.size + ' 位朋友' : '';
+  const list = $('#friends-list');
+  if (!friends.size) {
+    list.innerHTML = '<p class="friends-empty">还没有朋友加入。朋友注册后会出现在这里。</p>';
+    return;
   }
-  ownerSelect.value = guestOwner;
-  $('#lot-directory').innerHTML = owners.map(([id, name]) => {
-    const available = lotSlots(id).filter(s => !s.car).length;
-    return '<button type="button" data-lot-owner="' + esc(id) + '" aria-pressed="' + (id === guestOwner) +
-      '"><span>' + esc(id === me.id ? '我的停车场' : name) + '</span><small>' + available + ' 个空位</small></button>';
+
+  list.innerHTML = Array.from(friends, ([id, spots]) => {
+    const name = spots[0].ownerNickname;
+    const initial = [...name][0] || '';
+    const available = spots.filter(s => !s.car).length;
+    const statuses = spots.map(s => '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + '">' +
+      '<small>' + (s.index + 1) + ' 号位</small>' +
+      '<strong>' + (s.car ? esc(s.car.model.name) : '空位') + '</strong></span>').join('');
+    return '<button type="button" class="friend-card" data-friend-id="' + esc(id) + '">' +
+      '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
+      '<span class="friend-identity"><strong>' + esc(name) + '</strong>' +
+      '<small>剩余 ' + available + ' / ' + spots.length + ' 个车位</small></span>' +
+      '<span class="friend-visit">拜访 <span aria-hidden="true">↗</span></span></span>' +
+      '<span class="friend-slots">' + statuses + '</span></button>';
   }).join('');
-  guestScene.show(guestOwner, shown);
 }
 
 function renderGarage() {
@@ -621,9 +630,10 @@ function selectSceneSlot(slotId) {
 
 function bind() {
   $$('[data-auth]').forEach(b => b.onclick = () => setAuthTab(b.dataset.auth));
-  $('#lot-owner').onchange = (event) => {
-    guestOwner = event.target.value;
-    renderLots();
+  $('#lot-navigation').onclick = () => {
+    if (activeLotOwnerId && activeLotOwnerId !== me.id) openParkingLot(me.id);
+    else switchTab('friends');
+    scheduleRefresh();
   };
 
   $('#form-enter').onsubmit = async (e) => {
@@ -675,15 +685,17 @@ function bind() {
     localLogout();
   };
 
-  $$('.tabs button[data-tab]').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+  $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
+    switchTab(b.dataset.tab);
+    if (b.dataset.tab === 'friends') scheduleRefresh();
+  });
 
   document.addEventListener('click', async (e) => {
     const t = e.target;
     const parkCar = t.closest('[data-park-car]');
     const sceneSlot = t.closest('[data-scene-slot]');
     const detail = t.closest('[data-car-details]');
-    const lotOwner = t.closest('[data-lot-owner]');
-    const openLots = t.closest('[data-open-lots]');
+    const friend = t.closest('[data-friend-id]');
     const buy = t.closest('[data-buy]');
     const gen = t.closest('#adm-gen');
     const codeBox = t.closest('.code-box[data-code]');
@@ -697,11 +709,9 @@ function bind() {
       copyCode(codeBox.dataset.code);
     } else if (openAdmin) {
       showAdminPage();
-    } else if (lotOwner) {
-      guestOwner = lotOwner.dataset.lotOwner;
-      renderLots();
-    } else if (openLots) {
-      switchTab('lots');
+    } else if (friend) {
+      openParkingLot(friend.dataset.friendId);
+      scheduleRefresh();
     } else if (sceneSlot) selectSceneSlot(sceneSlot.dataset.sceneSlot);
     else if (detail) {
       const slot = slots.find(s => s.car?.id === detail.dataset.carDetails);

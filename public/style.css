@@ -548,20 +548,6 @@ td .btn { padding: 4px 9px; }
   white-space: nowrap;
 }
 .lot-link:hover { background: #e8efdf; }
-.lot-picker {
-  display: grid;
-  gap: 4px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.lot-picker select {
-  max-width: 160px;
-  border: 1px solid #c9d0bf;
-  background: #fffaf0;
-  color: #244d39;
-  border-radius: 8px;
-  padding: 5px 8px;
-}
 .parking-stage {
   position: relative;
   isolation: isolate;
@@ -718,31 +704,94 @@ td .btn { padding: 4px 9px; }
 .lot-note { padding: 8px 0; overflow-wrap: anywhere; }
 .lot-note p { margin: 1px 0; }
 .lot-empty { margin: 0; }
-.lot-directory { display: grid; gap: 4px; max-height: 530px; overflow: auto; }
-.lot-directory button {
+.friends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(315px, 100%), 1fr));
+  gap: 14px;
+}
+.friend-card {
+  min-width: 0;
+  width: 100%;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow);
+  transition: border-color .15s, box-shadow .15s;
+}
+.friend-card:hover, .friend-card:focus-visible {
+  border-color: #7f9e86;
+  box-shadow: 0 7px 20px #2945321a;
+}
+.friend-card-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  text-align: left;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 8px 10px;
+  gap: 10px;
 }
-.lot-directory button[aria-pressed="true"], .lot-directory button:hover {
-  background: #e9efdf;
-  border-color: #d4dccd;
+.friend-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #e7eedc;
+  color: #325941;
+  font-size: 20px;
+  font-weight: 750;
 }
-.lot-directory small { color: var(--muted); white-space: nowrap; }
+.friend-identity { display: grid; flex: 1; min-width: 0; }
+.friend-identity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+}
+.friend-identity small { color: var(--muted); }
+.friend-visit {
+  flex: none;
+  color: #315c45;
+  font-size: 12px;
+  font-weight: 700;
+}
+.friend-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.friend-slot {
+  display: grid;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid #e5e7d8;
+  border-radius: 8px;
+  background: #f3f4e9;
+}
+.friend-slot small { color: var(--muted); }
+.friend-slot strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.friend-slot.is-occupied { border-color: #eddfbc; background: #faf1d9; }
+.friends-empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--muted);
+}
 #app .car-thumb { transform: rotate(180deg); }
 #app .car-thumb.big { background: #f5f1e7; }
 
 @media (max-width: 800px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .lot-sidebar { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
-  #tab-lots .lot-sidebar { display: none; }
 }
 
 @media (max-width: 520px) {
@@ -756,5 +805,4 @@ td .btn { padding: 4px 9px; }
   .parking-detail { padding: 8px 6px; }
   .parking-stage { border-width: 2px; border-radius: 10px; }
   .lot-heading { align-items: center; }
-  .lot-picker select { max-width: 110px; }
 }

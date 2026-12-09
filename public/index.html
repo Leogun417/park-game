@@ -46,8 +46,8 @@
   </header>
 
   <nav class="tabs">
-    <button data-tab="home" class="active">我的停车场</button>
-    <button data-tab="lots">拜访车场</button>
+    <button data-tab="home" class="active">停车场</button>
+    <button data-tab="friends">朋友列表</button>
     <button data-tab="garage">车库</button>
     <button data-tab="rank">排行榜</button>
     <button data-tab="ledger">流水</button>
@@ -59,30 +59,22 @@
       <div class="lot-layout">
         <div class="lot-main">
           <div class="lot-heading">
-            <div><h1>我的停车场</h1><p id="home-lot-count"></p></div>
-            <button class="lot-link" type="button" data-open-lots>拜访车场 <span aria-hidden="true">↗</span></button>
+            <div><h1 id="lot-title">我的停车场</h1><p id="lot-count"></p></div>
+            <button class="lot-link" type="button" id="lot-navigation">拜访车场</button>
           </div>
-          <div id="home-scene"></div>
+          <div id="parking-scene"></div>
         </div>
         <aside class="lot-sidebar">
           <div class="lot-side-card"><h2>我的车</h2><div id="home-cars"></div></div>
-          <div class="lot-side-card"><h2>最近留言</h2><div id="home-messages"></div></div>
+          <div class="lot-side-card" id="lot-messages"><h2>最近留言</h2><div id="home-messages"></div></div>
         </aside>
       </div>
     </section>
-    <section id="tab-lots" class="tab-panel">
-      <div class="lot-layout">
-        <div class="lot-main">
-          <div class="lot-heading">
-            <div><h1 id="guest-lot-title">拜访车场</h1><p id="guest-lot-count"></p></div>
-            <label class="lot-picker">选择车场 <select id="lot-owner"></select></label>
-          </div>
-          <div id="guest-scene"></div>
-        </div>
-        <aside class="lot-sidebar">
-          <div class="lot-side-card"><h2>车场</h2><div class="lot-directory" id="lot-directory"></div></div>
-        </aside>
+    <section id="tab-friends" class="tab-panel">
+      <div class="lot-heading">
+        <div><h1>朋友列表</h1><p id="friends-count"></p></div>
       </div>
+      <div class="friends-grid" id="friends-list"></div>
     </section>
     <section id="tab-garage" class="tab-panel"></section>
     <section id="tab-rank" class="tab-panel"></section>
