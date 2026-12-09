@@ -391,10 +391,24 @@ function renderRank() {
     html += '</tbody></table></div>';
     return html;
   };
-  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆价值。每日凌晨结算举报榜：前 5 名按当日现金 ' +
-    '3% / 2.4% / 1.8% / 1.2% / 0.6% 获得奖励。</p>';
+  let reportHtml = '<h2>昨日举报榜</h2><div class="card">';
+  const reps = rank.reports || [];
+  if (!reps.length) {
+    reportHtml += '<div class="empty-state">昨日无人举报，快去把停满 2 小时的外来车举报赶走吧</div>';
+  } else {
+    reportHtml += '<table><thead><tr><th>名次</th><th>昵称</th><th>举报次数</th><th>昨日奖励</th></tr></thead><tbody>';
+    reps.forEach(r => {
+      reportHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
+        '<td>' + esc(r.nickname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
+        '<td>' + r.reports + ' 次</td><td><b>' + fmt(r.reward) + '</b></td></tr>';
+    });
+    reportHtml += '</tbody></table>';
+  }
+  reportHtml += '</div>';
+  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆价值。举报停满 2 小时的外来车可得积分（每日计 5 次），' +
+    '每日凌晨按昨日举报次数排名：前 5 名按当日现金 3% / 2.4% / 1.8% / 1.2% / 0.6% 获得奖励。</p>';
   $('#tab-rank').innerHTML = board('现金排行榜', '现金', rank.cash, 'coins') +
-    board('总资产排行榜', '总资产', rank.asset, 'asset') + note;
+    board('总资产排行榜', '总资产', rank.asset, 'asset') + reportHtml + note;
 }
 
 const LEDGER_NAME = {

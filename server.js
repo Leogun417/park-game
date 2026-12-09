@@ -644,7 +644,22 @@ async function handleApi(req, res, url) {
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
     const asset = [...withAsset].sort((a, b) => b.asset - a.asset || a.createdAt - b.createdAt)
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
-    return ok(res, { cash, asset });
+    // 昨日举报榜：次数前 10 + 实际所得奖励（凌晨结算写入 ledger 的 REPORT_REWARD）
+    const now = new Date();
+    const y = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
+    const yKey = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+    const topReports = db.all(`SELECT p.id, p.nickname, count(*) AS c FROM reports r
+      JOIN players p ON p.id = r.reporterId
+      WHERE r.createdAt >= ? AND r.createdAt < ? GROUP BY r.reporterId
+      ORDER BY c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
+    const rewardRows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
+    const rewardMap = Object.fromEntries(rewardRows.map(row => [row.playerId, row.amount]));
+    const reports = topReports.map((row, i) => ({
+      id: row.id, nickname: row.nickname, rank: i + 1, reports: row.c,
+      reward: rewardMap[row.id] || 0
+    }));
+    return ok(res, { cash, asset, reports });
   }
 
   if (pathname === '/api/ledger' && method === 'GET') {
