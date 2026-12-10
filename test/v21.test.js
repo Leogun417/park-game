@@ -158,11 +158,15 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
   db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
   const now = Date.now();
   for (let i = 0; i < 4; i++) {
-    db.run('INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)',
+    db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount) VALUES (?, ?, ?, ?, ?, ?, 0)',
       'r_pre_' + i, a.player.id, d.player.id, dSlots[0].ownerId, dSlots[0].id, now - 1000);
   }
   const rep = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });
   assert.equal(rep.creditsLeft, 0);
+  // 房主不可举报自家车位
+  const aCar0 = (await request('cars', a.token)).cars[0];
+  await request('park', a.token, { carId: aCar0.id, slotId: dSlots[0].id });
+  await request('report', d.token, { slotId: dSlots[0].id, carId: aCar0.id }, 400);
 
   const board = await request('leaderboard', a.token);
   assert.equal(board.myReportsToday, 5);
@@ -177,16 +181,52 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
   assert.ok(types.includes('REPORT_STREAK'));
 });
 
-test('改名冷却时间为 30 分钟，冷却结束后可再次修改', async t => {
+test('固化 username 不可修改，parkName 可自由修改并支持清空恢复默认', async t => {
   const { request, players: [a], db } = await game(t);
-  const first = await request('me/nickname', a.token, { nickname: '新名字一' }, 200);
-  assert.equal(first.player.nickname, '新名字一');
+  await request('me/nickname', a.token, { nickname: '新名字一' }, 400);
+  const setRes = await request('me/park-name', a.token, { parkName: '皇家一号院' }, 200);
+  assert.equal(setRes.player.username, a.player.username);
+  assert.equal(setRes.player.parkName, '皇家一号院');
+  assert.equal(setRes.player.displayParkName, '皇家一号院');
 
-  const blocked = await request('me/nickname', a.token, { nickname: '新名字二' }, 400);
-  assert.match(blocked.error, /30 分钟/);
+  // 5 秒防抖生效
+  await request('me/park-name', a.token, { parkName: '太快了' }, 429);
 
-  db.run('UPDATE players SET nicknameChangedAt = ? WHERE id = ?',
-    Date.now() - 30 * 60 * 1000 - 1000, a.player.id);
-  const second = await request('me/nickname', a.token, { nickname: '新名字二' }, 200);
-  assert.equal(second.player.nickname, '新名字二');
+  db.run('UPDATE players SET nicknameChangedAt = ? WHERE id = ?', Date.now() - 10000, a.player.id);
+  const resetRes = await request('me/park-name', a.token, { parkName: '' }, 200);
+  assert.equal(resetRes.player.parkName, '');
+  assert.equal(resetRes.player.displayParkName, a.player.username + '的停车场');
+});
+
+test('账号级 5 分钟驶离车场冷却与停我家车位历史记录', async t => {
+  const { request, players: [a, b, c], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 100000 });
+  await request('cars/buy', a.token, { modelId: 'm02' });
+  const aCars = (await request('cars', a.token)).cars;
+  const slots = (await request('slots', a.token)).slots;
+  const bSlots = slots.filter(s => s.ownerId === b.player.id);
+  const cSlot = slots.find(s => s.ownerId === c.player.id);
+
+  // A 把第 1 辆车停进 B 的 1 号位并主动开走
+  await request('park', a.token, { carId: aCars[0].id, slotId: bSlots[0].id });
+  await request('unpark', a.token, { carId: aCars[0].id, slotId: bSlots[0].id });
+
+  // 5 分钟冷却内，A 的第 2 辆车也不能停进 B 的 2 号位
+  await request('park', a.token, { carId: aCars[1].id, slotId: bSlots[1].id }, 400);
+  // 但可以立刻停进 C 的院子
+  await request('park', a.token, { carId: aCars[1].id, slotId: cSlot.id }, 200);
+
+  // /api/slots 返回冷却时间戳
+  const slotsAfter = await request('slots', a.token);
+  assert.ok(slotsAfter.lotCooldowns[b.player.id] > Date.now());
+
+  // B 的停我家历史记录包含刚才这次离场
+  const history = (await request('parking-history', b.token)).list;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].visitorUsername, a.player.username);
+  assert.equal(history[0].exitReason, 'unpark');
+
+  // 冷却过期后 A 可重新停进 B
+  db.run('UPDATE lot_cooldowns SET untilAt = ? WHERE playerId = ? AND hostId = ?', Date.now() - 1000, a.player.id, b.player.id);
+  await request('park', a.token, { carId: aCars[0].id, slotId: bSlots[1].id }, 200);
 });

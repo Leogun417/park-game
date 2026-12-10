@@ -26,7 +26,13 @@ const MAX_PER_MODEL = 3;
 const TOKEN_TTL = 30 * 24 * 3600 * 1000;
 const NICKNAME_COOLDOWN = 30 * 60 * 1000;
 const PARK_COOLDOWN = 60 * 1000;
+const EXIT_LOT_COOLDOWN_MS = 5 * 60 * 1000;
+const PARK_NAME_COOLDOWN = 5 * 1000;
 const TICKET_COOLDOWN = 30 * 1000;
+const LEDGER_MAX_ROWS = 5000;
+const MESSAGES_MAX_ROWS = 500;
+const FEED_MAX_ROWS = 200;
+const HISTORY_MAX_ROWS = 2000;
 const REPORT_MIN_PARKED = 2 * 60 * 60 * 1000;   // 停满 2 小时可被举报
 const REPORT_DAILY_LIMIT = 5;                   // 每人每天计分举报上限
 const REPORT_REWARD_RATES = [0.03, 0.024, 0.018, 0.012, 0.006];  // 前5名按现金比例，依次递减
@@ -126,8 +132,8 @@ function seedInvites(count, time) {
   return codes;
 }
 
-function hashPin(nickname, pin) {
-  return crypto.scryptSync(String(pin), 'qcw:' + String(nickname), 16).toString('hex');
+function hashPin(username, pin) {
+  return crypto.scryptSync(String(pin), 'qcw:' + String(username), 16).toString('hex');
 }
 
 function newSession(role, playerId, time) {
@@ -214,9 +220,16 @@ function requireAdmin(req, url, res) {
   return null;
 }
 
+function displayParkName(username, parkName) {
+  const custom = String(parkName || '').trim();
+  return custom || (username + '的停车场');
+}
+
 function publicPlayer(p) {
   return {
-    id: p.id, nickname: p.nickname, coins: p.coins,
+    id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
+    displayParkName: displayParkName(p.username, p.parkName),
+    coins: p.coins, maxActiveCars: p.maxActiveCars || 2,
     createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt,
     unlockedModels: parseUnlocked(p.unlockedModels),
     lastSeenAt: p.lastSeenAt || 0
@@ -228,17 +241,24 @@ function modelOf(car) {
 }
 
 const carsWithContext = `
-  SELECT c.*, owner.nickname AS ownerNickname, host.nickname AS parkedAtOwner, s."index" AS slotIndex
+  SELECT c.*, owner.username AS ownerUsername, host.username AS parkedAtOwner,
+    host.parkName AS parkedAtParkName, s."index" AS slotIndex
   FROM cars c JOIN players owner ON owner.id = c.playerId
   LEFT JOIN slots s ON s.id = c.parkedSlotId LEFT JOIN players host ON host.id = s.playerId`;
 
 function carView(car) {
+  const m = modelOf(car);
+  const boost = (car.factor || 0) / 10000;
   return {
-    id: car.id, playerId: car.playerId, ownerId: car.playerId, ownerNickname: car.ownerNickname,
-    modelId: car.modelId, model: modelOf(car), createdAt: car.createdAt,
+    id: car.id, playerId: car.playerId, ownerId: car.playerId,
+    ownerUsername: car.ownerUsername, ownerNickname: car.ownerUsername,
+    modelId: car.modelId, model: m, createdAt: car.createdAt,
     status: car.parkedSlotId ? 'PARKED' : 'IDLE', accruedCoin: car.accruedCoin,
-    settledMinutes: car.settledMinutes, factor: car.factor / 100, parkedAt: car.parkedAt,
-    parkedSlotId: car.parkedSlotId, parkedAtOwner: car.parkedAtOwner || '', slotIndex: car.slotIndex,
+    settledMinutes: car.settledMinutes, factor: car.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
+    boostBps: car.factor || 0, parkedAt: car.parkedAt,
+    parkedSlotId: car.parkedSlotId, parkedAtOwner: car.parkedAtOwner || '',
+    parkedAtParkName: car.parkedAtOwner ? displayParkName(car.parkedAtOwner, car.parkedAtParkName) : '',
+    slotIndex: car.slotIndex,
     lastSlotId: car.lastSlotId || null, lastParkAt: car.lastParkAt || 0
   };
 }
@@ -255,12 +275,17 @@ function allSlots() {
   const time = Date.now();
   const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
     .map(car => [car.parkedSlotId, carView(car)]));
-  return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.nickname AS ownerNickname
-    FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.nickname, s."index"`)
+  return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName
+    FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.username, s."index"`)
     .map(slot => {
       const car = parked.get(slot.id) || null;
       if (car && car.playerId !== slot.ownerId) car.ticketPenalty = ticketPenalty(car, time);
-      return { ...slot, car };
+      return {
+        ...slot,
+        ownerNickname: slot.ownerUsername,
+        ownerDisplayParkName: displayParkName(slot.ownerUsername, slot.ownerParkName),
+        car
+      };
     });
 }
 
@@ -278,21 +303,56 @@ function pushFeed(type, actorId, actorNickname, targetId, targetNickname, text, 
   db.run(`INSERT INTO feed (id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   uid('f'), type, actorId || null, actorNickname, targetId || null, targetNickname || null, text, time);
-  trimHistory('feed', 80);
+  trimHistory('feed', FEED_MAX_ROWS);
+}
+
+function recordExitCooldown(playerId, hostId, time) {
+  if (!playerId || !hostId || playerId === hostId) return;
+  db.run(`INSERT INTO lot_cooldowns (playerId, hostId, untilAt) VALUES (?, ?, ?)
+    ON CONFLICT(playerId, hostId) DO UPDATE SET untilAt = excluded.untilAt`,
+  playerId, hostId, time + EXIT_LOT_COOLDOWN_MS);
+}
+
+function recordParkingHistory(slot, car, visitorUsername, time, earnedCoin, fineAmount, exitReason) {
+  if (!slot || !car || slot.playerId === car.playerId) return;
+  const durationMin = Math.max(0, Math.floor((time - (car.parkedAt || time)) / 60000));
+  db.run(`INSERT INTO parking_history
+    (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  uid('h'), slot.playerId, slot.id, slot.index, car.playerId, visitorUsername,
+  car.id, car.modelId, car.parkedAt || time, time, durationMin,
+  Math.max(0, Math.floor(earnedCoin || 0)), Math.max(0, Math.floor(fineAmount || 0)), exitReason);
+  trimHistory('parking_history', HISTORY_MAX_ROWS);
 }
 
 // ---------------- SSE ----------------
 
 const streams = new Map();
 
+function safeWriteSse(res, chunk) {
+  if (res.destroyed || res.writableEnded || res.writableLength > 65536) {
+    streams.delete(res);
+    try { res.end(); } catch { /* ignore */ }
+    return false;
+  }
+  try {
+    res.write(chunk);
+    return true;
+  } catch {
+    streams.delete(res);
+    try { res.end(); } catch { /* ignore */ }
+    return false;
+  }
+}
+
 function sendSse(event, playerId) {
   const payload = 'data: ' + JSON.stringify(event) + '\n\n';
   for (const [res, client] of streams) {
-    if (client.expiresAt <= Date.now() || res.writableLength > 65536) {
+    if (client.expiresAt <= Date.now()) {
       streams.delete(res);
-      res.end();
+      try { res.end(); } catch { /* ignore */ }
     } else if (!playerId || playerId === client.playerId) {
-      res.write(payload);
+      safeWriteSse(res, payload);
     }
   }
 }
@@ -301,21 +361,22 @@ function closeStream(token) {
   for (const [res, client] of streams) {
     if (token === client.token) {
       streams.delete(res);
-      res.end();
+      try { res.end(); } catch { /* ignore */ }
     }
   }
 }
 
-// 昨日举报榜奖励：前5名按现金百分比递减发放（见 REPORT_REWARD_RATES 常量）
+// 昨日举报榜奖励：前5名按现金百分比递减发放（Phase 2 将升级为充公贡献分红池）
 function settleReportRewards(now) {
   const y = new Date(now - 24 * 60 * 60 * 1000);
   const yKey = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
   const last = db.get("SELECT value FROM meta WHERE key = 'reportRewardDay'")?.value;
   if (last === yKey) return;
   const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
-  const rows = db.all(`SELECT reporterId, count(*) AS c FROM reports
-    WHERE createdAt >= ? AND createdAt < ? GROUP BY reporterId
-    ORDER BY c DESC, createdAt ASC LIMIT 5`, yStart, yStart + 24 * 60 * 60 * 1000);
+  const rows = db.all(`SELECT r.reporterId, count(*) AS c FROM reports r
+    JOIN players p ON p.id = r.reporterId
+    WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY r.reporterId
+    ORDER BY c DESC, min(r.createdAt) ASC LIMIT 5`, yStart, yStart + 24 * 60 * 60 * 1000);
   if (!rows.length) {
     db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
     return;
@@ -324,21 +385,21 @@ function settleReportRewards(now) {
   db.transaction(() => {
     rows.forEach((row, i) => {
       const rate = REPORT_REWARD_RATES[i] || 0;
-      const p = db.get("SELECT id, nickname, coins FROM players WHERE id = ? AND status = 'active'", row.reporterId);
+      const p = db.get("SELECT id, username, coins FROM players WHERE id = ? AND status = 'active'", row.reporterId);
       if (!p || rate <= 0) return;
       const reward = Math.floor(p.coins * rate);
       if (reward <= 0) return;
       db.run('UPDATE players SET coins = coins + ? WHERE id = ?', reward, p.id);
       pushLedger(p.id, 'REPORT_REWARD', reward, 'daily-' + yKey, now);
-      rewarded.push({ rank: i + 1, nickname: p.nickname, reports: row.c, reward });
+      rewarded.push({ rank: i + 1, username: p.username, nickname: p.username, reports: row.c, reward });
     });
     db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
     if (rewarded.length) {
       const top = rewarded[0];
-      pushFeed('REPORT_REWARD', null, top.nickname, null, null,
-        `昨日举报榜揭晓：${top.nickname} 领跑榜单获奖 ${top.reward.toLocaleString('zh-CN')} 金币（共 ${rewarded.length} 人获奖）`, now);
+      pushFeed('REPORT_REWARD', null, top.username, null, null,
+        `昨日举报榜揭晓：${top.username} 领跑榜单获奖 ${top.reward.toLocaleString('zh-CN')} 金币（共 ${rewarded.length} 人获奖）`, now);
     }
-    trimHistory('ledger', 800);
+    trimHistory('ledger', LEDGER_MAX_ROWS);
   });
   if (rewarded.length) {
     sendSse({ type: 'report-reward', list: rewarded });
@@ -348,11 +409,11 @@ function settleReportRewards(now) {
 
 setInterval(() => {
   for (const [res, client] of streams) {
-    if (client.expiresAt <= Date.now() || res.writableLength > 65536) {
+    if (client.expiresAt <= Date.now()) {
       streams.delete(res);
-      res.end();
+      try { res.end(); } catch { /* ignore */ }
     } else {
-      res.write(': ping\n\n');
+      safeWriteSse(res, 'event: ping\ndata: \n\n');
     }
   }
 }, 25000).unref();
@@ -365,8 +426,10 @@ function settleCar(car, time) {
   if (minutes <= 0) return 0;
 
   const totalMinutes = car.settledMinutes + minutes;
+  const boost = (car.factor || 0) / 10000;
+  const mult = modelOf(car).multiplier;
   // Subtract cumulative totals so grouping minutes never changes the amount earned.
-  const totalIncome = n => Math.floor(n * BASE_RATE * car.factor / 100);
+  const totalIncome = n => Math.floor(n * BASE_RATE * mult * boost);
   const income = totalIncome(totalMinutes) - totalIncome(car.settledMinutes);
   db.run(`UPDATE cars SET settledMinutes = ?, accruedCoin = accruedCoin + ?,
     lastSettleAt = lastSettleAt + ? WHERE id = ?`,
@@ -379,9 +442,9 @@ function settleToWallet(car, time) {
   const income = settleCar(car, time);
   const total = Math.floor(car.accruedCoin) + income;
   if (total > 0) {
-    const host = db.get('SELECT p.nickname FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ?', car.parkedSlotId);
+    const host = db.get('SELECT p.username FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ?', car.parkedSlotId);
     db.run('UPDATE players SET coins = coins + ? WHERE id = ?', total, car.playerId);
-    pushLedger(car.playerId, 'PARK_INCOME', total, car.id, time, host?.nickname ?? null);
+    pushLedger(car.playerId, 'PARK_INCOME', total, car.id, time, host?.username ?? null);
   }
   return total;
 }
@@ -396,7 +459,7 @@ function settle(playerIds) {
       const income = settleCar(car, time);
       if (income) totals.set(car.playerId, (totals.get(car.playerId) || 0) + income);
     }
-    if (totals.size) trimHistory('ledger', 800);
+    if (totals.size) trimHistory('ledger', LEDGER_MAX_ROWS);
     return totals;
   });
   for (const [playerId, amount] of changes) {
@@ -407,6 +470,7 @@ function settle(playerIds) {
 function releaseCar(carId) {
   db.run(`UPDATE cars SET parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
     settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
+  db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
 }
 
 function movement(slot, car, direction, reason) {
@@ -416,11 +480,15 @@ function movement(slot, car, direction, reason) {
   };
 }
 
-function unparkCar(car, time, nickname) {
+function unparkCar(car, time, username) {
   const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
   const income = settleToWallet(car, time);
+  if (slot && slot.playerId !== car.playerId) {
+    recordExitCooldown(car.playerId, slot.playerId, time);
+    recordParkingHistory(slot, car, username, time, income, 0, 'unpark');
+  }
   releaseCar(car.id);
-  const event = { ...movement(slot, car, 'out', 'unpark'), by: nickname };
+  const event = { ...movement(slot, car, 'out', 'unpark'), by: username };
   return { income, event };
 }
 
@@ -437,6 +505,12 @@ function clearPlayerAssets(playerId, time, affectedIds) {
     if (!affectedIds.has(car.playerId)) settleToWallet(car, time);
     releaseCar(car.id);
   }
+  db.run("DELETE FROM active_effects WHERE ownerId = ? OR (scopeType = 'slot' AND targetId IN (SELECT id FROM slots WHERE playerId = ?))", playerId, playerId);
+  db.run('DELETE FROM lot_cooldowns WHERE playerId = ? OR hostId = ?', playerId, playerId);
+  db.run('DELETE FROM parking_history WHERE hostId = ?', playerId);
+  db.run('UPDATE parking_history SET visitorId = NULL WHERE visitorId = ?', playerId);
+  db.run('DELETE FROM player_items WHERE playerId = ?', playerId);
+  db.run('DELETE FROM shop_purchases WHERE playerId = ?', playerId);
   db.run('DELETE FROM cars WHERE playerId = ?', playerId);
   db.run('DELETE FROM slots WHERE playerId = ?', playerId);
   db.run('DELETE FROM ledger WHERE playerId = ?', playerId);
@@ -451,7 +525,7 @@ function managePlayers(res, action, playerIds, body) {
     return fail(res, 400, '请选择至少一名玩家');
   }
   const ids = new Set(playerIds);
-  const players = [...ids].map(id => db.get('SELECT id, nickname, coins FROM players WHERE id = ?', id));
+  const players = [...ids].map(id => db.get('SELECT id, username, coins FROM players WHERE id = ?', id));
   if (players.some(player => !player)) return fail(res, 404, '有玩家已不存在，请刷新管理台');
 
   const result = { count: players.length };
@@ -475,7 +549,7 @@ function managePlayers(res, action, playerIds, body) {
       return fail(res, 400, '每位玩家的赠送数量必须为 1–' + MAX_PER_MODEL + ' 辆');
     }
     const full = players.filter(p => countCars(p.id, model.id) + quantity > MAX_PER_MODEL);
-    if (full.length) return fail(res, 409, full.map(p => p.nickname).join('、') +
+    if (full.length) return fail(res, 409, full.map(p => p.username).join('、') +
       '的同款车型将超过 ' + MAX_PER_MODEL + ' 辆，本次未赠送任何车辆');
   }
 
@@ -493,8 +567,9 @@ function managePlayers(res, action, playerIds, body) {
         clearPlayerAssets(player.id, time, ids);
         if (action === 'reset') {
           createStarter(player.id, time);
-          db.run('UPDATE players SET coins = 0, nicknameChangedAt = 0, lastSeenAt = ?, unlockedModels = ? WHERE id = ?',
-            time, MODELS[0].id, player.id);
+          db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastSeenAt = ?,
+            unlockedModels = ?, maxActiveCars = 2, dailyTicketCount = 0, dailyTicketDay = '' WHERE id = ?`,
+          time, MODELS[0].id, player.id);
         } else {
           db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
           db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
@@ -505,7 +580,7 @@ function managePlayers(res, action, playerIds, body) {
         }
       }
     }
-    if (['adjust', 'reset', 'delete'].includes(action)) trimHistory('ledger', 800);
+    if (['adjust', 'reset', 'delete'].includes(action)) trimHistory('ledger', LEDGER_MAX_ROWS);
   });
 
   if (action === 'adjust') {
@@ -522,12 +597,15 @@ function managePlayers(res, action, playerIds, body) {
       for (const [res, client] of streams) {
         if (ids.has(client.playerId)) {
           streams.delete(res);
-          res.end();
+          try { res.end(); } catch { /* ignore */ }
         }
       }
     }
   }
-  if (players.length === 1) result.nickname = players[0].nickname;
+  if (players.length === 1) {
+    result.username = players[0].username;
+    result.nickname = players[0].username;
+  }
   return ok(res, result);
 }
 
@@ -540,46 +618,44 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/auth/register' && method === 'POST') {
     const b = await readBody(req);
     const code = String(b.inviteCode || '').trim().toUpperCase();
-    const nickname = String(b.nickname || '').trim().slice(0, 12);
-    if (!nickname) return fail(res, 400, '请输入昵称');
+    const username = String(b.username ?? b.nickname ?? '').trim().slice(0, 12);
+    if (!username) return fail(res, 400, '请输入用户名');
     const pin = String(b.pin || '').trim();
     if (!/^\d{4}$/.test(pin)) return fail(res, 400, '请设置 4 位数字 PIN');
 
     const time = Date.now();
     const invite = db.get('SELECT code FROM invites WHERE code = ? AND usedBy IS NULL AND expiresAt > ?', code, time);
     if (!invite) return fail(res, 400, '邀请码无效或已过期');
-    if (db.get('SELECT 1 FROM players WHERE nickname = ?', nickname)) return fail(res, 400, '昵称已被占用');
+    if (db.get('SELECT 1 FROM players WHERE username = ?', username)) return fail(res, 400, '用户名已被占用');
     if (db.get('SELECT count(*) AS count FROM players').count >= 30) return fail(res, 409, '朋友局人数已满');
 
-    const player = {
-      id: uid('p'), nickname, coins: 0, createdAt: time, nicknameChangedAt: 0,
-      unlockedModels: [MODELS[0].id], lastSeenAt: time
-    };
+    const id = uid('p');
     const token = db.transaction(() => {
-      db.run(`INSERT INTO players (id, nickname, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, lastSeenAt, unlockedModels)
-        VALUES (?, ?, 0, 'active', ?, ?, 0, ?, ?, ?)`,
-      player.id, nickname, time, time, hashPin(nickname, pin), time, MODELS[0].id);
-      createStarter(player.id, time);
-      db.run('UPDATE invites SET usedBy = ? WHERE code = ?', player.id, code);
-      return newSession('user', player.id, time);
+      db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, lastSeenAt, unlockedModels)
+        VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?)`,
+      id, username, time, time, hashPin(username, pin), time, MODELS[0].id);
+      createStarter(id, time);
+      db.run('UPDATE invites SET usedBy = ? WHERE code = ?', id, code);
+      return newSession('user', id, time);
     });
+    const player = publicPlayer(db.get('SELECT * FROM players WHERE id = ?', id));
     sendSse({ type: 'refresh' });
     return ok(res, { token, player });
   }
 
   if (pathname === '/api/auth/login' && method === 'POST') {
     const b = await readBody(req);
-    const nickname = String(b.nickname || '').trim();
-    if (!nickname) return fail(res, 400, '请输入昵称');
-    const player = db.get("SELECT * FROM players WHERE nickname = ? AND status = 'active'", nickname);
-    if (!player) return fail(res, 401, '没有这个昵称，新朋友请填邀请码注册');
+    const username = String(b.username ?? b.nickname ?? '').trim();
+    if (!username) return fail(res, 400, '请输入用户名');
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status = 'active'", username);
+    if (!player) return fail(res, 401, '没有这个用户名，新朋友请填邀请码注册');
     const time = Date.now();
     // 老玩家（PIN 上线前注册）首次在新环境登录：先补设 PIN
     if (!player.pinHash) return fail(res, 409, 'NEED_PIN_SETUP');
     if (player.pinLockUntil > time) {
       return fail(res, 429, 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试');
     }
-    if (hashPin(nickname, String(b.pin || '').trim()) !== player.pinHash) {
+    if (hashPin(username, String(b.pin || '').trim()) !== player.pinHash) {
       const fails = player.pinFailCount + 1;
       const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
       db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
@@ -592,20 +668,20 @@ async function handleApi(req, res, url) {
     return ok(res, { token, player: publicPlayer(player) });
   }
 
-  // 老玩家补设 PIN（仅当从未设置过；已被设置过的昵称无法借此绕过验证）
+  // 老玩家补设 PIN（仅当从未设置过；已被设置过的用户名无法借此绕过验证）
   if (pathname === '/api/auth/setup-pin' && method === 'POST') {
     const b = await readBody(req);
-    const nickname = String(b.nickname || '').trim();
+    const username = String(b.username ?? b.nickname ?? '').trim();
     const pin = String(b.pin || '').trim();
-    if (!nickname) return fail(res, 400, '请输入昵称');
+    if (!username) return fail(res, 400, '请输入用户名');
     if (!/^\d{4}$/.test(pin)) return fail(res, 400, 'PIN 需为 4 位数字');
-    const player = db.get("SELECT * FROM players WHERE nickname = ? AND status = 'active'", nickname);
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status = 'active'", username);
     if (!player) return fail(res, 404, '玩家不存在');
-    if (player.pinHash) return fail(res, 403, '该昵称已设置过 PIN，请直接登录或联系房主重置');
+    if (player.pinHash) return fail(res, 403, '该用户名已设置过 PIN，请直接登录或联系房主重置');
     const time = Date.now();
     const token = db.transaction(() => {
       db.run('UPDATE players SET pinHash = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
-        hashPin(nickname, pin), time, player.id);
+        hashPin(username, pin), time, player.id);
       return newSession('user', player.id, time);
     });
     return ok(res, { token, player: publicPlayer(player) });
@@ -635,21 +711,22 @@ async function handleApi(req, res, url) {
   }
 
   if (pathname === '/api/me/nickname' && method === 'POST') {
+    if (!requireUser(req, url, res)) return;
+    return fail(res, 400, '登录用户名固化后不可修改，请改用「修改停车场名称」');
+  }
+
+  if (pathname === '/api/me/park-name' && method === 'POST') {
     const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
     const time = Date.now();
-    if (player.nicknameChangedAt && time - player.nicknameChangedAt < NICKNAME_COOLDOWN) {
-      return fail(res, 400, '30 分钟内只能改一次昵称');
+    if (player.nicknameChangedAt && time - player.nicknameChangedAt < PARK_NAME_COOLDOWN) {
+      return fail(res, 429, '操作太快了，请稍等几秒再改');
     }
-    const nickname = String(b.nickname || '').trim().slice(0, 12);
-    if (!nickname) return fail(res, 400, '昵称不能为空');
-    if (db.get('SELECT 1 FROM players WHERE id != ? AND nickname = ?', player.id, nickname)) {
-      return fail(res, 400, '昵称已被占用');
-    }
-    db.run('UPDATE players SET nickname = ?, nicknameChangedAt = ? WHERE id = ?', nickname, time, player.id);
+    const parkName = String(b.parkName ?? '').trim().slice(0, 16);
+    db.run('UPDATE players SET parkName = ?, nicknameChangedAt = ? WHERE id = ?', parkName, time, player.id);
     sendSse({ type: 'refresh' });
-    return ok(res, { player: publicPlayer({ ...player, nickname, nicknameChangedAt: time }) });
+    return ok(res, { player: publicPlayer({ ...player, parkName, nicknameChangedAt: time }) });
   }
 
   if (pathname === '/api/me/pin' && method === 'POST') {
@@ -665,7 +742,7 @@ async function handleApi(req, res, url) {
     const newPin = String(b.newPin || '').trim();
     if (!/^\d{4}$/.test(newPin)) return fail(res, 400, '新 PIN 需为 4 位数字');
     if (oldPin === newPin) return fail(res, 400, '新 PIN 不能与当前 PIN 相同');
-    if (hashPin(player.nickname, oldPin) !== player.pinHash) {
+    if (hashPin(player.username, oldPin) !== player.pinHash) {
       const fails = player.pinFailCount + 1;
       const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
       db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
@@ -673,7 +750,7 @@ async function handleApi(req, res, url) {
     }
     db.transaction(() => {
       db.run('UPDATE players SET pinHash = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
-        hashPin(player.nickname, newPin), player.id);
+        hashPin(player.username, newPin), player.id);
     });
     return ok(res);
   }
@@ -692,10 +769,10 @@ async function handleApi(req, res, url) {
     const rewards = db.all(`SELECT id, amount, ref, createdAt FROM ledger
       WHERE playerId = ? AND type = 'REPORT_REWARD' AND createdAt > ?
       ORDER BY rowid DESC LIMIT 5`, player.id, since);
-    const messages = db.all(`SELECT m.id, m."from" AS fromId, p.nickname AS "from", m.text, m.createdAt
+    const messages = db.all(`SELECT m.id, m."from" AS fromId, p.username AS "from", m.text, m.createdAt
       FROM messages m JOIN players p ON p.id = m."from"
       WHERE m."to" = ? AND m.createdAt > ? ORDER BY m.rowid DESC LIMIT 10`, player.id, since);
-    const parkedOnMe = db.all(`SELECT s."index" AS slotIndex, c.playerId AS carOwnerId, p.nickname AS carOwnerNickname, c.modelId, c.parkedAt
+    const parkedOnMe = db.all(`SELECT s."index" AS slotIndex, c.playerId AS carOwnerId, p.username AS carOwnerNickname, c.modelId, c.parkedAt
       FROM cars c JOIN slots s ON s.id = c.parkedSlotId JOIN players p ON p.id = c.playerId
       WHERE s.playerId = ? AND c.playerId != ? AND c.parkedAt > ? ORDER BY c.parkedAt DESC`,
     player.id, player.id, since).map(r => ({
@@ -703,13 +780,14 @@ async function handleApi(req, res, url) {
       modelName: modelOf(r).name, parkedAt: r.parkedAt
     }));
     const fullCars = db.all(`SELECT c.id, c.modelId, c.accruedCoin, c.settledMinutes, c.parkedAt, s."index" AS slotIndex,
-      host.id AS hostId, host.nickname AS hostNickname
+      host.id AS hostId, host.username AS hostNickname, host.parkName AS hostParkName
       FROM cars c JOIN slots s ON s.id = c.parkedSlotId JOIN players host ON host.id = s.playerId
       WHERE c.playerId = ? AND c.parkedSlotId IS NOT NULL AND c.factor > 0
         AND (c.settledMinutes >= ? OR (? - c.parkedAt) >= ?)`,
     player.id, CAP_MINUTES, time, CAP_MINUTES * 60000).map(r => ({
       id: r.id, modelName: modelOf(r).name, accruedCoin: r.accruedCoin,
-      slotIndex: r.slotIndex, hostId: r.hostId, hostNickname: r.hostNickname
+      slotIndex: r.slotIndex, hostId: r.hostId, hostNickname: r.hostNickname,
+      hostDisplayParkName: displayParkName(r.hostNickname, r.hostParkName)
     }));
     const hasUpdates = Boolean(tickets.length || reports.length || rewards.length ||
       messages.length || parkedOnMe.length || fullCars.length);
@@ -727,10 +805,26 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/slots' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
+    const time = Date.now();
     const slots = allSlots().sort((a, b) =>
       Number(b.ownerId === player.id) - Number(a.ownerId === player.id) ||
-      a.ownerNickname.localeCompare(b.ownerNickname, 'zh') || a.index - b.index);
-    return ok(res, { slots, ticketRule: { priceFactor: TICKET_PRICE_K, capMinutes: CAP_MINUTES } });
+      a.ownerUsername.localeCompare(b.ownerUsername, 'zh') || a.index - b.index);
+    const cooldownRows = db.all('SELECT hostId, untilAt FROM lot_cooldowns WHERE playerId = ? AND untilAt > ?', player.id, time);
+    const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
+    return ok(res, {
+      slots, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      ticketRule: { priceFactor: TICKET_PRICE_K, capMinutes: CAP_MINUTES }
+    });
+  }
+
+  if (pathname === '/api/parking-history' && method === 'GET') {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const list = db.all(`SELECT id, slotIndex, visitorId, visitorUsername, modelId, parkedAt, leftAt,
+      durationMin, earnedCoin, fineAmount, exitReason
+      FROM parking_history WHERE hostId = ? ORDER BY leftAt DESC, rowid DESC LIMIT 50`, player.id)
+      .map(r => ({ ...r, modelName: modelOf(r).name }));
+    return ok(res, { list });
   }
 
   if (pathname === '/api/park' && method === 'POST') {
@@ -744,11 +838,20 @@ async function handleApi(req, res, url) {
     if (!slot) return fail(res, 400, '车位不存在');
     if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) return fail(res, 409, '车位已被占用');
     const time = Date.now();
-    if (car.lastSlotId === slot.id && time - car.lastParkAt < PARK_COOLDOWN) {
+    const self = slot.playerId === player.id;
+    if (!self) {
+      const cd = db.get('SELECT untilAt FROM lot_cooldowns WHERE playerId = ? AND hostId = ?', player.id, slot.playerId);
+      if (cd && cd.untilAt > time) {
+        const leftSec = Math.ceil((cd.untilAt - time) / 1000);
+        const min = Math.floor(leftSec / 60);
+        const sec = leftSec % 60;
+        const leftText = min > 0 ? (min + ' 分 ' + (sec ? sec + ' 秒' : '')) : (sec + ' 秒');
+        return fail(res, 400, '刚从该停车场驶离，需冷却 ' + leftText + ' 后才能再次停入');
+      }
+    } else if (car.lastSlotId === slot.id && time - car.lastParkAt < PARK_COOLDOWN) {
       return fail(res, 400, '同一车位 60 秒冷却中');
     }
-    const self = slot.playerId === player.id;
-    const factor = self ? 0 : Math.round(modelOf(car).multiplier * 100);
+    const factor = self ? 0 : 10000;
     const msg = String(b.message || '').trim().slice(0, 40);
     db.transaction(() => {
       db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
@@ -757,10 +860,10 @@ async function handleApi(req, res, url) {
       if (!self && msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)',
           uid('m'), player.id, slot.playerId, '【借停】' + msg, time);
-        trimHistory('messages', 300);
+        trimHistory('messages', MESSAGES_MAX_ROWS);
       }
     });
-    const event = { ...movement(slot, car, 'in', 'park'), by: player.nickname, message: !self ? msg : '' };
+    const event = { ...movement(slot, car, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
     return ok(res, { self, event });
   }
@@ -773,8 +876,8 @@ async function handleApi(req, res, url) {
       const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(b.carId || ''), player.id);
       if (!car?.parkedSlotId) throw Object.assign(new Error('找不到这辆正在停放的车'), { status: 409 });
       if (b.slotId && b.slotId !== car.parkedSlotId) throw Object.assign(new Error('车辆位置已变化，请刷新'), { status: 409 });
-      const returned = unparkCar(car, Date.now(), player.nickname);
-      if (returned.income) trimHistory('ledger', 800);
+      const returned = unparkCar(car, Date.now(), player.username);
+      if (returned.income) trimHistory('ledger', LEDGER_MAX_ROWS);
       return returned;
     });
     sendSse(result.event);
@@ -790,11 +893,11 @@ async function handleApi(req, res, url) {
       const events = [];
       let income = 0;
       for (const car of cars) {
-        const returned = unparkCar(car, time, player.nickname);
+        const returned = unparkCar(car, time, player.username);
         income += returned.income;
         events.push(returned.event);
       }
-      if (income) trimHistory('ledger', 800);
+      if (income) trimHistory('ledger', LEDGER_MAX_ROWS);
       return { count: events.length, income, events };
     });
     for (const event of result.events) sendSse(event);
@@ -819,29 +922,31 @@ async function handleApi(req, res, url) {
     const { amount: fine, income } = db.transaction(() => {
       const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
       const { amount } = ticketPenalty(car, time);
-      const carOwner = db.get('SELECT nickname FROM players WHERE id = ?', car.playerId);
+      const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, player.id);
-        pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time, player.nickname);
-        pushLedger(player.id, 'TICKET_FINE', amount, car.id, time, carOwner.nickname);
+        pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time, player.username);
+        pushLedger(player.id, 'TICKET_FINE', amount, car.id, time, carOwner.username);
       }
       if (msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
-        trimHistory('messages', 300);
+        trimHistory('messages', MESSAGES_MAX_ROWS);
       }
       if (amount >= BIG_FINE_FEED_THRESHOLD) {
-        pushFeed('BIG_TICKET', player.id, player.nickname, car.playerId, carOwner?.nickname || null,
-          `${player.nickname} 给 ${carOwner?.nickname || '好友'} 的 ${modelOf(car).name} 贴了大条，赚取 ${amount.toLocaleString('zh-CN')} 金币`, time);
+        pushFeed('BIG_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
+          `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条，赚取 ${amount.toLocaleString('zh-CN')} 金币`, time);
       }
+      recordExitCooldown(car.playerId, slot.playerId, time);
+      recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'ticket');
       releaseCar(car.id);
       db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
-      trimHistory('ledger', 800);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
       return { amount, income };
     });
-    const event = { ...movement(slot, car, 'out', 'ticket'), by: player.nickname };
+    const event = { ...movement(slot, car, 'out', 'ticket'), by: player.username };
     sendSse(event);
-    sendSse({ type: 'ticketed', reason: 'ticket', by: player.nickname, modelName: event.model.name,
+    sendSse({ type: 'ticketed', reason: 'ticket', by: player.username, modelName: event.model.name,
       fine, income, message: msg }, car.playerId);
     if (fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
     return ok(res, { fine, income, event });
@@ -854,6 +959,7 @@ async function handleApi(req, res, url) {
     const b = await readBody(req);
     const slot = db.get('SELECT * FROM slots WHERE id = ?', String(b.slotId || ''));
     if (!slot) return fail(res, 400, '车位不存在');
+    if (slot.playerId === player.id) return fail(res, 400, '自家车位请直接贴条');
     const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
     if (!car || (b.carId && b.carId !== car.id)) return fail(res, 409, '车位上的车辆已变化');
     if (car.playerId === player.id) return fail(res, 400, '不能举报自己的车');
@@ -871,29 +977,31 @@ async function handleApi(req, res, url) {
     const { amount: fine, income } = db.transaction(() => {
       const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
       const { amount } = ticketPenalty(car, time);
-      const carOwner = db.get('SELECT nickname FROM players WHERE id = ?', car.playerId);
+      const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
-        pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.nickname);
+        pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);
         // 车位主本应得的罚款收益充公：不转账、不记账，谁都得不到
       }
       if (usedToday + 1 === REPORT_DAILY_LIMIT) {
-        pushFeed('REPORT_STREAK', player.id, player.nickname, null, null,
-          `${player.nickname} 今日已完成 ${REPORT_DAILY_LIMIT} 次举报，达成社区秩序五杀！`, time);
+        pushFeed('REPORT_STREAK', player.id, player.username, null, null,
+          `${player.username} 今日已完成 ${REPORT_DAILY_LIMIT} 次举报，达成社区秩序五杀！`, time);
       } else if (amount >= BIG_FINE_FEED_THRESHOLD) {
-        pushFeed('BIG_REPORT', player.id, player.nickname, car.playerId, carOwner?.nickname || null,
-          `${player.nickname} 举报了 ${carOwner?.nickname || '好友'} 的超时 ${modelOf(car).name}，${amount.toLocaleString('zh-CN')} 金币罚金充公`, time);
+        pushFeed('BIG_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
+          `${player.username} 举报了 ${carOwner?.username || '好友'} 的超时 ${modelOf(car).name}，${amount.toLocaleString('zh-CN')} 金币罚金充公`, time);
       }
+      recordExitCooldown(car.playerId, slot.playerId, time);
+      recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'report');
       releaseCar(car.id);
       db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
-      db.run('INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)',
-        uid('r'), player.id, car.playerId, slot.playerId, slot.id, time);
-      trimHistory('ledger', 800);
+      db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        uid('r'), player.id, car.playerId, slot.playerId, slot.id, time, amount);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
       return { amount, income };
     });
-    const event = { ...movement(slot, car, 'out', 'report'), by: player.nickname };
+    const event = { ...movement(slot, car, 'out', 'report'), by: player.username };
     sendSse(event);
-    sendSse({ type: 'ticketed', by: player.nickname + '（举报）', fine, income, message: '你的车被其他玩家举报赶走，罚款已充公' }, car.playerId);
+    sendSse({ type: 'ticketed', by: player.username + '（举报）', fine, income, message: '你的车被其他玩家举报赶走，罚款已充公' }, car.playerId);
     if (usedToday + 1 === REPORT_DAILY_LIMIT || fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
     return ok(res, { fine, income, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
   }
@@ -911,7 +1019,7 @@ async function handleApi(req, res, url) {
     if (!player) return;
     const model = MODELS.find(m => m.id === b.modelId);
     if (!model) return fail(res, 400, '车型不存在');
-    if (countCars(player.id, model.id) >= MAX_PER_MODEL) return fail(res, 400, '同一种车最多拥有 3 辆');
+    if (countCars(player.id, model.id) >= MAX_PER_MODEL) return fail(res, 400, '同一种车最多拥有 ' + MAX_PER_MODEL + ' 辆');
     if (player.coins < model.price) return fail(res, 400, '金币不够');
     const time = Date.now();
     const coins = player.coins - model.price;
@@ -919,9 +1027,9 @@ async function handleApi(req, res, url) {
       db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
       createCar(player.id, model.id, time);
       pushLedger(player.id, 'BUY_CAR', -model.price, model.id, time);
-      trimHistory('ledger', 800);
-      pushFeed('BUY_CAR', player.id, player.nickname, null, null,
-        `${player.nickname} 花费 ${model.price.toLocaleString('zh-CN')} 金币喜提 ${model.name}`, time);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      pushFeed('BUY_CAR', player.id, player.username, null, null,
+        `${player.username} 花费 ${model.price.toLocaleString('zh-CN')} 金币喜提 ${model.name}`, time);
     });
     sendSse({ type: 'feed' });
     return ok(res, { coins });
@@ -945,9 +1053,9 @@ async function handleApi(req, res, url) {
       db.run('DELETE FROM cars WHERE id = ?', car.id);
       db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
       pushLedger(player.id, 'SELL_CAR', refund, model.id, time);
-      trimHistory('ledger', 800);
-      pushFeed('SELL_CAR', player.id, player.nickname, null, null,
-        `${player.nickname} 二手卖出一辆 ${model.name}，回收 ${refund.toLocaleString('zh-CN')} 金币`, time);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      pushFeed('SELL_CAR', player.id, player.username, null, null,
+        `${player.username} 二手卖出一辆 ${model.name}，回收 ${refund.toLocaleString('zh-CN')} 金币`, time);
       return { coins, refund, modelName: model.name };
     });
     sendSse({ type: 'feed' });
@@ -957,39 +1065,42 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/leaderboard' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
-    const players = db.all("SELECT id, nickname, coins, createdAt FROM players WHERE status = 'active'");
+    const players = db.all("SELECT id, username, parkName, coins, maxActiveCars, createdAt FROM players WHERE status = 'active'");
     const withAsset = players.map(p => {
       const asset = p.coins + db.all('SELECT modelId FROM cars WHERE playerId = ?', p.id)
         .reduce((sum, c) => sum + modelOf(c).price, 0);
       const models = db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', p.id).map(modelOf);
       const best = models.sort((x, y) => y.price - x.price)[0] || MODELS[0];
-      return { id: p.id, nickname: p.nickname, coins: p.coins, asset, bestModel: best.name, createdAt: p.createdAt };
+      return {
+        id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
+        coins: p.coins, asset, bestModel: best.name, createdAt: p.createdAt
+      };
     });
     const cash = [...withAsset].sort((a, b) => b.coins - a.coins || a.createdAt - b.createdAt)
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
     const asset = [...withAsset].sort((a, b) => b.asset - a.asset || a.createdAt - b.createdAt)
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
-    // 昨日举报榜：次数前 10 + 实际所得奖励（凌晨结算写入 ledger 的 REPORT_REWARD）
     const now = new Date();
     const y = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
     const yKey = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
-    const topReports = db.all(`SELECT p.id, p.nickname, count(*) AS c FROM reports r
+    const topReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine FROM reports r
       JOIN players p ON p.id = r.reporterId
-      WHERE r.createdAt >= ? AND r.createdAt < ? GROUP BY r.reporterId
+      WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY r.reporterId
       ORDER BY c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
     const rewardRows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
     const rewardMap = Object.fromEntries(rewardRows.map(row => [row.playerId, row.amount]));
     const reports = topReports.map((row, i) => ({
-      id: row.id, nickname: row.nickname, rank: i + 1, reports: row.c,
-      reward: rewardMap[row.id] || 0
+      id: row.id, username: row.username, nickname: row.username, rank: i + 1,
+      reports: row.c, totalFine: row.totalFine, reward: rewardMap[row.id] || 0
     }));
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const todayReports = db.all(`SELECT p.id, p.nickname, count(*) AS c FROM reports r
+    const todayReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine FROM reports r
       JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND p.status = 'active' GROUP BY r.reporterId
       ORDER BY c DESC, min(r.createdAt) LIMIT 10`, todayStart).map((row, i) => ({
-      id: row.id, nickname: row.nickname, rank: i + 1, reports: row.c
+      id: row.id, username: row.username, nickname: row.username, rank: i + 1,
+      reports: row.c, totalFine: row.totalFine
     }));
     const myReportsToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
       player.id, todayStart).c;
@@ -1016,7 +1127,7 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/messages' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
-    const list = db.all(`SELECT m.id, m."from" AS fromId, p.nickname AS "from", m.text, m.createdAt
+    const list = db.all(`SELECT m.id, m."from" AS fromId, p.username AS "from", m.text, m.createdAt
       FROM messages m JOIN players p ON p.id = m."from" WHERE m."to" = ? ORDER BY m.rowid DESC LIMIT 20`, player.id);
     return ok(res, { list });
   }
@@ -1024,6 +1135,7 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/events' && method === 'GET') {
     if (!requireUser(req, url, res)) return;
     const session = findSession(req, url);
+    closeStream(session.token);
     if (streams.size >= 49) return fail(res, 429, '实时连接数已满');
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -1031,7 +1143,7 @@ async function handleApi(req, res, url) {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no'
     });
-    res.write(': connected\n\n');
+    res.write('event: ping\ndata: connected\n\n');
     streams.set(res, session);
     res.on('close', () => streams.delete(res));
     return;
@@ -1047,7 +1159,7 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/admin/overview' && method === 'GET') {
     if (!requireAdmin(req, url, res)) return;
-    const players = db.all(`SELECT p.id, p.nickname, p.coins, p.createdAt,
+    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.coins, p.maxActiveCars, p.createdAt,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
       (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
       FROM players p ORDER BY p.createdAt, p.id`);

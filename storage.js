@@ -1,17 +1,28 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
+const LEGACY_CAR_PRICES = {
+  m01: 32800, m02: 69800, m16: 98000, m03: 99800, m17: 115800,
+  m18: 129900, m19: 135800, m20: 149900, m06: 209800, m05: 215900,
+  m04: 231900, m08: 249800, m21: 263500, m07: 269800, m09: 289800,
+  m10: 298000, m12: 332000, m11: 359900, m13: 429000, m22: 449900,
+  m24: 688000, m23: 928000, m14: 1298000, m25: 2580000, m15: 10000000
+};
+
 const schema = `
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
   CREATE TABLE players (
-    id TEXT PRIMARY KEY, nickname TEXT NOT NULL UNIQUE, coins INTEGER NOT NULL,
-    status TEXT NOT NULL, createdAt INTEGER NOT NULL, lastLoginAt INTEGER NOT NULL,
-    nicknameChangedAt INTEGER NOT NULL, pinHash TEXT, pinFailCount INTEGER NOT NULL DEFAULT 0,
-    pinLockUntil INTEGER NOT NULL DEFAULT 0, lastSeenAt INTEGER NOT NULL DEFAULT 0,
-    unlockedModels TEXT NOT NULL DEFAULT ''
+    id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, parkName TEXT NOT NULL DEFAULT '',
+    coins INTEGER NOT NULL, status TEXT NOT NULL, createdAt INTEGER NOT NULL,
+    lastLoginAt INTEGER NOT NULL, nicknameChangedAt INTEGER NOT NULL DEFAULT 0,
+    pinHash TEXT, pinFailCount INTEGER NOT NULL DEFAULT 0, pinLockUntil INTEGER NOT NULL DEFAULT 0,
+    lastSeenAt INTEGER NOT NULL DEFAULT 0, unlockedModels TEXT NOT NULL DEFAULT '',
+    maxActiveCars INTEGER NOT NULL DEFAULT 2, dailyTicketCount INTEGER NOT NULL DEFAULT 0,
+    dailyTicketDay TEXT NOT NULL DEFAULT ''
   ) STRICT;
   CREATE TABLE slots (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
@@ -49,7 +60,7 @@ const schema = `
   CREATE TABLE reports (
     id TEXT PRIMARY KEY, reporterId TEXT NOT NULL REFERENCES players(id),
     carOwnerId TEXT NOT NULL, hostId TEXT NOT NULL, slotId TEXT,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL, fineAmount INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE INDEX reports_reporter ON reports(reporterId, createdAt);
   CREATE TABLE feed (
@@ -63,7 +74,116 @@ const schema = `
     createdAt INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX feed_created ON feed(createdAt);
+  CREATE TABLE lot_cooldowns (
+    playerId TEXT NOT NULL REFERENCES players(id),
+    hostId TEXT NOT NULL REFERENCES players(id),
+    untilAt INTEGER NOT NULL,
+    PRIMARY KEY (playerId, hostId)
+  ) STRICT;
+  CREATE TABLE parking_history (
+    id TEXT PRIMARY KEY,
+    hostId TEXT NOT NULL REFERENCES players(id),
+    slotId TEXT NOT NULL,
+    slotIndex INTEGER NOT NULL,
+    visitorId TEXT,
+    visitorUsername TEXT NOT NULL,
+    carId TEXT NOT NULL,
+    modelId TEXT NOT NULL,
+    parkedAt INTEGER NOT NULL,
+    leftAt INTEGER NOT NULL,
+    durationMin INTEGER NOT NULL,
+    earnedCoin INTEGER NOT NULL DEFAULT 0,
+    fineAmount INTEGER NOT NULL DEFAULT 0,
+    exitReason TEXT NOT NULL CHECK (exitReason IN ('unpark', 'ticket', 'report', 'shield', 'admin'))
+  ) STRICT;
+  CREATE INDEX parking_history_host ON parking_history(hostId, leftAt);
+  CREATE TABLE player_items (
+    playerId TEXT NOT NULL REFERENCES players(id),
+    itemId TEXT NOT NULL,
+    qty INTEGER NOT NULL DEFAULT 0,
+    lastPaidPrice INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (playerId, itemId)
+  ) STRICT;
+  CREATE TABLE shop_purchases (
+    id TEXT PRIMARY KEY,
+    playerId TEXT NOT NULL REFERENCES players(id),
+    itemId TEXT NOT NULL,
+    periodKey TEXT NOT NULL,
+    qty INTEGER NOT NULL,
+    spent INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX shop_purchases_period ON shop_purchases(playerId, itemId, periodKey);
+  CREATE TABLE active_effects (
+    id TEXT PRIMARY KEY,
+    scopeType TEXT NOT NULL CHECK (scopeType IN ('car', 'slot', 'pair')),
+    targetId TEXT NOT NULL,
+    ownerId TEXT NOT NULL REFERENCES players(id),
+    effectType TEXT NOT NULL,
+    payloadJson TEXT NOT NULL DEFAULT '{}',
+    expiresAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX active_effects_lookup ON active_effects(scopeType, targetId, expiresAt);
 `;
+
+const v6NewTables = `
+  CREATE TABLE lot_cooldowns (
+    playerId TEXT NOT NULL REFERENCES players(id),
+    hostId TEXT NOT NULL REFERENCES players(id),
+    untilAt INTEGER NOT NULL,
+    PRIMARY KEY (playerId, hostId)
+  ) STRICT;
+  CREATE TABLE parking_history (
+    id TEXT PRIMARY KEY,
+    hostId TEXT NOT NULL REFERENCES players(id),
+    slotId TEXT NOT NULL,
+    slotIndex INTEGER NOT NULL,
+    visitorId TEXT,
+    visitorUsername TEXT NOT NULL,
+    carId TEXT NOT NULL,
+    modelId TEXT NOT NULL,
+    parkedAt INTEGER NOT NULL,
+    leftAt INTEGER NOT NULL,
+    durationMin INTEGER NOT NULL,
+    earnedCoin INTEGER NOT NULL DEFAULT 0,
+    fineAmount INTEGER NOT NULL DEFAULT 0,
+    exitReason TEXT NOT NULL CHECK (exitReason IN ('unpark', 'ticket', 'report', 'shield', 'admin'))
+  ) STRICT;
+  CREATE INDEX parking_history_host ON parking_history(hostId, leftAt);
+  CREATE TABLE player_items (
+    playerId TEXT NOT NULL REFERENCES players(id),
+    itemId TEXT NOT NULL,
+    qty INTEGER NOT NULL DEFAULT 0,
+    lastPaidPrice INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (playerId, itemId)
+  ) STRICT;
+  CREATE TABLE shop_purchases (
+    id TEXT PRIMARY KEY,
+    playerId TEXT NOT NULL REFERENCES players(id),
+    itemId TEXT NOT NULL,
+    periodKey TEXT NOT NULL,
+    qty INTEGER NOT NULL,
+    spent INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX shop_purchases_period ON shop_purchases(playerId, itemId, periodKey);
+  CREATE TABLE active_effects (
+    id TEXT PRIMARY KEY,
+    scopeType TEXT NOT NULL CHECK (scopeType IN ('car', 'slot', 'pair')),
+    targetId TEXT NOT NULL,
+    ownerId TEXT NOT NULL REFERENCES players(id),
+    effectType TEXT NOT NULL,
+    payloadJson TEXT NOT NULL DEFAULT '{}',
+    expiresAt INTEGER NOT NULL,
+    createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX active_effects_lookup ON active_effects(scopeType, targetId, expiresAt);
+`;
+
+function migUid(prefix) {
+  return prefix + '_' + crypto.randomBytes(10).toString('hex');
+}
 
 function backfillPlayerMeta(db) {
   db.run('UPDATE players SET lastSeenAt = lastLoginAt WHERE lastSeenAt = 0');
@@ -77,6 +197,43 @@ function backfillPlayerMeta(db) {
     }
     db.run('UPDATE players SET unlockedModels = ? WHERE id = ?', [...unlocked].join(','), player.id);
   }
+}
+
+// 老存档迁移至 v6：
+// 1. 名下超过 2 辆车的玩家，按原版购车原价依次回收最贵的车并现金返还到账户（在停车先结清已挂账收益，保留图鉴点亮）；
+// 2. 其余仍在停放中的外来老车，将 factor 归一化为万分比 10000（1.00x），平滑过渡到新两段曲线。
+function migrateLegacyFleetToV6(db) {
+  const now = Date.now();
+  for (const player of db.all('SELECT id, unlockedModels FROM players')) {
+    const cars = db.all('SELECT * FROM cars WHERE playerId = ? ORDER BY createdAt DESC, id DESC', player.id);
+    if (cars.length > 2) {
+      const unlocked = new Set(String(player.unlockedModels || '').split(',').filter(Boolean));
+      for (const c of cars) if (c.modelId) unlocked.add(c.modelId);
+      const sorted = [...cars].sort((a, b) =>
+        (LEGACY_CAR_PRICES[b.modelId] || 32800) - (LEGACY_CAR_PRICES[a.modelId] || 32800) ||
+        b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+      let excess = sorted.length - 2;
+      for (let i = 0; i < excess; i++) {
+        const car = sorted[i];
+        const refund = LEGACY_CAR_PRICES[car.modelId] || 32800;
+        const accrued = car.parkedSlotId && car.accruedCoin > 0 ? Math.floor(car.accruedCoin) : 0;
+        if (accrued > 0) {
+          const host = db.get('SELECT p.username FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ?', car.parkedSlotId);
+          db.run('UPDATE players SET coins = coins + ? WHERE id = ?', accrued, player.id);
+          db.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+            VALUES (?, ?, 'PARK_INCOME', ?, ?, ?, ?)`,
+          migUid('l'), player.id, accrued, car.id, now, host?.username ?? null);
+        }
+        db.run('DELETE FROM cars WHERE id = ?', car.id);
+        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', refund, player.id);
+        db.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+          VALUES (?, ?, 'MIGRATION_REFUND', ?, ?, ?, NULL)`,
+        migUid('l'), player.id, refund, car.modelId, now);
+      }
+      db.run('UPDATE players SET unlockedModels = ? WHERE id = ?', [...unlocked].join(','), player.id);
+    }
+  }
+  db.run('UPDATE cars SET factor = 10000 WHERE parkedSlotId IS NOT NULL AND factor > 0');
 }
 
 function openStore(dir) {
@@ -115,21 +272,26 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 5) throw new Error('数据库版本比当前程序更新');
-      if (version === 5) return;
+      if (version < 0 || version > 6) throw new Error('数据库版本比当前程序更新');
+      if (version === 6) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
-        if (fs.existsSync(legacyPath)) importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
-        backfillPlayerMeta(db);
-        connection.exec('PRAGMA user_version = 5');
+        if (fs.existsSync(legacyPath)) {
+          importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
+          backfillPlayerMeta(db);
+          migrateLegacyFleetToV6(db);
+        } else {
+          backfillPlayerMeta(db);
+        }
+        connection.exec('PRAGMA user_version = 6');
         return;
       }
       if (version < 2) {
         // 老玩家的 pinHash 为空，下次登录时补设。
-        connection.exec(`ALTER TABLE players ADD COLUMN pinHash TEXT`);
-        connection.exec(`ALTER TABLE players ADD COLUMN pinFailCount INTEGER NOT NULL DEFAULT 0`);
-        connection.exec(`ALTER TABLE players ADD COLUMN pinLockUntil INTEGER NOT NULL DEFAULT 0`);
+        connection.exec('ALTER TABLE players ADD COLUMN pinHash TEXT');
+        connection.exec('ALTER TABLE players ADD COLUMN pinFailCount INTEGER NOT NULL DEFAULT 0');
+        connection.exec('ALTER TABLE players ADD COLUMN pinLockUntil INTEGER NOT NULL DEFAULT 0');
       }
       if (version < 3) {
         connection.exec(`CREATE TABLE reports (
@@ -137,7 +299,7 @@ function openStore(dir) {
           carOwnerId TEXT NOT NULL, hostId TEXT NOT NULL, slotId TEXT,
           createdAt INTEGER NOT NULL
         ) STRICT`);
-        connection.exec(`CREATE INDEX reports_reporter ON reports(reporterId, createdAt)`);
+        connection.exec('CREATE INDEX reports_reporter ON reports(reporterId, createdAt)');
       }
       if (version < 4) {
         connection.exec('ALTER TABLE ledger ADD COLUMN counterpartyNickname TEXT');
@@ -155,10 +317,21 @@ function openStore(dir) {
           text TEXT NOT NULL,
           createdAt INTEGER NOT NULL
         ) STRICT`);
-        connection.exec(`CREATE INDEX feed_created ON feed(createdAt)`);
+        connection.exec('CREATE INDEX feed_created ON feed(createdAt)');
         backfillPlayerMeta(db);
       }
-      connection.exec('PRAGMA user_version = 5');
+      if (version < 6) {
+        connection.exec('ALTER TABLE players RENAME COLUMN nickname TO username');
+        connection.exec("ALTER TABLE players ADD COLUMN parkName TEXT NOT NULL DEFAULT ''");
+        connection.exec('ALTER TABLE players ADD COLUMN maxActiveCars INTEGER NOT NULL DEFAULT 2');
+        connection.exec('ALTER TABLE players ADD COLUMN dailyTicketCount INTEGER NOT NULL DEFAULT 0');
+        connection.exec("ALTER TABLE players ADD COLUMN dailyTicketDay TEXT NOT NULL DEFAULT ''");
+        connection.exec('ALTER TABLE reports ADD COLUMN fineAmount INTEGER NOT NULL DEFAULT 0');
+        connection.exec(v6NewTables);
+        backfillPlayerMeta(db);
+        migrateLegacyFleetToV6(db);
+      }
+      connection.exec('PRAGMA user_version = 6');
     });
     return db;
   } catch (error) {
@@ -174,9 +347,9 @@ function importLegacy(db, legacy) {
   }
 
   for (const p of legacy.players) {
-    db.run(`INSERT INTO players (id, nickname, coins, status, createdAt, lastLoginAt, nicknameChangedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      p.id, p.nickname, p.coins, p.status || 'active', p.createdAt,
+    db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt)
+      VALUES (?, ?, '', ?, ?, ?, ?, ?)`,
+      p.id, p.username || p.nickname, p.coins, p.status || 'active', p.createdAt,
       p.lastLoginAt || p.createdAt, p.nicknameChangedAt || 0);
   }
   const slots = new Map(legacy.slots.map(s => [s.id, s]));
@@ -186,13 +359,14 @@ function importLegacy(db, legacy) {
   for (const c of legacy.cars) {
     // Old resets could leave either side of the two-way reference dangling.
     const parked = c.status === 'PARKED' && slots.get(c.parkedSlotId)?.carId === c.id;
+    const isSelf = parked && slots.get(c.parkedSlotId)?.playerId === c.playerId;
     db.run(`INSERT INTO cars (id, playerId, modelId, parkedSlotId, parkedAt, lastSettleAt,
       settledMinutes, accruedCoin, factor, lastSlotId, lastParkAt, createdAt)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     c.id, c.playerId, c.modelId, parked ? c.parkedSlotId : null,
     parked ? c.parkedAt || 0 : 0, parked ? c.lastSettleAt || c.parkedAt || 0 : 0,
     parked ? c.settledMinutes || 0 : 0, parked ? c.accruedCoin || 0 : 0,
-    parked ? Math.round((c.factor || 0) * 100) : 0, c.lastSlotId || null,
+    parked ? (isSelf || !c.factor ? 0 : 10000) : 0, c.lastSlotId || null,
     c.lastParkAt || 0, c.createdAt);
   }
   const now = Date.now();
@@ -219,4 +393,4 @@ function importLegacy(db, legacy) {
   }
 }
 
-module.exports = { openStore };
+module.exports = { openStore, LEGACY_CAR_PRICES };

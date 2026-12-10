@@ -85,7 +85,7 @@ test('批量删号可清理举报记录，并结算未被删除玩家的停车�
   const targetSlot = slots.find(slot => slot.ownerId === b.player.id);
   await request('park', visitor.token, { carId: visitorCar.id, slotId: targetSlot.id });
   db.run('UPDATE cars SET accruedCoin = 100 WHERE id = ?', visitorCar.id);
-  db.run('INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)',
+  db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount) VALUES (?, ?, ?, ?, ?, ?, 0)',
     'report-fixture', a.player.id, visitor.player.id, b.player.id, targetSlot.id, Date.now());
   const deleted = await batch('delete', [a, b]);
   assert.equal(deleted.count, 2);

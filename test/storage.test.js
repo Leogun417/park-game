@@ -52,7 +52,7 @@ test('旧存档迁移保留余额、有效停车、凭据和历史，清除悬�
     assert.equal(db.get("SELECT coins FROM players WHERE id = 'p_a'").coins, 101);
     const a = db.get("SELECT * FROM cars WHERE id = 'car_a'");
     assert.equal(a.parkedSlotId, 'slot_b');
-    assert.equal(a.factor, 290);
+    assert.equal(a.factor, 10000);
     assert.equal(a.accruedCoin, 58);
     assert.equal(db.get("SELECT parkedSlotId FROM cars WHERE id = 'car_b'").parkedSlotId, null);
     assert.equal(db.all('SELECT code FROM invites').length, 2);
@@ -89,11 +89,22 @@ test('损坏的 JSON 不会被覆盖，修复后可以重试导入', t => {
   }
 });
 
-test('旧 SQLite 流水保留原金额，来源从升级后开始记录，并自动升级至 v5', t => {
+test('旧 SQLite v3 升级至 v6：保留原金额、重命名 username、补充新表', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
   try {
+    previous.run('DROP TABLE lot_cooldowns');
+    previous.run('DROP TABLE parking_history');
+    previous.run('DROP TABLE player_items');
+    previous.run('DROP TABLE shop_purchases');
+    previous.run('DROP TABLE active_effects');
+    previous.run('ALTER TABLE reports DROP COLUMN fineAmount');
+    previous.run('ALTER TABLE players DROP COLUMN parkName');
+    previous.run('ALTER TABLE players DROP COLUMN maxActiveCars');
+    previous.run('ALTER TABLE players DROP COLUMN dailyTicketCount');
+    previous.run('ALTER TABLE players DROP COLUMN dailyTicketDay');
+    previous.run('ALTER TABLE players RENAME COLUMN username TO nickname');
     previous.run('ALTER TABLE ledger DROP COLUMN counterpartyNickname');
     previous.run('ALTER TABLE players DROP COLUMN lastSeenAt');
     previous.run('ALTER TABLE players DROP COLUMN unlockedModels');
@@ -105,40 +116,72 @@ test('旧 SQLite 流水保留原金额，来源从升级后开始记录，并自
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 5);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 6);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
     assert.equal(entry.counterpartyNickname, null);
-    const playerA = upgraded.get("SELECT lastSeenAt, lastLoginAt, unlockedModels FROM players WHERE id = 'p_a'");
+    const playerA = upgraded.get("SELECT username, parkName, maxActiveCars, lastSeenAt, lastLoginAt, unlockedModels FROM players WHERE id = 'p_a'");
+    assert.equal(playerA.username, '甲');
+    assert.equal(playerA.parkName, '');
+    assert.equal(playerA.maxActiveCars, 2);
     assert.equal(playerA.lastSeenAt, playerA.lastLoginAt);
     assert.equal(playerA.unlockedModels, 'm01');
     assert.equal(upgraded.all('SELECT id FROM feed').length, 0);
+    assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
   } finally {
     upgraded.close();
   }
 });
 
-test('v4 升级到 v5 时保留历史购车与现存车型的图鉴记录并回填 lastSeenAt', t => {
+test('v5 升级到 v6：超 2 辆车按原价回收最贵车并现金返还、保留图鉴并归一化在停车 factor', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
   try {
-    previous.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt) VALUES ('l_buy', 'p_a', 'BUY_CAR', -69800, 'm02', ?)", time);
-    previous.run('ALTER TABLE players DROP COLUMN lastSeenAt');
-    previous.run('ALTER TABLE players DROP COLUMN unlockedModels');
-    previous.run('DROP TABLE feed');
-    previous.run('PRAGMA user_version = 4');
+    // 还原到 v5 结构并塞入 3 辆车（m01 32800、m02 69800、m16 98000，其中最贵的 m16 在停且带 120 挂账）
+    previous.run('DROP TABLE lot_cooldowns');
+    previous.run('DROP TABLE parking_history');
+    previous.run('DROP TABLE player_items');
+    previous.run('DROP TABLE shop_purchases');
+    previous.run('DROP TABLE active_effects');
+    previous.run('ALTER TABLE reports DROP COLUMN fineAmount');
+    previous.run('ALTER TABLE players DROP COLUMN parkName');
+    previous.run('ALTER TABLE players DROP COLUMN maxActiveCars');
+    previous.run('ALTER TABLE players DROP COLUMN dailyTicketCount');
+    previous.run('ALTER TABLE players DROP COLUMN dailyTicketDay');
+    previous.run('ALTER TABLE players RENAME COLUMN username TO nickname');
+    previous.run("UPDATE cars SET factor = 290 WHERE id = 'car_a'");
+    previous.run("INSERT INTO slots VALUES ('slot_b2', 'p_b', 1, 0)");
+    previous.run(`INSERT INTO cars (id, playerId, modelId, parkedSlotId, parkedAt, lastSettleAt,
+      settledMinutes, accruedCoin, factor, lastSlotId, lastParkAt, createdAt)
+      VALUES ('car_a2', 'p_a', 'm02', NULL, 0, 0, 0, 0, 0, NULL, 0, ?)`, time + 1);
+    previous.run(`INSERT INTO cars (id, playerId, modelId, parkedSlotId, parkedAt, lastSettleAt,
+      settledMinutes, accruedCoin, factor, lastSlotId, lastParkAt, createdAt)
+      VALUES ('car_a3', 'p_a', 'm16', 'slot_b2', ?, ?, 2, 120, 530, 'slot_b2', ?, ?)`, time, time, time, time + 2);
+    previous.run('PRAGMA user_version = 5');
   } finally {
     previous.close();
   }
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 5);
-    const playerA = upgraded.get("SELECT lastSeenAt, lastLoginAt, unlockedModels FROM players WHERE id = 'p_a'");
-    assert.equal(playerA.lastSeenAt, playerA.lastLoginAt);
-    assert.deepEqual(playerA.unlockedModels.split(',').sort(), ['m01', 'm02']);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 6);
+    const pA = upgraded.get("SELECT username, coins, unlockedModels FROM players WHERE id = 'p_a'");
+    assert.equal(pA.username, '甲');
+    // 原 101 + 挂账 120 + m16 原价 98000 = 98221
+    assert.equal(pA.coins, 101 + 120 + 98000);
+    const remainingCars = upgraded.all("SELECT id, modelId, factor FROM cars WHERE playerId = 'p_a' ORDER BY id");
+    assert.equal(remainingCars.length, 2);
+    assert.deepEqual(remainingCars.map(c => c.modelId), ['m01', 'm02']);
+    // 仍在停的 car_a factor 归一化为 10000
+    assert.equal(remainingCars.find(c => c.id === 'car_a').factor, 10000);
+    // 图鉴仍保留 m16 点亮
+    assert.deepEqual(pA.unlockedModels.split(',').sort(), ['m01', 'm02', 'm16']);
+    const refundLedger = upgraded.get("SELECT amount, ref FROM ledger WHERE playerId = 'p_a' AND type = 'MIGRATION_REFUND'");
+    assert.equal(refundLedger.amount, 98000);
+    assert.equal(refundLedger.ref, 'm16');
+    assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
   } finally {
     upgraded.close();
   }
