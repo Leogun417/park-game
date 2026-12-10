@@ -759,6 +759,27 @@ td .btn { padding: 4px 9px; }
   font-weight: 800;
   opacity: .65;
 }
+.parking-bay.locked {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.22);
+}
+.parking-bay-cone {
+  font-size: clamp(18px, 3.6vw, 36px);
+  line-height: 1;
+}
+.shop-item-card .title { font-size: 15px; }
+.shop-item-desc { margin: 6px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.detail-item-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #edf1e4;
+}
+.detail-item-bar .badge { font-weight: 700; }
 .bay-car {
   position: absolute;
   left: 3%;

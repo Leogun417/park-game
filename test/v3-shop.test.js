@@ -1,0 +1,288 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { createRequire } = require('node:module');
+const os = require('node:os');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+async function game(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-v3-shop-'));
+  const entry = path.join(__dirname, '..', 'server.js');
+  const serverRequire = createRequire(entry);
+  let db, handler, ctx;
+  t.after(() => {
+    db?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  ctx = vm.createContext({
+    require(name) {
+      if (name === 'http') {
+        return { createServer(callback) { handler = callback; return { listen() {} }; } };
+      }
+      if (name === './storage') {
+        return { openStore(dataDir) { db = serverRequire(name).openStore(dataDir); return db; } };
+      }
+      return serverRequire(name);
+    },
+    __dirname: path.dirname(entry), URL, Buffer,
+    process: { env: { DATA_DIR: dir, ADMIN_PIN: 'test-admin-pin' } },
+    console: { log() {}, error() {} },
+    setInterval: () => ({ unref() {} })
+  });
+  vm.runInContext(fs.readFileSync(entry, 'utf8'), ctx, { filename: entry });
+
+  async function request(route, token, body, expected = 200) {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = body === undefined ? 'GET' : 'POST';
+    req.url = '/api/' + route;
+    req.headers = token ? { authorization: 'Bearer ' + token } : {};
+    const res = {
+      writeHead(status) { this.status = status; },
+      end(raw) { this.body = JSON.parse(raw); }
+    };
+    await handler(req, res);
+    assert.equal(res.status, expected, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  const { token: adminToken } = await request('admin/login', null, { pin: 'test-admin-pin' });
+  const { codes } = await request('admin/invites', adminToken, { count: 4 });
+  const players = [];
+  for (const [i, inviteCode] of codes.entries()) {
+    players.push(await request('auth/register', null, { inviteCode, username: '店' + i, pin: '1234' }));
+  }
+  return { request, players, db, adminToken, ctx };
+}
+
+test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
+  const { request, players: [a], adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 2000000 });
+
+  // 初始只有 1 辆 m01（inc8h=18000），分母取 min(cars.length, maxActiveCars) = 1
+  const s1 = await request('shop', a.token);
+  assert.equal(s1.economyIndex, 18000);
+  const insure1 = s1.items.find(i => i.id === 'insure');
+  assert.equal(insure1.price, 4500); // 18000 * 0.25
+
+  // 买 1 辆 m20 提升 E_fleet
+  await request('cars/buy', a.token, { modelId: 'm20' });
+  const s2 = await request('shop', a.token);
+  assert.ok(s2.economyIndex > s1.economyIndex);
+
+  // shield：周限购 1，背包上限 1
+  await request('shop/buy', a.token, { itemId: 'shield' }, 200);
+  await request('shop/buy', a.token, { itemId: 'shield' }, 400); // 背包满
+
+  // insure：日限购 2，背包上限 2
+  await request('shop/buy', a.token, { itemId: 'insure' }, 200);
+  await request('shop/buy', a.token, { itemId: 'insure' }, 200);
+  await request('shop/buy', a.token, { itemId: 'insure' }, 400); // 背包满
+});
+
+test('防破防违停险：1h内投保、对他人隐身、普通罚单减免60%且超时附加不减免', async t => {
+  const { request, players: [a, b], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
+  await request('shop/buy', a.token, { itemId: 'insure' });
+  await request('shop/buy', a.token, { itemId: 'insure' });
+  await request('shop/buy', a.token, { itemId: 'shield' });
+
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+
+  // 超过 1 小时禁止投保
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', Date.now() - 61 * 60000, Date.now() - 61 * 60000, carA.id);
+  await request('items/use', a.token, { itemId: 'insure', targetId: carA.id }, 400);
+
+  // 回到 20 分钟内正常投保
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', Date.now() - 20 * 60000, Date.now() - 20 * 60000, carA.id);
+  await request('items/use', a.token, { itemId: 'insure', targetId: carA.id }, 200);
+  // 同车不可叠加 shield
+  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 409);
+
+  // 隐身校验：车主可见 myEffect，车位主不可见
+  const slotViewA = (await request('slots', a.token)).slots.find(s => s.id === bSlot0.id);
+  const slotViewB = (await request('slots', b.token)).slots.find(s => s.id === bSlot0.id);
+  assert.equal(slotViewA.car.myEffect.type, 'INSURE');
+  assert.equal(slotViewB.car.myEffect, undefined);
+
+  // 停满 6 小时被贴条：原始罚金按 40% 收取，且车位主按减免后罚金分 85%（零通胀）
+  const t6h = Date.now() - 6 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t6h, t6h, carA.id);
+  const rawQuote = (await request('slots', b.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.amount;
+  const tick1 = await request('ticket', b.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(tick1.insured, true);
+  assert.equal(tick1.fine, Math.round(rawQuote * 0.40));
+  assert.equal(tick1.hostReward, Math.floor(tick1.fine * 0.85));
+
+  // 回库后 car 级 active_effects 已清除
+  assert.equal(db.get("SELECT count(*) AS c FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carA.id).c, 0);
+
+  // 再次停入并测试 >8h 超时附加部分不减免
+  db.run('DELETE FROM lot_cooldowns');
+  db.run('UPDATE slots SET lastTicketAt = 0 WHERE id = ?', bSlot0.id);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('items/use', a.token, { itemId: 'insure', targetId: carA.id }, 200);
+  const t12h = Date.now() - 12 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t12h, t12h, carA.id);
+  const model = (await request('cars', a.token)).models.find(m => m.id === carA.modelId);
+  const raw12h = (await request('slots', b.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.amount;
+  const expected12h = Math.round(model.fine8h * 0.40) + (raw12h - model.fine8h);
+  const tick2 = await request('ticket', b.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(tick2.fine, expected12h);
+});
+
+test('你知道我爸是谁吗：贴条与举报双触发免罚回库、不扣次数、48h冷却与8h过期', async t => {
+  const { request, players: [a, b, c], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
+  await request('shop/buy', a.token, { itemId: 'shield' });
+
+  const carA = (await request('cars', a.token)).cars[0];
+  const slots = (await request('slots', a.token)).slots;
+  const bSlot0 = slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const cSlot0 = slots.find(s => s.ownerId === c.player.id && s.index === 0);
+
+  // 场景1：停在 B 家，30 分钟内激活金牌，被 B 贴条触发免罚回库
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 200);
+  const t2h = Date.now() - 2 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t2h, t2h, carA.id);
+
+  const bBefore = (await request('me', b.token)).player.coins;
+  const aBefore = (await request('me', a.token)).player.coins;
+  const res1 = await request('ticket', b.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(res1.shielded, true);
+  assert.equal(res1.fine, 0);
+  assert.ok(res1.income > 0);
+  assert.ok(res1.consolation > 0);
+  assert.equal(res1.dailyTicketCount, 0); // 不消耗 B 的每日全额贴条次数
+  assert.equal((await request('me', b.token)).player.coins, bBefore + res1.consolation);
+  assert.equal((await request('me', a.token)).player.coins, aBefore + res1.income);
+
+  // 48h 内对同一好友 B 再次激活应被拦截
+  db.run('DELETE FROM lot_cooldowns');
+  db.run("UPDATE player_items SET qty = 2 WHERE playerId = ? AND itemId = 'shield'", a.player.id);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 400);
+  await request('unpark', a.token, { carId: carA.id });
+
+  // 场景2：停在 C 家，被 B（第三人）满 4 小时举报也触发金牌，且不扣 B 的免费举报次数
+  await request('park', a.token, { carId: carA.id, slotId: cSlot0.id });
+  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 200);
+  const t4h = Date.now() - 4 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, carA.id);
+  const repShield = await request('report', b.token, { slotId: cSlot0.id, carId: carA.id });
+  assert.equal(repShield.shielded, true);
+  assert.equal(repShield.creditsLeft, 5); // 5 次免费举报未扣
+  assert.ok(repShield.consolation > 0);
+
+  // 场景3：停超 8 小时后金牌自动失效（expiresAt = parkedAt + 8h），可正常超时举报
+  db.run('DELETE FROM lot_cooldowns');
+  db.run("DELETE FROM active_effects WHERE effectType = 'SHIELD_CD'");
+  db.run("UPDATE player_items SET qty = 1 WHERE playerId = ? AND itemId = 'shield'", a.player.id);
+  await request('park', a.token, { carId: carA.id, slotId: cSlot0.id });
+  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 200);
+  const t9h = Date.now() - 9 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t9h, t9h, carA.id);
+  // 同步回拨 expiresAt 到 parkedAt + 8h（模拟真实过了 9 小时）
+  db.run("UPDATE active_effects SET expiresAt = ? WHERE scopeType = 'car' AND targetId = ?", t9h + 8 * 3600000, carA.id);
+  const repOver = await request('report', b.token, { slotId: cSlot0.id, carId: carA.id });
+  assert.equal(repOver.shielded, false);
+  assert.ok(repOver.fine > 0);
+  assert.equal(repOver.creditsLeft, 4);
+});
+
+test('随手拍加急单：满5h可用、不占5次免费举报、线人费30%封顶3x且总返还<=70%', async t => {
+  const { request, players: [a, b, c], db, adminToken } = await game(t);
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
+  const buy = await request('shop/buy', c.token, { itemId: 'bounty' });
+
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+
+  // 4.5h 不满 5h 不可用
+  const t45 = Date.now() - 4.5 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t45, t45, carA.id);
+  await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id }, 400);
+
+  // 满 7h 可用
+  const t7h = Date.now() - 7 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t7h, t7h, carA.id);
+  const cBefore = (await request('me', c.token)).player.coins;
+  const res = await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id });
+  assert.equal(res.shielded, false);
+  assert.equal(res.informantFee, Math.min(Math.floor(res.fine * 0.30), Math.round(buy.price * 3)));
+  assert.equal((await request('me', c.token)).player.coins, cBefore + res.informantFee);
+
+  // 校验不占用 5 次免费举报额度，且次日奖池基数保证 总返还 <= 70%（净回收 >= 30%）
+  const repRow = db.get('SELECT * FROM reports WHERE reporterId = ?', c.player.id);
+  assert.ok(repRow.id.startsWith('rb_'));
+  assert.ok(res.informantFee + Math.floor(repRow.fineAmount * 0.70) <= Math.floor(res.fine * 0.70));
+
+  // C 仍有完整 5 次免费举报
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  const t35 = Date.now() - 3.5 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t35, t35, carA.id);
+  const freeRep = await request('report', c.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(freeRep.creditsLeft, 4);
+});
+
+test('路霸反光锥：好友空位锁定、单人单锥、24h防骚扰、1h免费踢飞与付费拆桩销毁', async t => {
+  const { request, players: [a, b, c], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('admin/players/' + b.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('shop/buy', a.token, { itemId: 'cone' });
+  await request('shop/buy', a.token, { itemId: 'cone' });
+  await request('shop/buy', c.token, { itemId: 'cone' });
+
+  const slots = (await request('slots', a.token)).slots;
+  const aSlot0 = slots.find(s => s.ownerId === a.player.id && s.index === 0);
+  const bSlot0 = slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const bSlot1 = slots.find(s => s.ownerId === b.player.id && s.index === 1);
+  const carC = (await request('cars', c.token)).cars[0];
+
+  // 不能锁自己车位
+  await request('items/use', a.token, { itemId: 'cone', targetId: aSlot0.id }, 400);
+
+  // 锁定 B 的 0 号空位
+  const placed = await request('items/use', a.token, {
+    itemId: 'cone', targetId: bSlot0.id, extra: { message: '修路三天' }
+  });
+  assert.equal(placed.message, '修路三天');
+
+  // 被锁车位不可停入
+  await request('park', c.token, { carId: carC.id, slotId: bSlot0.id }, 409);
+
+  // B 同一时间不能被锁第 2 个车位
+  await request('items/use', a.token, { itemId: 'cone', targetId: bSlot1.id }, 409);
+  // C 也不能锁 B（先因同场上限 409）
+  await request('items/use', c.token, { itemId: 'cone', targetId: bSlot1.id }, 409);
+
+  // 未满 1 小时不能免费踢飞
+  await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'free' }, 400);
+
+  // 付费 0.05E 立刻拆桩并销毁金币
+  const bBefore = (await request('me', b.token)).player.coins;
+  const paid = await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'paid' });
+  assert.equal(paid.fee, 900); // 18000 * 0.05
+  assert.equal((await request('me', b.token)).player.coins, bBefore - 900);
+
+  // 拆完后 24 小时内其他玩家 C 也不能再锁 B（跨玩家防骚扰）
+  await request('items/use', c.token, { itemId: 'cone', targetId: bSlot0.id }, 429);
+
+  // 清除 24h 防骚扰后再次锁定并测试满 1 小时免费踢飞
+  db.run("DELETE FROM active_effects WHERE effectType = 'CONE_HOST_CD'");
+  await request('items/use', c.token, { itemId: 'cone', targetId: bSlot0.id });
+  db.run("UPDATE active_effects SET createdAt = ? WHERE scopeType = 'slot' AND targetId = ?", Date.now() - 61 * 60000, bSlot0.id);
+  const free = await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'free' });
+  assert.equal(free.fee, 0);
+  // 拆完后可正常停入
+  await request('park', c.token, { carId: carC.id, slotId: bSlot0.id }, 200);
+});

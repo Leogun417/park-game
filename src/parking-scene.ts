@@ -10,6 +10,14 @@ export interface SceneSlot {
   ownerNickname: string;
   ownerUsername?: string;
   ownerParkName?: string;
+  cone?: {
+    id: string;
+    ownerId: string;
+    byUsername: string;
+    message: string;
+    createdAt: number;
+    expiresAt: number;
+  } | null;
   car: {
     id: string;
     playerId: string;
@@ -19,6 +27,7 @@ export interface SceneSlot {
     factor: number;
     parkedAt?: number;
     settledMinutes?: number;
+    myEffect?: { type: string; expiresAt: number } | null;
   } | null;
 }
 
@@ -162,6 +171,7 @@ export class ParkingScene {
 
     const now = Date.now();
     const slotTag = (slot: SceneSlot) => {
+      if (slot.cone) return { text: '施工锁', short: '🚧锁', kind: 'warn' };
       const car = slot.car;
       if (!car) return null;
       const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : 0;
@@ -181,28 +191,33 @@ export class ParkingScene {
     const occupied = slots.map(slot => {
       const [x, y] = slotLayouts[slot.index].bay;
       const car = slot.car;
+      const cone = slot.cone;
       const tag = slotTag(slot);
       const number = String(slot.index + 1).padStart(2, '0');
-      const title = car ? `${car.ownerNickname}的${car.model.name}` : '空车位';
-      return `<button type="button" class="parking-bay ${car ? 'occupied' : 'vacant'}${slot.index === 2 ? ' lower-bay' : ''}"
+      const title = cone ? `施工锁定 · ${cone.message}` : car ? `${car.ownerNickname}的${car.model.name}` : '空车位';
+      return `<button type="button" class="parking-bay ${car ? 'occupied' : cone ? 'locked' : 'vacant'}${slot.index === 2 ? ' lower-bay' : ''}"
         style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
         <span class="parking-bay-number">${number}</span>
         ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : ''}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
           `<span class="bay-owner" aria-hidden="true">${escapeMarkup(car.ownerNickname)}</span>`
-          : '<span class="parking-bay-empty" aria-hidden="true">P</span>'}
+          : cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`
+            : '<span class="parking-bay-empty" aria-hidden="true">P</span>'}
       </button>`;
     }).join('');
     if (this.bays.innerHTML !== occupied) this.bays.innerHTML = occupied;
     this.details.innerHTML = slots.map(slot => {
       const car = slot.car;
+      const cone = slot.cone;
       const tag = slotTag(slot);
-      const subject = car ? escapeMarkup(car.model.name) : '空车位';
-      const info = car
-        ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
-        : '可停车';
-      const action = car ? '车辆详情' : '停车';
+      const subject = cone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : '空车位';
+      const info = cone
+        ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
+        : car
+          ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
+          : '可停车';
+      const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
       return `<button type="button" class="parking-detail" data-scene-slot="${escapeMarkup(slot.id)}">
         <span class="detail-index">${slot.index + 1}号位${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
         <span class="detail-name">${subject}</span><small>${info}</small>

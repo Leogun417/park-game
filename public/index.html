@@ -51,7 +51,7 @@
     <button data-tab="home" class="active">停车场 <span id="tab-home-badge" class="tab-badge hidden"></span></button>
     <button data-tab="friends">朋友列表</button>
     <button data-tab="garage">车库</button>
-    <button data-tab="market">车市</button>
+    <button data-tab="market">商店</button>
     <button data-tab="rank">排行榜</button>
     <button data-tab="ledger">流水</button>
     <button data-tab="settings">设置</button>
@@ -112,15 +112,27 @@
     </section>
     <section id="tab-garage" class="tab-panel"></section>
     <section id="tab-market" class="tab-panel">
-      <div class="lot-heading market-heading">
-        <div><h1>车市</h1><p id="market-count"></p></div>
-        <div class="market-filters" role="group" aria-label="购买状态">
-          <button class="lot-link" type="button" data-market-filter="all" aria-pressed="true">全部</button>
-          <button class="lot-link" type="button" data-market-filter="available" aria-pressed="false">可购买</button>
-          <button class="lot-link" type="button" data-market-filter="unavailable" aria-pressed="false">不可购买</button>
-        </div>
+      <div class="sub-tabs" role="tablist" aria-label="商店切换">
+        <button type="button" class="sub-tab active" data-market-sub="cars" role="tab" aria-selected="true">🚗 购车中心</button>
+        <button type="button" class="sub-tab" data-market-sub="items" role="tab" aria-selected="false">🎁 整活道具</button>
       </div>
-      <div id="market-cars" class="grid cols-3"></div>
+      <div id="market-cars-pane">
+        <div class="lot-heading market-heading">
+          <div><h1>购车中心</h1><p id="market-count"></p></div>
+          <div class="market-filters" role="group" aria-label="购买状态">
+            <button class="lot-link" type="button" data-market-filter="all" aria-pressed="true">全部</button>
+            <button class="lot-link" type="button" data-market-filter="available" aria-pressed="false">可购买</button>
+            <button class="lot-link" type="button" data-market-filter="unavailable" aria-pressed="false">不可购买</button>
+          </div>
+        </div>
+        <div id="market-cars" class="grid cols-3"></div>
+      </div>
+      <div id="market-items-pane" class="hidden">
+        <div class="lot-heading market-heading">
+          <div><h1>整活道具</h1><p id="shop-items-sub"></p></div>
+        </div>
+        <div id="shop-items-grid" class="grid cols-2"></div>
+      </div>
     </section>
     <section id="tab-rank" class="tab-panel"></section>
     <section id="tab-ledger" class="tab-panel"></section>
