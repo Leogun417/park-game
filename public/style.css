@@ -913,6 +913,15 @@ td .btn { padding: 4px 9px; }
   color: var(--muted);
 }
 #app .car-thumb.big { background: #f5f1e7; }
+#tab-garage .grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+#market-cars { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
+#market-cars .empty-state { grid-column: 1 / -1; }
+.market-heading { flex-wrap: wrap; }
+.market-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.market-filters .lot-link { min-height: 36px; }
+.market-filters [aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.car-market-card .actions { align-items: center; }
+.market-unavailable { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 @media (max-width: 800px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -925,7 +934,8 @@ td .btn { padding: 4px 9px; }
   #app .me { gap: 8px; }
   #app #me-nick { max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #app main { padding-inline: 12px; padding-top: 18px; }
-  #app .tabs button { padding: 9px 8px; font-size: 12px; }
+  #app .tabs { gap: 2px; padding-inline: 8px; }
+  #app .tabs button { padding: 9px 5px; font-size: 12px; }
   .parking-details { gap: 5px; }
   .parking-detail { padding: 8px 6px; }
   .parking-stage { border-width: 2px; border-radius: 10px; }

@@ -17,6 +17,7 @@ let overview = null;
 const adminSelected = new Set();
 let es = null;
 let currentTab = 'home';
+let marketFilter = 'all';
 let activeLotOwnerId = '';
 let refreshTimer = 0;
 let loading = false;
@@ -93,6 +94,7 @@ function localLogout() {
   clearTimeout(refreshTimer);
   closeModal();
   activeLotOwnerId = '';
+  marketFilter = 'all';
   $('#app').classList.add('hidden');
   $('#admin-page').classList.add('hidden');
   $('#auth').classList.remove('hidden');
@@ -278,6 +280,7 @@ function renderAll() {
   renderHomeCars();
   renderFriends();
   renderGarage();
+  renderMarket();
   renderRank();
   renderLedger();
   renderSettings();
@@ -402,24 +405,39 @@ function renderGarage() {
       (c.status === 'IDLE' ? '去停车' : '查看详情') + '</button></div></div>';
   });
   html += '</div>';
+  $('#tab-garage').innerHTML = html;
+}
 
-  html += '<h2>车市 <span class="hint">越贵的车赚钱越快 · 共 ' + models.length + ' 款</span></h2><div class="grid cols-3">';
-  models.forEach(m => {
+function renderMarket() {
+  $$('[data-market-filter]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.marketFilter === marketFilter));
+  });
+  const cards = [];
+  for (const m of models) {
     const owned = cars.filter(c => c.modelId === m.id).length;
     const limit = owned >= 3;
-    const afford = me.coins >= m.price;
-    html += '<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
+    const shortfall = Math.max(0, m.price - me.coins);
+    const canBuy = !limit && shortfall === 0;
+    if (marketFilter === 'available' && !canBuy) continue;
+    if (marketFilter === 'unavailable' && canBuy) continue;
+
+    const reasons = [];
+    if (limit) reasons.push('已达同款上限');
+    if (shortfall) reasons.push('还差 ' + shortfall.toLocaleString('zh-CN') + ' 金币');
+    const action = canBuy
+      ? '<button type="button" class="btn primary" data-buy="' + esc(m.id) + '">购买</button>'
+      : '<span class="market-unavailable">' + reasons.join(' · ') + '</span>';
+    cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
       '<div class="title"><span class="car-name">' + esc(m.name) + '</span></div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>系数 <b>×' + m.multiplier + '</b></span></div>' +
       '<div class="sub">预计 ' + (baseRate * m.multiplier).toFixed(1) + ' 金币/分钟 · 8 小时封顶 ' +
       m.maxIncome.toLocaleString('zh-CN') + '</div>' +
       '<div class="actions"><span class="badge">已拥有 ' + owned + '/3</span>' +
-      '<button class="btn primary" data-buy="' + m.id + '"' + (afford && !limit ? '' : ' disabled') + '>' +
-      (limit ? '已达上限' : afford ? '购买' : '金币不足') + '</button></div></div>';
-  });
-  html += '</div>';
-  $('#tab-garage').innerHTML = html;
+      action + '</div></div>');
+  }
+  $('#market-count').textContent = '共 ' + cards.length + ' 款';
+  $('#market-cars').innerHTML = cards.join('') || '<p class="empty-state">暂无符合条件的车型</p>';
 }
 
 function renderRank() {
@@ -969,7 +987,14 @@ function bind() {
 
   $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
     switchTab(b.dataset.tab);
-    if (b.dataset.tab === 'friends') scheduleRefresh();
+    if (b.dataset.tab === 'friends' || b.dataset.tab === 'market') scheduleRefresh();
+  });
+
+  $$('[data-market-filter]').forEach(button => {
+    button.onclick = () => {
+      marketFilter = button.dataset.marketFilter;
+      renderMarket();
+    };
   });
 
   document.addEventListener('click', async (e) => {

@@ -50,6 +50,7 @@
     <button data-tab="home" class="active">停车场</button>
     <button data-tab="friends">朋友列表</button>
     <button data-tab="garage">车库</button>
+    <button data-tab="market">车市</button>
     <button data-tab="rank">排行榜</button>
     <button data-tab="ledger">流水</button>
     <button data-tab="settings">设置</button>
@@ -85,6 +86,17 @@
       <div class="friends-grid" id="friends-list"></div>
     </section>
     <section id="tab-garage" class="tab-panel"></section>
+    <section id="tab-market" class="tab-panel">
+      <div class="lot-heading market-heading">
+        <div><h1>车市</h1><p id="market-count"></p></div>
+        <div class="market-filters" role="group" aria-label="购买状态">
+          <button class="lot-link" type="button" data-market-filter="all" aria-pressed="true">全部</button>
+          <button class="lot-link" type="button" data-market-filter="available" aria-pressed="false">可购买</button>
+          <button class="lot-link" type="button" data-market-filter="unavailable" aria-pressed="false">不可购买</button>
+        </div>
+      </div>
+      <div id="market-cars" class="grid cols-3"></div>
+    </section>
     <section id="tab-rank" class="tab-panel"></section>
     <section id="tab-ledger" class="tab-panel"></section>
     <section id="tab-settings" class="tab-panel"></section>
