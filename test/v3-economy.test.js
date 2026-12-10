@@ -99,6 +99,53 @@ test('同时出车上限（2→3→4 含自停）与 12 万 / 45 万解锁计入
   await request('me/expand-fleet', a.token, {}, 400);
 });
 
+test('一键回库原子结算，回滚时不发通知，重试后每辆车只入账一次', async t => {
+  const { request, players: [a, b], db, adminToken, ctx } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 100000 });
+  await request('cars/buy', a.token, { modelId: 'm02' });
+  const cars = (await request('cars', a.token)).cars;
+  const slots = (await request('slots', a.token)).slots.filter(slot => slot.ownerId === b.player.id);
+  for (const [index, car] of cars.entries()) {
+    await request('park', a.token, { carId: car.id, slotId: slots[index].id });
+    db.run('UPDATE cars SET accruedCoin = 100, lastSettleAt = ? WHERE id = ?', Date.now(), car.id);
+  }
+  const coins = () => db.get('SELECT coins FROM players WHERE id = ?', a.player.id).coins;
+  const parkedCount = () => db.get('SELECT count(*) AS c FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', a.player.id).c;
+  const incomeRows = () => db.all("SELECT amount, counterpartyNickname FROM ledger WHERE playerId = ? AND type = 'PARK_INCOME'", a.player.id);
+  const historyCount = () => db.get('SELECT count(*) AS c FROM parking_history WHERE visitorId = ?', a.player.id).c;
+  const balanceBefore = coins();
+  const events = [];
+  vm.runInContext('streams', ctx).set({
+    write(chunk) {
+      const event = JSON.parse(chunk.slice('data: '.length));
+      events.push({ carId: event.carId, reason: event.reason, parkedCount: parkedCount() });
+    }
+  }, { playerId: a.player.id, expiresAt: Date.now() + 60000 });
+
+  db.run(`CREATE TRIGGER fail_second_return AFTER UPDATE OF parkedSlotId ON cars
+    WHEN OLD.parkedSlotId IS NOT NULL AND NEW.parkedSlotId IS NULL
+      AND (SELECT count(*) FROM cars WHERE playerId = NEW.playerId AND parkedSlotId IS NOT NULL) = 0
+    BEGIN SELECT RAISE(ABORT, 'simulate failure after a partial return'); END;`);
+  await request('unpark-all', a.token, {}, 500);
+  assert.equal(parkedCount(), 2);
+  assert.equal(coins(), balanceBefore);
+  assert.equal(historyCount(), 0);
+  assert.equal(incomeRows().length, 0);
+  assert.equal(events.length, 0);
+
+  db.run('DROP TRIGGER fail_second_return');
+  const result = await request('unpark-all', a.token, {});
+  assert.equal(result.count, 2);
+  assert.equal(result.income, 200);
+  assert.equal(coins(), balanceBefore + 200);
+  assert.equal(historyCount(), 2);
+  assert.deepEqual(incomeRows().map(row => [row.amount, row.counterpartyNickname]), [[100, '经1'], [100, '经1']]);
+  assert.deepEqual(events.map(event => event.carId).sort(), cars.map(car => car.id).sort());
+  assert.ok(events.every(event => event.reason === 'unpark' && event.parkedCount === 0));
+  assert.equal((await request('unpark-all', a.token, {})).count, 0);
+  assert.equal(events.length, 2);
+});
+
 test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', async t => {
   const { request, players: [a, b], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });

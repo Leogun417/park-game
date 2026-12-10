@@ -46,6 +46,7 @@
 
 - **零运行时依赖**：禁止添加运行时 `npm` 依赖（`package.json` 仅保留 `devDependencies` 中的 `typescript`），继续使用 Node 22 内置 `node:sqlite`。
 - **禁止提交敏感数据**：绝不提交 `data/` 存档、`backup/`、任何口令、Token 或私钥。
+- **服务端 TypeScript**：服务端模块放在 `src/server/`，前后端共用的纯逻辑放在 `src/shared/`。`tsconfig.server.json` 将它们编译进 `runtime/`，CI 打包整个目录。新增服务端入口依赖时，同步更新部署脚本的文件校验清单。
 - **新增根目录运行期 `.js` 文件必须同步打包清单**：如果 `server.js` 新 `require` 了根目录下的 `.js` 模块，**必须同步加进**：
   1. `.github/workflows/park-game.yml` 的发布包清单与校验；
   2. `scripts/deploy-park-game.sh` 的必需文件校验、备份快照、回滚与替换列表。

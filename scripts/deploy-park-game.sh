@@ -63,7 +63,8 @@ trap cleanup EXIT
 echo "[1/6] Unpacking and verifying archive..."
 tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
 
-for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js runtime/shared/economy.js; do
+runtime_modules=(runtime/shared/economy.js runtime/server/parking.js)
+for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js "${runtime_modules[@]}"; do
   if [ ! -f "$STAGE_DIR/$req" ]; then
     echo "Error: missing required file in package: $req" >&2
     exit 1
@@ -76,12 +77,15 @@ if [ "$HOST_NODE_MAJOR" -ge 22 ]; then
   "$NODE_BIN" --check "$STAGE_DIR/releases.js"
   "$NODE_BIN" --check "$STAGE_DIR/backup.js"
   "$NODE_BIN" --check "$STAGE_DIR/public/app.js"
+  for module in "${runtime_modules[@]}"; do
+    "$NODE_BIN" --check "$STAGE_DIR/$module"
+  done
 else
   echo "Host Node major=$HOST_NODE_MAJOR (<22); skipping host --check (verified in CI on Node 22)"
 fi
 
 echo "[2/6] Creating pre-deploy SQLite hot backup..."
-BACKUP_NAME="pre-deploy-$(date +%F-%H%M%S).sqlite"
+BACKUP_NAME="pre-deploy-$(date +%F-%H%M%S)-$$.sqlite"
 mkdir -p "$BACKUP_DIR"
 if [ "$HOST_NODE_MAJOR" -ge 22 ] && [ -f "$APP_DIR/data/park.sqlite" ] && [ -f "$APP_DIR/backup.js" ]; then
   (cd "$APP_DIR" && "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_DIR/$BACKUP_NAME")

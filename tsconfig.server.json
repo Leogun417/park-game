@@ -4,5 +4,6 @@
     "module": "CommonJS",
     "outDir": "runtime"
   },
-  "include": ["src/shared/**/*.ts", "src/server/**/*.ts"]
+  "include": ["src/shared/**/*.ts", "src/server/**/*.ts"],
+  "exclude": []
 }
