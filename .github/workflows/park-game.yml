@@ -51,7 +51,7 @@ jobs:
       - name: Package and smoke test
         run: |
           package="park-game-${GITHUB_SHA}.tar.gz"
-          tar -czf "$package" server.js storage.js releases.js backup.js public/ scripts/deploy-park-game.sh
+          tar -czf "$package" server.js storage.js releases.js backup.js public/ runtime/ scripts/deploy-park-game.sh
           node scripts/check-release.js "$package"
 
       - name: Upload artifact
@@ -160,5 +160,6 @@ jobs:
             ssh "${ssh_options[@]}" "$target" "$DEPLOY_SCRIPT" "incoming/$package"
           else
             echo "Deploying with the script from the verified release package..."
-            ssh "${ssh_options[@]}" "$target"               "bash -o pipefail -c 'tar -xOzf incoming/$package scripts/deploy-park-game.sh | bash -s -- incoming/$package'"
+            ssh "${ssh_options[@]}" "$target" \
+              "bash -o pipefail -c 'tar -xOzf incoming/$package scripts/deploy-park-game.sh | bash -s -- incoming/$package'"
           fi

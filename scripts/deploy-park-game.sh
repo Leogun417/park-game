@@ -63,7 +63,7 @@ trap cleanup EXIT
 echo "[1/6] Unpacking and verifying archive..."
 tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
 
-for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js; do
+for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js runtime/shared/economy.js; do
   if [ ! -f "$STAGE_DIR/$req" ]; then
     echo "Error: missing required file in package: $req" >&2
     exit 1
@@ -100,9 +100,11 @@ for f in server.js storage.js releases.js backup.js; do
     cp -a "$APP_DIR/$f" "$ROLLBACK_DIR/$f"
   fi
 done
-if [ -d "$APP_DIR/public" ]; then
-  cp -a "$APP_DIR/public" "$ROLLBACK_DIR/public"
-fi
+for dir in public runtime; do
+  if [ -d "$APP_DIR/$dir" ]; then
+    cp -a "$APP_DIR/$dir" "$ROLLBACK_DIR/$dir"
+  fi
+done
 
 rollback() {
   echo "!!! Health check failed — rolling back to previous code..." >&2
@@ -113,12 +115,16 @@ rollback() {
       rm -f "$APP_DIR/$f"
     fi
   done
-  if [ -d "$ROLLBACK_DIR/public" ]; then
-    rm -rf "$APP_DIR/public.failed"
-    [ -d "$APP_DIR/public" ] && mv "$APP_DIR/public" "$APP_DIR/public.failed"
-    cp -a "$ROLLBACK_DIR/public" "$APP_DIR/public"
-    rm -rf "$APP_DIR/public.failed"
-  fi
+  for dir in public runtime; do
+    rm -rf "$APP_DIR/$dir.failed"
+    if [ -d "$APP_DIR/$dir" ]; then
+      mv "$APP_DIR/$dir" "$APP_DIR/$dir.failed"
+    fi
+    if [ -d "$ROLLBACK_DIR/$dir" ]; then
+      cp -a "$ROLLBACK_DIR/$dir" "$APP_DIR/$dir"
+    fi
+    rm -rf "$APP_DIR/$dir.failed"
+  done
   sudo -n /usr/bin/systemctl restart "$SERVICE_NAME" || true
   echo "Rollback completed. Recent service logs:" >&2
   sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
@@ -129,13 +135,15 @@ for f in server.js storage.js releases.js backup.js; do
   install -m 644 "$STAGE_DIR/$f" "$APP_DIR/$f"
 done
 
-rm -rf "$APP_DIR/public.new" "$APP_DIR/public.old"
-cp -a "$STAGE_DIR/public" "$APP_DIR/public.new"
-if [ -d "$APP_DIR/public" ]; then
-  mv "$APP_DIR/public" "$APP_DIR/public.old"
-fi
-mv "$APP_DIR/public.new" "$APP_DIR/public"
-rm -rf "$APP_DIR/public.old"
+for dir in public runtime; do
+  rm -rf "$APP_DIR/$dir.new" "$APP_DIR/$dir.old"
+  cp -a "$STAGE_DIR/$dir" "$APP_DIR/$dir.new"
+  if [ -d "$APP_DIR/$dir" ]; then
+    mv "$APP_DIR/$dir" "$APP_DIR/$dir.old"
+  fi
+  mv "$APP_DIR/$dir.new" "$APP_DIR/$dir"
+  rm -rf "$APP_DIR/$dir.old"
+done
 
 echo "[5/6] Restarting systemd service: $SERVICE_NAME..."
 if ! sudo -n /usr/bin/systemctl restart "$SERVICE_NAME"; then

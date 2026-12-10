@@ -43,7 +43,7 @@ async function main() {
       assert.equal(response.status, 200, url.pathname);
       assert.match(response.headers.get('content-type') || '', /javascript/, url.pathname);
       const source = await response.text();
-      for (const match of source.matchAll(/^import\s+[^\n]*?['"](\.\/[^'"]+)['"]/gm)) {
+      for (const match of source.matchAll(/^import\s+(?:(?:[^'";]+?)\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm)) {
         await checkModule(new URL(match[1], url));
       }
     }

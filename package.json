@@ -5,8 +5,8 @@
     "node": ">=22.16.0"
   },
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc && tsc -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "start": "node server.js",
     "test": "node --test",
     "prestart": "npm run build",

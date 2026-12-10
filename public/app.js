@@ -6,6 +6,12 @@ import { renderMarketCars } from './generated/car-market.js';
 import { renderItemShop } from './generated/item-shop.js';
 import { createGameApi } from './generated/game-api.js';
 import { createGameSync } from './generated/game-sync.js';
+import {
+  BOOST_BPS, MINUTE_MS, CAP_MINUTES, INCOME_PHASE_MINUTES, SAFE_PARK_MINUTES, OVERTIME_CAP_MINUTES,
+  PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
+  TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE, slotMultiplier, parkingBoostBps,
+  incomePhaseRates, ticketHostReward
+} from './generated/shared/economy.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -377,8 +383,8 @@ function nickAction(playerId, nickname, label = nickname) {
 }
 
 function isCarFull(car) {
-  return Boolean(car && car.factor > 0 && ((car.settledMinutes ?? 0) >= 480 ||
-    (car.parkedAt && Date.now() - car.parkedAt >= 480 * 60000)));
+  return Boolean(car && car.factor > 0 && ((car.settledMinutes ?? 0) >= CAP_MINUTES ||
+    (car.parkedAt && Date.now() - car.parkedAt >= CAP_MINUTES * MINUTE_MS)));
 }
 
 function isSlotReportable(slot) {
@@ -445,7 +451,7 @@ function openParkingLot(ownerId) {
 
 function renderHotspotBanners() {
   const html = hotspots.length
-    ? '<strong>🔥 今日黄金商圈（1.25× 收益）</strong>' + hotspots.map(h => {
+    ? '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× 收益）</strong>' + hotspots.map(h => {
       const isMe = me && h.id === me.id;
       const label = h.displayParkName + (isMe ? '（我家）' : '');
       return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
@@ -474,7 +480,7 @@ function renderParkingLot(friends) {
   }
   const myTitle = me.parkName ? me.parkName : '我的停车场';
   const isLotHot = hotspots.some(h => h.id === activeLotOwnerId);
-  $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) + (isLotHot ? ' 🔥1.25×' : '');
+  $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) + (isLotHot ? ' 🔥' + HOTSPOT_MULTIPLIER + '×' : '');
   $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
   $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
   $('#lot-next-smart').disabled = !friends.length;
@@ -701,7 +707,7 @@ function renderFriends(allFriends = friendLots()) {
   list.innerHTML = items.map(f => {
     const initial = [...f.name][0] || '';
     const tags = [];
-    if (f.isHotspot) tags.push('<span class="badge hot">🔥 黄金商圈 1.25×</span>');
+    if (f.isHotspot) tags.push('<span class="badge hot">🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×</span>');
     if (f.primeVacant) tags.push('<span class="badge hot">👑 1号旺位空</span>');
     if (f.isTopRival) tags.push('<span class="badge rival">⚔️ 头号宿敌</span>');
     if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
@@ -709,9 +715,9 @@ function renderFriends(allFriends = friendLots()) {
     if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
     const statuses = f.spots.map(s => {
       const canReport = isSlotReportable(s);
-      const isPrime = Boolean(s.isPrime ?? s.index === 0);
+      const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
       return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
-        '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? ' · 可举报' : s.cone ? ' · 施工锁' : isPrime ? ' · 1.15×' : '') + '</small>' +
+        '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? ' · 可举报' : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
         '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong></span>';
     }).join('');
     return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
@@ -1268,8 +1274,8 @@ function openParkModal(carId, slotId) {
   const revenge = revengeNicknames();
   const vacantByOwner = new Map();
   for (const s of emptySlots) vacantByOwner.set(s.ownerId, (vacantByOwner.get(s.ownerId) || 0) + 1);
+  const slotBoost = s => s.slotMultiplier ?? slotMultiplier(Boolean(s.isHotspot), s.isPrime ?? s.index === PRIME_SLOT_INDEX);
   if (!fixedSlot) {
-    const slotBoost = s => (s.isHotspot ? 1.25 : 1) * ((s.isPrime ?? s.index === 0) ? 1.15 : 1);
     emptySlots.sort((a, b) =>
       Number(a.ownerId === me.id) - Number(b.ownerId === me.id) ||
       Number(lotCooldownSeconds(a.ownerId) > 0) - Number(lotCooldownSeconds(b.ownerId) > 0) ||
@@ -1281,12 +1287,12 @@ function openParkModal(carId, slotId) {
   const slotOptionText = (s, car) => {
     const parts = [];
     const ownerName = s.ownerUsername || s.ownerNickname;
-    const isPrime = Boolean(s.isPrime ?? s.index === 0);
+    const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
     if (s.ownerId === me.id) parts.push('自家 · 无收益');
     else {
-      if (s.isHotspot && isPrime) parts.push('🔥👑1.44×');
-      else if (s.isHotspot) parts.push('🔥1.25×');
-      else if (isPrime) parts.push('👑旺位1.15×');
+      if (s.isHotspot && isPrime) parts.push('🔥👑' + slotMultiplier(true, true).toFixed(2) + '×');
+      else if (s.isHotspot) parts.push('🔥' + HOTSPOT_MULTIPLIER + '×');
+      else if (isPrime) parts.push('👑旺位' + PRIME_SLOT_MULTIPLIER + '×');
       if (revenge.has(ownerName)) parts.push('曾贴过我');
       parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
     }
@@ -1340,20 +1346,20 @@ function openParkModal(carId, slotId) {
     }
     $('#park-msg-wrap').classList.toggle('hidden', slot.ownerId === me.id);
     const cd = cooldownSeconds(car, slot);
-    const isPrime = Boolean(slot.isPrime ?? slot.index === 0);
-    const mult = (slot.isHotspot ? 1.25 : 1) * (isPrime ? 1.15 : 1);
-    const est8hNum = Math.round((car.model.inc8h || car.model.maxIncome) * mult);
-    const est8h = est8hNum.toLocaleString('zh-CN');
-    const ratePair = '（前4h ' + Math.round(est8hNum * 0.45 / 4).toLocaleString('zh-CN') + '/时 → 后4h ' +
-      Math.round(est8hNum * 0.55 / 4).toLocaleString('zh-CN') + '/时）';
+    const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+    const boost = parkingBoostBps(slotBoost(slot), me.pokedexBonusPct ?? 0);
+    const rates = incomePhaseRates(car.model.inc8h || car.model.maxIncome, boost);
+    const est8h = rates.total.toLocaleString('zh-CN');
+    const ratePair = '（前4h ' + rates.early.toLocaleString('zh-CN') + '/时 → 后4h ' +
+      rates.late.toLocaleString('zh-CN') + '/时）';
     $('#park-estimate').textContent = cd > 0
       ? (slot.ownerId === me.id
         ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
         : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
       : slot.ownerId === me.id ? '自家车位无收益（仍占用同时出车名额）'
-        : (slot.isHotspot && isPrime ? '🔥👑 黄金商圈 1 号旺位 1.44×！8h 满产 ' + est8h + ratePair
-          : slot.isHotspot ? '🔥 黄金商圈 1.25×！8h 满产 ' + est8h + ratePair
-            : isPrime ? '👑 1 号黄金旺位 1.15×！8h 满产 ' + est8h + ratePair
+        : (slot.isHotspot && isPrime ? '🔥👑 黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '×！8h 满产 ' + est8h + ratePair
+          : slot.isHotspot ? '🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×！8h 满产 ' + est8h + ratePair
+            : isPrime ? '👑 1 号黄金旺位 ' + PRIME_SLOT_MULTIPLIER + '×！8h 满产 ' + est8h + ratePair
               : '8h 满产 ' + est8h + ratePair);
   }
   updateEstimate();
@@ -1367,9 +1373,9 @@ function openParkModal(carId, slotId) {
       const message = slot.ownerId === me.id ? '' : ($('#park-msg')?.value || '');
       const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message } });
       toast(d.self ? '已停入自家车位'
-        : (d.isHotspot && d.isPrime) ? '🔥👑 抢到黄金商圈 1 号旺位，享 1.44× 顶级收益！'
-          : d.isHotspot ? '🔥 停入今日黄金商圈，享 1.25× 收益！'
-            : d.isPrime ? '👑 抢到 1 号黄金旺位，享 1.15× 收益！'
+        : (d.isHotspot && d.isPrime) ? '🔥👑 抢到黄金商圈 1 号旺位，享 ' + slotMultiplier(true, true).toFixed(2) + '× 顶级收益！'
+          : d.isHotspot ? '🔥 停入今日黄金商圈，享 ' + HOTSPOT_MULTIPLIER + '× 收益！'
+            : d.isPrime ? '👑 抢到 1 号黄金旺位，享 ' + PRIME_SLOT_MULTIPLIER + '× 收益！'
               : '停车成功，开始赚金币');
       finishMovement(d.event);
     } catch (error) {
@@ -1404,8 +1410,8 @@ function updateVehicleDetail(slot) {
       const leftMin = Math.ceil((car.ticketPenalty.safeLeftMs || 60000) / 60000);
       text = '落位保护中（还差 ' + leftMin + ' 分钟）';
     } else if (isHostView) {
-      const share = (me.dailyTicketCount || 0) < (me.dailyTicketLimit || 6) ? (ticketRule?.hostShare ?? 0.85) : (ticketRule?.extraShare ?? 0.15);
-      const hostGain = Math.floor(car.ticketPenalty.amount * share);
+      const hostGain = ticketHostReward(car.ticketPenalty.amount, me.dailyTicketCount || 0,
+        me.dailyTicketLimit ?? TICKET_DAILY_FULL_LIMIT, ticketRule?.hostShare, ticketRule?.extraShare);
       text = hostGain.toLocaleString('zh-CN') + ' 金币（罚单 ' + car.ticketPenalty.amount.toLocaleString('zh-CN') + '）';
     } else {
       text = car.ticketPenalty.amount.toLocaleString('zh-CN') + ' 金币';
@@ -1416,19 +1422,20 @@ function updateVehicleDetail(slot) {
   }
   const rule = $('#ticket-rule-text');
   if (rule && ticketRule) {
-    rule.textContent = '停入前 ' + (ticketRule.safeMinutes ?? 10) + ' 分钟保护期 0 罚金；10m–8h 按凸曲线 8h罚金 × (0.18u + 0.82u^2.4) 递增（前 2h 不到上限 10%，停越久越陡），8–12h 超时滞留最高涨至 1.35×。车位主前 ' +
-      (ticketRule.dailyFullLimit ?? 6) + ' 单得 85%（15% 市政税销毁），第 7 单起得 15%。';
+    rule.textContent = '停入前 ' + (ticketRule.safeMinutes ?? SAFE_PARK_MINUTES) + ' 分钟保护期 0 罚金；' +
+      (ticketRule.safeMinutes ?? SAFE_PARK_MINUTES) + 'm–' + (ticketRule.capMinutes ?? CAP_MINUTES) / 60 + 'h 按凸曲线 8h罚金 × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ') 递增，超时至 ' + (ticketRule.overtimeCapMinutes ?? OVERTIME_CAP_MINUTES) / 60 + 'h 最高涨至 ' + (1 + FINE_CURVE.overtime) + '×。车位主前 ' +
+      (ticketRule.dailyFullLimit ?? TICKET_DAILY_FULL_LIMIT) + ' 单得 ' + Math.round((ticketRule.hostShare ?? TICKET_HOST_SHARE) * 100) +
+      '%，超出后每单得 ' + Math.round((ticketRule.extraShare ?? TICKET_EXTRA_SHARE) * 100) + '%。';
   }
   const baseInc8h = car.model.inc8h || car.model.maxIncome;
-  const boost = (car.boostBps || 10000) / 10000;
-  const est8h = Math.floor(baseInc8h * boost);
-  const ratePhase1 = Math.round(est8h * 0.45 / 4);
-  const ratePhase2 = Math.round(est8h * 0.55 / 4);
+  const boostBps = car.boostBps ?? (car.factor > 0 ? BOOST_BPS : 0);
+  const boost = boostBps / BOOST_BPS;
+  const { total: est8h, early: ratePhase1, late: ratePhase2 } = incomePhaseRates(baseInc8h, boostBps);
   const time = car.parkedAt ? fmt(car.parkedAt) : '正在同步';
   const full = isCarFull(car);
   const now = Date.now();
   const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : (car.settledMinutes ?? 0) * 60000;
-  const curRate = car.factor <= 0 || full ? 0 : (parkedMs >= 240 * 60000 ? ratePhase2 : ratePhase1);
+  const curRate = car.factor <= 0 || full ? 0 : (parkedMs >= INCOME_PHASE_MINUTES * MINUTE_MS ? ratePhase2 : ratePhase1);
   const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * 60000;
   const bigFishMs = (ticketRule?.reportBigFishMinutes ?? 360) * 60000;
   const notes = [];
@@ -1437,7 +1444,7 @@ function updateVehicleDetail(slot) {
   }
   if (car.factor > 0) {
     if (full) notes.push('已满 8 小时封顶，收益不再增长，超时滞留罚金持续上涨！');
-    else if (parkedMs >= 240 * 60000) notes.push('黄金加速期（1.10×，后半程快 22%）· 距 8h 封顶还剩约 ' + fmtDuration(480 * 60000 - parkedMs));
+    else if (parkedMs >= INCOME_PHASE_MINUTES * MINUTE_MS) notes.push('黄金加速期（1.10×，后半程快 22%）· 距 8h 封顶还剩约 ' + fmtDuration(CAP_MINUTES * MINUTE_MS - parkedMs));
     else notes.push('稳产期（0.90×）· 满 4h 后时薪涨至 ' + ratePhase2.toLocaleString('zh-CN') + '/时');
   }
   if (slot.ownerId !== car.playerId) {
@@ -1464,7 +1471,7 @@ function updateVehicleDetail(slot) {
         '<p><b>预计 8h 满产</b>：<code>' + baseInc8h.toLocaleString('zh-CN') + ' × ' + boost.toFixed(2) + ' = ' + est8h.toLocaleString('zh-CN') + '</code>（倍率含图鉴、1 号旺位与商圈加成）。</p>' +
         '<p><b>前 0–4h（占 45%）</b>：<code>满产 × 45% × (分钟/240)</code>，约 <b>' + ratePhase1.toLocaleString('zh-CN') + ' 金币/时</b>（均时薪的 0.90×）。</p>' +
         '<p><b>后 4–8h（占 55%）</b>：<code>满产 × [45% + 55% × (超出分钟/240)]</code>，飙至 <b>' + ratePhase2.toLocaleString('zh-CN') + ' 金币/时</b>（比前半程快 22%）。</p>' +
-        '<p><b>贴条/举报罚金</b>：前 10 分钟 0 罚金；10m–8h 按 <code>' + (car.model.fine8h || 0).toLocaleString('zh-CN') + ' × (0.18u + 0.82u^2.4)</code> 递增（前 2h 不到上限 10%）；超 8h 最高 1.35×。</p>';
+        '<p><b>贴条/举报罚金</b>：前 10 分钟 0 罚金；10m–8h 按 <code>' + (car.model.fine8h || 0).toLocaleString('zh-CN') + ' × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ')</code> 递增（前 2h 不到上限 10%）；超 8h 最高 ' + (1 + FINE_CURVE.overtime) + '×。</p>';
     } else {
       formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
     }

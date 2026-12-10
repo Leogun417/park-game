@@ -1,5 +1,6 @@
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 import type { CarModel, OwnedCar } from './garage.js';
+import { incomePhaseRates } from './shared/economy.js';
 
 export type MarketFilter = 'all' | 'available' | 'unavailable';
 
@@ -32,8 +33,7 @@ export function renderMarketCars({
       ? '<button type="button" class="btn primary" data-buy="' + esc(m.id) + '">购买</button>'
       : '<span class="market-unavailable">' + reasons.join(' · ') + '</span>';
     const inc8h = m.inc8h || m.maxIncome;
-    const r1 = Math.round(inc8h * 0.45 / 4);
-    const r2 = Math.round(inc8h * 0.55 / 4);
+    const { early: r1, late: r2 } = incomePhaseRates(inc8h);
     cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
       '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +

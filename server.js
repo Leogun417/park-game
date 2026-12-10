@@ -13,6 +13,11 @@ const crypto = require('crypto');
 
 const { openStore } = require('./storage');
 const { RELEASES } = require('./releases');
+const {
+  BOOST_BPS, CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX,
+  PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE,
+  TICKET_EXTRA_SHARE, slotMultiplier, parkingBoostBps, parkingIncomeAt, parkingFine, ticketHostReward
+} = require('./runtime/shared/economy');
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -23,12 +28,7 @@ const BASE_RATE = 20;
 const BASE_PRICE_ANCHOR = 32800;
 const BASE_INC8H_ANCHOR = 16000;
 const INCOME_ALPHA = 0.40;
-const CAP_MINUTES = 480;
-const OVERTIME_CAP_MINUTES = 720;
-const SAFE_PARK_MINUTES = 10;
 const SLOT_PER_PLAYER = 3;
-const PRIME_SLOT_INDEX = 0;
-const PRIME_SLOT_MULTIPLIER = 1.15;
 const MAX_PER_MODEL = 2;
 const MAX_ACTIVE_CARS_LIMIT = 4;
 const FLEET_EXPANSIONS = {
@@ -42,9 +42,6 @@ const PARK_COOLDOWN = 60 * 1000;
 const EXIT_LOT_COOLDOWN_MS = 5 * 60 * 1000;
 const PARK_NAME_COOLDOWN = 5 * 1000;
 const TICKET_COOLDOWN = 2 * 60 * 1000;
-const TICKET_DAILY_FULL_LIMIT = 6;
-const TICKET_HOST_SHARE = 0.85;
-const TICKET_EXTRA_SHARE = 0.15;
 const LEDGER_MAX_ROWS = 5000;
 const MESSAGES_MAX_ROWS = 500;
 const FEED_MAX_ROWS = 200;
@@ -58,7 +55,6 @@ const REPORT_POOL_FLOOR = 10000;                // 昨日有举报但充公极�
 const SELL_REFUND_RATE = 0.6;
 const BIG_FINE_FEED_THRESHOLD = 5000;
 const HOTSPOT_COUNT = 2;
-const HOTSPOT_MULTIPLIER = 1.25;
 const HOTSPOT_REFRESH_HOUR = 8;
 const WEEKLY_REPORT_PIN_MS = 48 * 3600 * 1000;
 
@@ -142,12 +138,6 @@ MODELS.forEach(m => {
   m.multiplier = Number((m.inc8h / (CAP_MINUTES * BASE_RATE)).toFixed(2));
   m.sellRefund = Math.floor(m.price * SELL_REFUND_RATE);
 });
-
-function curveIncome(inc8h, minutes) {
-  const m = Math.max(0, Math.min(CAP_MINUTES, Math.floor(minutes)));
-  if (m <= 240) return Math.floor(inc8h * 0.45 * (m / 240));
-  return Math.floor(inc8h * (0.45 + 0.55 * ((m - 240) / 240)));
-}
 
 function pokedexBonusPct(unlockedCount) {
   return Math.min(5, Math.floor((unlockedCount / MODELS.length) * 5));
@@ -456,7 +446,7 @@ const carsWithContext = `
 
 function carView(car) {
   const m = modelOf(car);
-  const boost = (car.factor || 0) / 10000;
+  const boost = (car.factor || 0) / BOOST_BPS;
   return {
     id: car.id, playerId: car.playerId, ownerId: car.playerId,
     ownerUsername: car.ownerUsername, ownerNickname: car.ownerUsername,
@@ -473,26 +463,7 @@ function carView(car) {
 }
 
 function ticketPenalty(car, time) {
-  const model = modelOf(car);
-  const parkedMs = Math.max(0, time - car.parkedAt);
-  const minutes = Math.floor(parkedMs / 60000);
-  if (minutes < SAFE_PARK_MINUTES) {
-    const safeLeftMs = SAFE_PARK_MINUTES * 60000 - parkedMs;
-    return { amount: 0, refreshInMs: safeLeftMs, inSafeWindow: true, safeLeftMs, isOvertime: false };
-  }
-  let amount;
-  let refreshInMs;
-  if (minutes <= CAP_MINUTES) {
-    const u = (minutes - SAFE_PARK_MINUTES) / (CAP_MINUTES - SAFE_PARK_MINUTES);
-    amount = Math.round(model.fine8h * (0.18 * u + 0.82 * Math.pow(u, 2.4)));
-    refreshInMs = minutes < CAP_MINUTES ? 60000 - parkedMs % 60000 : 60000 - parkedMs % 60000;
-  } else {
-    const otRange = OVERTIME_CAP_MINUTES - CAP_MINUTES;
-    const ot = Math.min(otRange, minutes - CAP_MINUTES);
-    amount = Math.round(model.fine8h * (1 + 0.35 * (ot / otRange)));
-    refreshInMs = minutes < OVERTIME_CAP_MINUTES ? 60000 - parkedMs % 60000 : null;
-  }
-  return { amount, refreshInMs, inSafeWindow: false, safeLeftMs: 0, isOvertime: minutes > CAP_MINUTES };
+  return parkingFine(modelOf(car).fine8h, time - car.parkedAt);
 }
 
 function hotspotDayKey(time) {
@@ -590,7 +561,7 @@ function allSlots(viewerId = null, hotspotSet = null) {
         ownerDisplayParkName: displayParkName(slot.ownerUsername, slot.ownerParkName),
         isHotspot,
         isPrime,
-        slotMultiplier: Number(((isHotspot ? HOTSPOT_MULTIPLIER : 1) * (isPrime ? PRIME_SLOT_MULTIPLIER : 1)).toFixed(4)),
+        slotMultiplier: Number(slotMultiplier(isHotspot, isPrime).toFixed(4)),
         cone: cones.get(slot.id) || null,
         car
       };
@@ -784,10 +755,9 @@ function settleCar(car, time) {
   if (minutes <= 0) return 0;
 
   const totalMinutes = car.settledMinutes + minutes;
-  const boost = (car.factor || 0) / 10000;
   const inc8h = modelOf(car).inc8h;
   // 两段曲线累计差值入账：任意结算间隔与老车升级过渡均严格单调正向
-  const totalIncome = n => Math.floor(curveIncome(inc8h, n) * boost);
+  const totalIncome = n => parkingIncomeAt(inc8h, car.factor || 0, n);
   const income = totalIncome(totalMinutes) - totalIncome(car.settledMinutes);
   db.run(`UPDATE cars SET settledMinutes = ?, accruedCoin = accruedCoin + ?,
     lastSettleAt = lastSettleAt + ? WHERE id = ?`,
@@ -1601,8 +1571,7 @@ async function handleApi(req, res, url) {
     const bonusPct = pokedexBonusPct(parseUnlocked(player.unlockedModels).length);
     const isHotspot = !self && getDailyHotspots(time).some(h => h.id === slot.playerId);
     const isPrime = !self && slot.index === PRIME_SLOT_INDEX;
-    const slotMult = (isHotspot ? HOTSPOT_MULTIPLIER : 1) * (isPrime ? PRIME_SLOT_MULTIPLIER : 1);
-    const factor = self ? 0 : Math.round(10000 * (1 + bonusPct / 100) * slotMult);
+    const factor = self ? 0 : parkingBoostBps(slotMultiplier(isHotspot, isPrime), bonusPct);
     const msg = String(b.message || '').trim().slice(0, 40);
     db.transaction(() => {
       db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
@@ -1677,7 +1646,6 @@ async function handleApi(req, res, url) {
     const msg = String(b.message || '').trim().slice(0, 80);
     const todayKey = localDayKey(time);
     const prevTicketCount = player.dailyTicketDay === todayKey ? (player.dailyTicketCount || 0) : 0;
-    const shareRate = prevTicketCount < TICKET_DAILY_FULL_LIMIT ? TICKET_HOST_SHARE : TICKET_EXTRA_SHARE;
     const txRes = db.transaction(() => {
       const shieldRes = triggerShieldEscape(slot, car, player, time, 'ticket');
       if (shieldRes) {
@@ -1688,7 +1656,7 @@ async function handleApi(req, res, url) {
       const carEffect = getActiveCarEffect(car.id, time);
       const rawAmount = ticketPenalty(car, time).amount;
       const { fine: amount, insured } = applyInsuranceDiscount(rawAmount, modelOf(car), carEffect);
-      const hostReward = Math.floor(amount * shareRate);
+      const hostReward = ticketHostReward(amount, prevTicketCount);
       const taxBurned = Math.max(0, amount - hostReward);
       const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
       if (amount > 0) {

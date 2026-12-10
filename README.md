@@ -57,7 +57,7 @@ npm run build
 node --test
 ```
 
-TypeScript 源码由 `npm run build` 编译，浏览器从 `public/generated/` 加载生成模块。Git 跟踪源码和构建配置。GitHub Actions 在干净的工作目录构建、测试并打包，生产服务器从发布包运行 `node server.js`。
+TypeScript 源码由 `npm run build` 编译。浏览器加载 `public/generated/` 的 ES 模块，`server.js` 加载 `runtime/` 的 CommonJS 模块。Git 跟踪源码和构建配置。GitHub Actions 在干净的工作目录构建、测试并打包，生产服务器从发布包运行 `node server.js`。
 
 ## 存档、升级与备份
 
