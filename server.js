@@ -378,6 +378,14 @@ function movement(slot, car, direction, reason) {
   };
 }
 
+function unparkCar(car, time, nickname) {
+  const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
+  const income = settleToWallet(car, time);
+  releaseCar(car.id);
+  const event = { ...movement(slot, car, 'out', 'unpark'), by: nickname };
+  return { income, event };
+}
+
 setInterval(() => {
   try { settle(); } catch (error) { console.error('[settle]', error); }
 }, 60000).unref();
@@ -636,19 +644,36 @@ async function handleApi(req, res, url) {
     const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(b.carId || ''), player.id);
-    if (!car?.parkedSlotId) return fail(res, 409, '找不到这辆正在停放的车');
-    if (b.slotId && b.slotId !== car.parkedSlotId) return fail(res, 409, '车辆位置已变化，请刷新');
-    const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
-    const income = db.transaction(() => {
-      const amount = settleToWallet(car, Date.now());
-      releaseCar(car.id);
-      if (amount) trimHistory('ledger', 800);
-      return amount;
+    const result = db.transaction(() => {
+      const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(b.carId || ''), player.id);
+      if (!car?.parkedSlotId) throw Object.assign(new Error('找不到这辆正在停放的车'), { status: 409 });
+      if (b.slotId && b.slotId !== car.parkedSlotId) throw Object.assign(new Error('车辆位置已变化，请刷新'), { status: 409 });
+      const returned = unparkCar(car, Date.now(), player.nickname);
+      if (returned.income) trimHistory('ledger', 800);
+      return returned;
     });
-    const event = { ...movement(slot, car, 'out', 'unpark'), by: player.nickname };
-    sendSse(event);
-    return ok(res, { income, event });
+    sendSse(result.event);
+    return ok(res, result);
+  }
+
+  if (pathname === '/api/unpark-all' && method === 'POST') {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const result = db.transaction(() => {
+      const time = Date.now();
+      const cars = db.all('SELECT * FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id);
+      const events = [];
+      let income = 0;
+      for (const car of cars) {
+        const returned = unparkCar(car, time, player.nickname);
+        income += returned.income;
+        events.push(returned.event);
+      }
+      if (income) trimHistory('ledger', 800);
+      return { count: events.length, income, events };
+    });
+    for (const event of result.events) sendSse(event);
+    return ok(res, result);
   }
 
   if (pathname === '/api/ticket' && method === 'POST') {

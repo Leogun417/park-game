@@ -630,7 +630,8 @@ td .btn { padding: 4px 9px; }
   font-weight: 700;
   white-space: nowrap;
 }
-.lot-link:hover { background: #e8efdf; }
+.lot-link:hover:not(:disabled) { background: #e8efdf; }
+.lot-link:disabled { opacity: .55; cursor: default; }
 .parking-stage {
   position: relative;
   isolation: isolate;
@@ -784,6 +785,26 @@ td .btn { padding: 4px 9px; }
   padding: 15px;
 }
 .lot-side-card h2 { margin: 0 0 10px; font-size: 15px; }
+.lot-car-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.lot-car-heading h2 { margin: 0; }
+.lot-car-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #edf0e4;
+  color: var(--brand-dark);
+  font-size: 12px;
+}
+.lot-car-total strong { font-size: 15px; }
 .lot-car {
   display: flex;
   align-items: center;
@@ -805,6 +826,7 @@ td .btn { padding: 4px 9px; }
   white-space: nowrap;
 }
 .lot-car-text small, .lot-note small, .lot-empty { color: var(--muted); }
+.lot-car-income { display: block; color: var(--brand-dark); font-size: 12px; overflow-wrap: anywhere; }
 .lot-note { padding: 8px 0; overflow-wrap: anywhere; }
 .lot-note p { margin: 1px 0; }
 .lot-empty { margin: 0; }

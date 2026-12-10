@@ -66,7 +66,14 @@
           <div id="parking-scene"></div>
         </div>
         <aside class="lot-sidebar">
-          <div class="lot-side-card"><h2>我的车</h2><div id="home-cars"></div></div>
+          <div class="lot-side-card">
+            <div class="lot-car-heading">
+              <h2>我的车辆</h2>
+              <button class="lot-link" type="button" id="unpark-all" disabled>一键回库</button>
+            </div>
+            <p class="lot-car-total"><span>待结算总收益</span><span><strong id="home-car-income">0</strong> 金币</span></p>
+            <div id="home-cars"></div>
+          </div>
           <div class="lot-side-card" id="lot-messages"><h2>最近留言</h2><div id="home-messages"></div></div>
         </aside>
       </div>

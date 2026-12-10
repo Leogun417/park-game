@@ -25,6 +25,7 @@ let lotRevision = 0;
 let vehicleDetail = null;
 let detailTimer = 0;
 let ticketRule = null;
+let unparkingAll = false;
 
 const parkingScene = new ParkingScene($('#parking-scene'));
 
@@ -274,6 +275,7 @@ function finishMovement(event) {
 function renderAll() {
   if (!me) return;
   renderParkingLot();
+  renderHomeCars();
   renderFriends();
   renderGarage();
   renderRank();
@@ -305,20 +307,56 @@ function renderParkingLot() {
   $('#lot-messages').classList.toggle('hidden', !isMine);
   parkingScene.show(owner?.ownerId || me.id, shown);
 
+  $('#home-messages').innerHTML = messages.length
+    ? messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + esc(m.from) + '</b><p>' + esc(m.text) +
+      '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
+    : '<p class="lot-empty">还没有留言</p>';
+}
+
+function updateUnparkAllButton() {
+  const button = $('#unpark-all');
+  button.disabled = unparkingAll || !cars.some(car => car.status === 'PARKED');
+  button.textContent = unparkingAll ? '回库中…' : '一键回库';
+}
+
+function renderHomeCars() {
+  const income = cars.reduce((sum, car) => sum + car.accruedCoin, 0);
+  $('#home-car-income').textContent = income.toLocaleString('zh-CN');
+  updateUnparkAllButton();
   $('#home-cars').innerHTML = cars.map(c => {
     const parked = c.status === 'PARKED';
     const state = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + (c.slotIndex + 1) + ' 号位' : '待出发';
     const action = parked ? 'data-car-details' : 'data-park-car';
     return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
-      '<div class="lot-car-text"><b>' + esc(c.model.name) + '</b><small>' + state + '</small></div>' +
+      '<div class="lot-car-text"><b>' + esc(c.model.name) + '</b><small>' + state + '</small>' +
+      '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span></div>' +
       '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
       (parked ? '详情' : '去停车') + '</button></div>';
-  }).join('');
+  }).join('') || '<p class="lot-empty">暂无车辆</p>';
+}
 
-  $('#home-messages').innerHTML = messages.length
-    ? messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + esc(m.from) + '</b><p>' + esc(m.text) +
-      '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
-    : '<p class="lot-empty">还没有留言</p>';
+async function unparkAll() {
+  const sessionToken = token;
+  unparkingAll = true;
+  updateUnparkAllButton();
+  try {
+    const { count, income, events } = await api('/api/unpark-all', { method: 'POST' });
+    if (sessionToken !== token) return;
+    for (const event of events) {
+      showMovement(event);
+      applyMovement(event);
+    }
+    toast(count ? '已回库 ' + count + ' 辆车，结算停车收益 ' + income.toLocaleString('zh-CN') + ' 金币' : '没有待回库的车辆');
+    await loadAll();
+  } catch (error) {
+    if (sessionToken === token) {
+      toast(error.message, true);
+      scheduleRefresh();
+    }
+  } finally {
+    unparkingAll = false;
+    updateUnparkAllButton();
+  }
 }
 
 function renderFriends() {
@@ -828,6 +866,7 @@ function bind() {
     else switchTab('friends');
     scheduleRefresh();
   };
+  $('#unpark-all').onclick = unparkAll;
 
   let pinSetupMode = false;
   const pinLabel = $('#pin-label input');
