@@ -15,7 +15,8 @@ interface MovementEvent extends VehicleMovement {
 type GameEvent =
   | MovementEvent
   | { type: 'income' | 'adjust'; amount: number }
-  | { type: 'gift'; name: string; count: number }
+  | { type: 'gift'; name: string; count: number; durationHours: number }
+  | { type: 'car-expired'; modelName: string; income: number }
   | { type: 'ticketed'; by: string; reason?: string; modelName?: string; fine?: number; income?: number; message?: string }
   | { type: 'report-reward'; list: { username?: string; nickname?: string; rank: number; reports: number; reward: number }[] }
   | { type: 'refresh' | 'feed' };
@@ -47,7 +48,13 @@ function parseEvent(raw: string): GameEvent | null {
       break;
     case 'gift':
       if (typeof data.name === 'string' && typeof data.count === 'number') {
-        return { type: 'gift', name: data.name, count: data.count };
+        const durationHours = typeof data.durationHours === 'number' ? data.durationHours : 0;
+        return { type: 'gift', name: data.name, count: data.count, durationHours };
+      }
+      break;
+    case 'car-expired':
+      if (typeof data.modelName === 'string' && typeof data.income === 'number') {
+        return { type: 'car-expired', modelName: data.modelName, income: data.income };
       }
       break;
     case 'ticketed':

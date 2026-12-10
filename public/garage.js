@@ -1,9 +1,22 @@
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
+export function tempCarBadge(car) {
+    if (!car?.expiresAt)
+        return '';
+    const leftMs = Math.max(0, car.expiresAt - Date.now());
+    const leftH = Math.floor(leftMs / 3600000);
+    const leftM = Math.ceil((leftMs % 3600000) / 60000);
+    const text = leftH >= 24
+        ? Math.floor(leftH / 24) + '天' + (leftH % 24 ? (leftH % 24) + '时' : '')
+        : leftH > 0 ? leftH + 'h' + (leftM && leftM < 60 ? leftM + 'm' : '')
+            : Math.max(1, leftM) + 'm';
+    return ' <span class="badge hot">⏳体验剩 ' + text + '</span>';
+}
 export function renderGarageView({ me, cars, modelCount, sellRefundRate, slot3Price, isCarFull, modelStyleBadge }) {
     const unlocked = new Set(me.unlockedModels || []);
     for (const c of cars)
-        unlocked.add(c.modelId);
-    const totalModels = modelCount || 25;
+        if (!c.expiresAt)
+            unlocked.add(c.modelId);
+    const totalModels = modelCount || 26;
     const pct = Math.min(100, Math.round((unlocked.size / totalModels) * 100));
     const bonusPct = me.pokedexBonusPct ?? Math.min(5, Math.floor((unlocked.size / totalModels) * 5));
     const activeCount = cars.filter(c => c.status === 'PARKED').length;
@@ -12,7 +25,7 @@ export function renderGarageView({ me, cars, modelCount, sellRefundRate, slot3Pr
     const nextExp = me.nextExpansion || (maxActive === 2 ? { next: 3, price: slot3Price } : maxActive === 3 ? { next: 4, price: 450000 } : null);
     const canExpand = nextExp && maxActive < maxLimit;
     const canAffordExpand = Boolean(nextExp && me.coins >= nextExp.price);
-    const canSell = cars.length > 1;
+    const canSell = cars.filter(car => !car.expiresAt).length > 1;
     let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
         '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
         '<div class="sub">' + (canExpand
@@ -29,13 +42,15 @@ export function renderGarageView({ me, cars, modelCount, sellRefundRate, slot3Pr
     cars.forEach(c => {
         const full = c.status === 'PARKED' && isCarFull(c);
         const refund = Math.floor(c.model.price * sellRefundRate);
-        const sellBtn = c.status === 'IDLE'
-            ? '<button type="button" class="btn danger" data-sell-car="' + esc(c.id) + '"' +
-                (canSell ? '' : ' disabled title="至少保留 1 辆车"') + '>' +
-                (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
-            : '';
+        const sellBtn = c.expiresAt
+            ? '<span class="badge">活动体验车 · 不可卖出</span>'
+            : c.status === 'IDLE'
+                ? '<button type="button" class="btn danger" data-sell-car="' + esc(c.id) + '"' +
+                    (canSell ? '' : ' disabled title="至少保留 1 辆永久车辆"') + '>' +
+                    (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
+                : '';
         html += '<div class="card"><div class="title">' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
-            modelStyleBadge(c.model) +
+            modelStyleBadge(c.model) + tempCarBadge(c) +
             (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
             '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
             (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +

@@ -123,6 +123,7 @@ const MODELS = [
   car('m24', '路虎卫士', 5, 'B', 1050000),
   car('m23', '奔驰 S 级', 5, 'S', 1400000),
   car('m14', '保时捷 911', 5, 'A', 1880000),
+  car('m26', '奔驰大G', 6, 'A', 2380000),
   car('m25', '宾利飞驰', 6, 'S', 3800000),
   car('m15', '劳斯莱斯幻影', 6, 'B', 10000000)
 ];
@@ -170,7 +171,7 @@ function itemPeriodKey(item, time) {
 
 function fleetEconomyIndex(playerId, maxActiveCars) {
   const cap = maxActiveCars || 2;
-  const cars = db.all('SELECT modelId FROM cars WHERE playerId = ?', playerId);
+  const cars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
   if (!cars.length) return BASE_INC8H_ANCHOR;
   const incList = cars.map(c => modelOf(c).inc8h).sort((a, b) => b - a);
   const take = Math.min(incList.length, cap);
@@ -269,10 +270,11 @@ function unlockModel(playerId, modelId) {
   }
 }
 
-function createCar(playerId, modelId, time) {
-  db.run('INSERT INTO cars (id, playerId, modelId, createdAt) VALUES (?, ?, ?, ?)',
-    uid('car'), playerId, modelId, time);
-  unlockModel(playerId, modelId);
+function createCar(playerId, modelId, time, expiresAt = 0) {
+  const exp = expiresAt > 0 ? Math.trunc(expiresAt) : 0;
+  db.run('INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)',
+    uid('car'), playerId, modelId, time, exp);
+  if (!exp) unlockModel(playerId, modelId);
 }
 
 function countCars(playerId, modelId) {
@@ -465,7 +467,8 @@ function carView(car) {
     parkedSlotId: car.parkedSlotId, parkedAtOwner: car.parkedAtOwner || '',
     parkedAtParkName: car.parkedAtOwner ? displayParkName(car.parkedAtOwner, car.parkedAtParkName) : '',
     slotIndex: car.slotIndex,
-    lastSlotId: car.lastSlotId || null, lastParkAt: car.lastParkAt || 0
+    lastSlotId: car.lastSlotId || null, lastParkAt: car.lastParkAt || 0,
+    expiresAt: car.expiresAt || 0, isTemporary: Boolean(car.expiresAt && car.expiresAt > 0)
   };
 }
 
@@ -847,9 +850,40 @@ function unparkCar(car, time, username) {
   return { income, event };
 }
 
+function purgeExpiredCars(now = Date.now()) {
+  const expired = db.all(carsWithContext + ' WHERE c.expiresAt > 0 AND c.expiresAt <= ?', now);
+  if (!expired.length) return 0;
+  const notifications = [];
+  db.transaction(() => {
+    for (const car of expired) {
+      let income = 0;
+      let moveEvent = null;
+      if (car.parkedSlotId) {
+        const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
+        income = settleToWallet(car, now);
+        if (slot && slot.playerId !== car.playerId) {
+          recordParkingHistory(slot, car, car.ownerUsername || '好友', now, income, 0, 'admin');
+        }
+        if (slot) moveEvent = { ...movement(slot, car, 'out', 'expired'), by: '系统' };
+      }
+      db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", car.id);
+      db.run('DELETE FROM cars WHERE id = ?', car.id);
+      notifications.push({ playerId: car.playerId, modelName: modelOf(car).name, income, moveEvent });
+    }
+    trimHistory('ledger', LEDGER_MAX_ROWS);
+  });
+  for (const n of notifications) {
+    if (n.moveEvent) sendSse(n.moveEvent);
+    sendSse({ type: 'car-expired', modelName: n.modelName, income: n.income }, n.playerId);
+  }
+  return notifications.length;
+}
+
 setInterval(() => {
+  try { purgeExpiredCars(); } catch (error) { console.error('[purgeExpiredCars]', error); }
   try { settle(); } catch (error) { console.error('[settle]', error); }
 }, 60000).unref();
+purgeExpiredCars();
 settle();
 
 // ---------------- 管理台玩家操作 ----------------
@@ -890,7 +924,7 @@ function managePlayers(res, action, playerIds, body) {
     return ok(res, result);
   }
 
-  let amount, model, quantity, newUsername;
+  let amount, model, quantity, newUsername, durationHours = 0, expiresAt = 0;
   if (action === 'rename') {
     if (players.length !== 1) return fail(res, 400, '修改用户名一次只能选择 1 位玩家');
     newUsername = String(body.username ?? body.nickname ?? '').trim().slice(0, 12);
@@ -905,12 +939,19 @@ function managePlayers(res, action, playerIds, body) {
       return fail(res, 400, '请输入有效的非零整数金额');
     }
   } else if (action === 'gift') {
+    purgeExpiredCars(time);
     model = MODELS.find(m => m.id === body.modelId);
     quantity = Number(body.quantity ?? 1);
+    const rawHours = body.durationHours;
+    durationHours = (rawHours === undefined || rawHours === null || rawHours === '') ? 0 : Number(rawHours);
     if (!model) return fail(res, 400, '请选择存在的车型');
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PER_MODEL) {
       return fail(res, 400, '每位玩家的赠送数量必须为 1–' + MAX_PER_MODEL + ' 辆');
     }
+    if (!Number.isFinite(durationHours) || durationHours < 0 || durationHours > 720) {
+      return fail(res, 400, '临时赠送期限须为 0（永久）或 1–720 小时');
+    }
+    expiresAt = durationHours > 0 ? time + Math.round(durationHours * 3600000) : 0;
     const full = players.filter(p => countCars(p.id, model.id) + quantity > MAX_PER_MODEL);
     if (full.length) return fail(res, 409, full.map(p => p.username).join('、') +
       '的同款车型将超过 ' + MAX_PER_MODEL + ' 辆，本次未赠送任何车辆');
@@ -925,7 +966,7 @@ function managePlayers(res, action, playerIds, body) {
         db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
         pushLedger(player.id, 'ADMIN_ADJUST', amount, null, time);
       } else if (action === 'gift') {
-        for (let i = 0; i < quantity; i++) createCar(player.id, model.id, time);
+        for (let i = 0; i < quantity; i++) createCar(player.id, model.id, time, expiresAt);
       } else if (action === 'reset-pin') {
         db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
       } else {
@@ -955,8 +996,12 @@ function managePlayers(res, action, playerIds, body) {
     }
     if (players.length === 1) result.coins = players[0].coins + amount;
   } else if (action === 'gift') {
-    for (const player of players) sendSse({ type: 'gift', name: model.name, count: quantity }, player.id);
+    for (const player of players) {
+      sendSse({ type: 'gift', name: model.name, count: quantity, durationHours, expiresAt }, player.id);
+    }
     result.giftedCount = players.length * quantity;
+    result.durationHours = durationHours;
+    result.expiresAt = expiresAt;
   } else if (action === 'rename') {
     sendSse({ type: 'refresh' });
     sendSse({ type: 'feed' });
@@ -1253,6 +1298,7 @@ async function handleApi(req, res, url) {
     const player = requireUser(req, url, res);
     if (!player) return;
     const time = Date.now();
+    purgeExpiredCars(time);
     const hotspots = getDailyHotspots(time);
     const hotspotSet = new Set(hotspots.map(h => h.id));
     const slots = allSlots(player.id, hotspotSet).sort((a, b) =>
@@ -1523,13 +1569,14 @@ async function handleApi(req, res, url) {
     const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
+    const time = Date.now();
+    purgeExpiredCars(time);
     const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(b.carId || ''), player.id);
-    if (!car) return fail(res, 400, '没有这辆车');
+    if (!car) return fail(res, 400, '没有这辆车（或活动体验车已到期回收）');
     if (car.parkedSlotId) return fail(res, 409, '这辆车已经停着了');
     const slot = db.get('SELECT * FROM slots WHERE id = ?', String(b.slotId || ''));
     if (!slot) return fail(res, 400, '车位不存在');
     if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) return fail(res, 409, '车位已被占用');
-    const time = Date.now();
     const cone = getActiveSlotCone(slot.id, time);
     if (cone) return fail(res, 409, '该车位已被路霸反光锥锁定：「' + cone.message + '」');
     const activeCount = db.get('SELECT count(*) AS c FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id).c;
@@ -1773,6 +1820,7 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/cars' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
+    purgeExpiredCars(Date.now());
     const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(carView);
     const maxActiveCars = player.maxActiveCars || 2;
     return ok(res, {
@@ -1814,9 +1862,10 @@ async function handleApi(req, res, url) {
     const result = db.transaction(() => {
       const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', carId, player.id);
       if (!car) throw Object.assign(new Error('没有这辆车'), { status: 400 });
+      if (car.expiresAt > 0) throw Object.assign(new Error('活动体验车不可二手卖出'), { status: 400 });
       if (car.parkedSlotId) throw Object.assign(new Error('车辆正在停放中，请先开回车库再卖出'), { status: 409 });
-      const totalCars = db.get('SELECT count(*) AS count FROM cars WHERE playerId = ?', player.id).count;
-      if (totalCars <= 1) throw Object.assign(new Error('至少保留 1 辆车，无法卖出'), { status: 400 });
+      const totalPermanent = db.get('SELECT count(*) AS count FROM cars WHERE playerId = ? AND expiresAt = 0', player.id).count;
+      if (totalPermanent <= 1) throw Object.assign(new Error('至少保留 1 辆永久车辆，无法卖出'), { status: 400 });
       const model = modelOf(car);
       const refund = Math.floor(model.price * SELL_REFUND_RATE);
       const time = Date.now();
@@ -1836,12 +1885,13 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/leaderboard' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
+    purgeExpiredCars(Date.now());
     const players = db.all("SELECT id, username, parkName, coins, maxActiveCars, createdAt FROM players WHERE status = 'active'");
     const withAsset = players.map(p => {
       const fleetAsset = fleetLicenseAssetValue(p.maxActiveCars);
-      const asset = p.coins + fleetAsset + db.all('SELECT modelId FROM cars WHERE playerId = ?', p.id)
-        .reduce((sum, c) => sum + modelOf(c).price, 0);
-      const models = db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', p.id).map(modelOf);
+      const permCars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', p.id);
+      const asset = p.coins + fleetAsset + permCars.reduce((sum, c) => sum + modelOf(c).price, 0);
+      const models = permCars.map(modelOf);
       const best = models.sort((x, y) => y.price - x.price)[0] || MODELS[0];
       return {
         id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
@@ -1942,8 +1992,10 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/admin/overview' && method === 'GET') {
     if (!requireAdmin(req, url, res)) return;
+    purgeExpiredCars(Date.now());
     const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
+      (SELECT count(*) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0) AS tempCarCount,
       (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
       FROM players p ORDER BY p.createdAt, p.id`);
     const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());

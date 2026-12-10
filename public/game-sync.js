@@ -30,7 +30,13 @@ function parseEvent(raw) {
             break;
         case 'gift':
             if (typeof data.name === 'string' && typeof data.count === 'number') {
-                return { type: 'gift', name: data.name, count: data.count };
+                const durationHours = typeof data.durationHours === 'number' ? data.durationHours : 0;
+                return { type: 'gift', name: data.name, count: data.count, durationHours };
+            }
+            break;
+        case 'car-expired':
+            if (typeof data.modelName === 'string' && typeof data.income === 'number') {
+                return { type: 'car-expired', modelName: data.modelName, income: data.income };
             }
             break;
         case 'ticketed':
