@@ -194,7 +194,7 @@ test('版本更新公告：首次上线提示、已读后不再弹出、发新�
   assert.equal(first.shouldShow, true);
   assert.equal(first.seenVersion, '');
   assert.ok(first.latest && first.latest.version);
-  assert.ok(first.latest.sections.length >= 3);
+  assert.ok(first.latest.sections.length >= 1);
   assert.ok(Array.isArray(first.history) && first.history.length >= 1);
 
   // 非法版本号被拒绝

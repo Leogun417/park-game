@@ -377,7 +377,12 @@ function connectSse() {
     } else if (d.type === 'adjust') {
       toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
     } else if (d.type === 'gift') {
-      toast('收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库');
+      toast(d.durationHours > 0
+        ? '收到管理员限时体验车 ' + d.name + ' × ' + d.count + '（有效期 ' + d.durationHours + ' 小时），快去停进车位赚金币！'
+        : '收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库', false, 7000);
+    } else if (d.type === 'car-expired') {
+      toast('活动体验车「' + d.modelName + '」已到期自动回收' +
+        (d.income ? '，结算停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : ''), false, 7000);
     } else if (d.type === 'feed') {
       /* refresh below */
     }
@@ -651,6 +656,18 @@ function updateUnparkAllButton() {
   button.textContent = unparkingAll ? '回库中…' : '一键回库';
 }
 
+function tempCarBadge(car) {
+  if (!car?.expiresAt) return '';
+  const leftMs = Math.max(0, car.expiresAt - Date.now());
+  const leftH = Math.floor(leftMs / 3600000);
+  const leftM = Math.ceil((leftMs % 3600000) / 60000);
+  const text = leftH >= 24
+    ? Math.floor(leftH / 24) + '天' + (leftH % 24 ? (leftH % 24) + '时' : '')
+    : leftH > 0 ? leftH + 'h' + (leftM && leftM < 60 ? leftM + 'm' : '')
+      : Math.max(1, leftM) + 'm';
+  return ' <span class="badge hot">⏳体验剩 ' + text + '</span>';
+}
+
 function renderHomeCars() {
   const income = cars.reduce((sum, car) => sum + car.accruedCoin, 0);
   $('#home-car-income').textContent = income.toLocaleString('zh-CN');
@@ -661,7 +678,7 @@ function renderHomeCars() {
     const state = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + (c.slotIndex + 1) + ' 号位' : '待出发';
     const action = parked ? 'data-car-details' : 'data-park-car';
     return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
-      '<div class="lot-car-text"><b>' + esc(c.model.name) +
+      '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
       (full ? ' <span class="badge warn">已满载·快回库</span>' : '') + '</b><small>' + state + '</small>' +
       '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span></div>' +
       '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
@@ -797,8 +814,8 @@ function renderFriends(allFriends = friendLots()) {
 
 function renderGarage() {
   const unlocked = new Set(me.unlockedModels || []);
-  for (const c of cars) unlocked.add(c.modelId);
-  const totalModels = models.length || 25;
+  for (const c of cars) if (!c.expiresAt) unlocked.add(c.modelId);
+  const totalModels = models.length || 26;
   const pct = Math.min(100, Math.round((unlocked.size / totalModels) * 100));
   const bonusPct = me.pokedexBonusPct ?? Math.min(5, Math.floor((unlocked.size / totalModels) * 5));
   const activeCount = cars.filter(c => c.status === 'PARKED').length;
@@ -807,7 +824,8 @@ function renderGarage() {
   const nextExp = me.nextExpansion || (maxActive === 2 ? { next: 3, price: slot3Price } : maxActive === 3 ? { next: 4, price: 450000 } : null);
   const canExpand = Boolean(nextExp && maxActive < maxLimit);
   const canAffordExpand = Boolean(nextExp && me.coins >= nextExp.price);
-  const canSell = cars.length > 1;
+  const permanentCount = cars.filter(c => !c.expiresAt).length;
+  const canSell = permanentCount > 1;
   let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
     '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
     '<div class="sub">' + (canExpand
@@ -824,13 +842,15 @@ function renderGarage() {
   cars.forEach(c => {
     const full = c.status === 'PARKED' && isCarFull(c);
     const refund = Math.floor(c.model.price * sellRefundRate);
-    const sellBtn = c.status === 'IDLE'
-      ? '<button type="button" class="btn danger" data-sell-car="' + esc(c.id) + '"' +
-        (canSell ? '' : ' disabled title="至少保留 1 辆车"') + '>' +
-        (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
-      : '';
+    const sellBtn = c.expiresAt
+      ? '<span class="badge">活动体验车 · 不可卖出</span>'
+      : c.status === 'IDLE'
+        ? '<button type="button" class="btn danger" data-sell-car="' + esc(c.id) + '"' +
+          (canSell ? '' : ' disabled title="至少保留 1 辆永久车辆"') + '>' +
+          (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
+        : '';
     html += '<div class="card"><div class="title">' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
-      modelStyleBadge(c.model) +
+      modelStyleBadge(c.model) + tempCarBadge(c) +
       (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
       '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
       (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
@@ -1036,7 +1056,7 @@ function renderSettings() {
 const ADMIN_ACTIONS = [
   { id: 'rename', label: '修改用户名', hint: '管理员可无限制帮单个玩家修改登录用户名（不消耗其自助改名机会，原 4 位 PIN 不变）。' },
   { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
-  { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值。同款持有上限也适用于赠送。' },
+  { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值；支持永久赠送或设定临时体验期限（到期自动结算收益并回收，不可卖出）。' },
   { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
   { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
   { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
@@ -1102,7 +1122,7 @@ function renderAdminPage() {
       players.map(p => '<tr><td><input type="checkbox" data-admin-player="' + esc(p.id) +
         '" aria-label="选择 ' + esc(p.nickname) + '"' + (adminSelected.has(p.id) ? ' checked' : '') + '></td>' +
         '<td>' + esc(p.nickname) + '</td><td>' + p.coins.toLocaleString('zh-CN') + '</td><td>' +
-        p.carCount + '</td><td>' + p.usedSlots + '/3</td>' +
+        p.carCount + (p.tempCarCount ? ' <small>(含' + p.tempCarCount + '体验)</small>' : '') + '</td><td>' + p.usedSlots + '/3</td>' +
         '<td><select class="admin-row-action" data-admin-row="' + esc(p.id) + '" aria-label="' +
         esc(p.nickname) + '的管理操作">' + options + '</select></td></tr>').join('') +
       '</tbody></table>';
@@ -1133,10 +1153,22 @@ function openAdminAction(actionId, playerIds) {
   } else if (isGift) {
     fields = '<label class="dialog-field">车型<select name="modelId" required>' +
       '<option value="">请选择车型</option>' + giftModels.map(model =>
-        '<option value="' + esc(model.id) + '">' + esc(model.name) + '</option>').join('') +
+        '<option value="' + esc(model.id) + '">' + esc(model.name) + '（' + model.price.toLocaleString('zh-CN') + '）</option>').join('') +
       '</select></label><div class="admin-gift-preview hidden"></div>' +
       '<label class="dialog-field">每人赠送数量<input type="number" name="quantity" min="1" max="' +
-      overview.maxPerModel + '" step="1" value="1" required></label>';
+      overview.maxPerModel + '" step="1" value="1" required></label>' +
+      '<label class="dialog-field">赠送期限<select name="durationPreset">' +
+      '<option value="0">永久赠送</option>' +
+      '<option value="2">临时体验 · 2 小时</option>' +
+      '<option value="6">临时体验 · 6 小时</option>' +
+      '<option value="12">临时体验 · 12 小时</option>' +
+      '<option value="24">临时体验 · 24 小时（1 天）</option>' +
+      '<option value="72">临时体验 · 72 小时（3 天）</option>' +
+      '<option value="168">临时体验 · 168 小时（7 天）</option>' +
+      '<option value="custom">自定义小时数（1–720）</option>' +
+      '</select></label>' +
+      '<label class="dialog-field hidden" id="adm-custom-hours-wrap">自定义期限（小时）' +
+      '<input type="number" name="customHours" min="1" max="720" step="1" placeholder="输入 1–720 小时"></label>';
   } else if (isDelete) {
     fields = '<label class="dialog-field">输入「' + esc(expected) +
       '」确认删除<input name="confirmation" autocomplete="off" required></label>';
@@ -1163,6 +1195,11 @@ function openAdminAction(actionId, playerIds) {
       preview.innerHTML = model ? carImg(model, 'admin-gift-car', true) + '<strong>' + esc(model.name) + '</strong>' : '';
       preview.classList.toggle('hidden', !model);
     };
+    form.elements.durationPreset.onchange = (e) => {
+      const isCustom = e.target.value === 'custom';
+      $('#adm-custom-hours-wrap').classList.toggle('hidden', !isCustom);
+      form.elements.customHours.required = isCustom;
+    };
   }
   form.onsubmit = async (event) => {
     event.preventDefault();
@@ -1177,6 +1214,8 @@ function openAdminAction(actionId, playerIds) {
     if (isGift) {
       body.modelId = form.elements.modelId.value;
       body.quantity = Number(form.elements.quantity.value);
+      const preset = form.elements.durationPreset.value;
+      body.durationHours = preset === 'custom' ? Number(form.elements.customHours.value) : Number(preset);
     }
     const button = form.querySelector('button');
     button.disabled = true;
@@ -1184,7 +1223,8 @@ function openAdminAction(actionId, playerIds) {
       const result = await api('/api/admin/players/batch', { method: 'POST', body });
       if (form.isConnected) closeModal();
       toast(isRename ? '已将「' + result.oldUsername + '」改名为「' + result.username + '」'
-        : isGift ? '已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆车'
+        : isGift ? ('已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆' +
+          (result.durationHours > 0 ? '体验车（' + result.durationHours + ' 小时有效）' : '永久车'))
           : action.label + '完成 · ' + result.count + ' 位玩家');
       await refreshAdminView();
     } catch (error) {
@@ -1441,7 +1481,7 @@ function openParkModal(carId, slotId) {
     '<label class="pick-option"><input type="radio" name="park-car" value="' + esc(c.id) + '"' +
     (c.id === selectedCar.id ? ' checked' : '') + '><span class="pick-card">' +
     carImg(c.model, 'pick-car-art', true) + '<strong>' + esc(c.model.name) + '</strong>' +
-    '<small>' + esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</small></span></label>').join('');
+    '<small>' + esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + (c.expiresAt ? ' · ⏳体验' : '') + '</small></span></label>').join('');
   const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
     '<label class="dialog-field">借停留言（可选，发给车位主）<input id="park-msg" maxlength="40" placeholder="顺路借停一会~"></label>' +
     '<div class="quick-phrases">' + PARK_PHRASES.map(p =>
@@ -1571,6 +1611,9 @@ function updateVehicleDetail(slot) {
   const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * 60000;
   const bigFishMs = (ticketRule?.reportBigFishMinutes ?? 360) * 60000;
   const notes = [];
+  if (car.expiresAt > 0) {
+    notes.push('⏳ 活动体验车（到期 ' + fmt(car.expiresAt) + '，到期自动结清收益并回收）');
+  }
   if (car.factor > 0) {
     if (full) notes.push('已满 8 小时封顶，收益不再增长，超时滞留罚金持续上涨！');
     else if (parkedMs >= 240 * 60000) notes.push('黄金加速期（1.10×，后半程快 22%）· 距 8h 封顶还剩约 ' + fmtDuration(480 * 60000 - parkedMs));

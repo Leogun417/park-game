@@ -99,3 +99,63 @@ test('批量删号可清理举报记录，并结算未被删除玩家的停车�
   assert.equal(db.get('SELECT count(*) AS count FROM reports WHERE reporterId = ?', a.player.id).count, 0);
   assert.equal(db.all('PRAGMA foreign_key_check').length, 0);
 });
+
+test('新增车型奔驰大G与管理员限时赠送体验车：不可卖出、不虚增资产与商店物价、到期自动结算回收', async t => {
+  const { request, players: [a, b], batch, db } = await game(t);
+
+  // 1. 验证奔驰大G（m26）存在且参数正确
+  const carsRes = await request('cars', a.token);
+  assert.equal(carsRes.models.length, 26);
+  const gClass = carsRes.models.find(m => m.id === 'm26');
+  assert.ok(gClass);
+  assert.equal(gClass.name, '奔驰大G');
+  assert.equal(gClass.price, 2380000);
+  assert.equal(gClass.tier, 6);
+  assert.equal(gClass.style, 'A');
+  assert.equal(gClass.image, '/art/cars/m26.webp');
+
+  const assetBefore = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id).asset;
+  const shopBefore = await request('shop', a.token);
+
+  // 2. 管理员限时赠送 24 小时奔驰大G
+  const sent = await batch('gift', [a], { modelId: 'm26', quantity: 1, durationHours: 24 });
+  assert.equal(sent.giftedCount, 1);
+  assert.equal(sent.durationHours, 24);
+  assert.ok(sent.expiresAt > Date.now());
+
+  const aCars = (await request('cars', a.token)).cars;
+  const tempCar = aCars.find(c => c.modelId === 'm26');
+  const permCar = aCars.find(c => c.modelId === 'm01');
+  assert.ok(tempCar && tempCar.isTemporary);
+  assert.ok(tempCar.expiresAt > Date.now());
+
+  // 3. 限时体验车不点亮永久图鉴、不虚增总资产榜、不拉高商店物价
+  const meA = (await request('me', a.token)).player;
+  assert.equal(meA.unlockedModels.includes('m26'), false);
+  const assetAfter = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id).asset;
+  assert.equal(assetAfter, assetBefore);
+  const shopAfter = await request('shop', a.token);
+  assert.equal(shopAfter.economyIndex, shopBefore.economyIndex);
+
+  // 4. 体验车不可卖出，且不能趁机卖掉唯一永久车
+  await request('cars/sell', a.token, { carId: tempCar.id }, 400);
+  await request('cars/sell', a.token, { carId: permCar.id }, 400);
+
+  // 5. 体验车可以正常停进好友车位赚金币；到期后自动结算收益进钱包并回收车辆、释放车位
+  const bSlot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 1);
+  await request('park', a.token, { carId: tempCar.id, slotId: bSlot.id });
+  const twoHoursAgo = Date.now() - 2 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ?, expiresAt = ? WHERE id = ?',
+    twoHoursAgo, twoHoursAgo, Date.now() - 1000, tempCar.id);
+
+  // 拉取 /api/cars 触发惰性回收（也可由 60s 定时器触发）
+  const afterExpireCars = (await request('cars', a.token)).cars;
+  assert.equal(afterExpireCars.some(c => c.id === tempCar.id), false);
+  assert.equal(afterExpireCars.length, 1);
+
+  // 已赚收益完整打入钱包，好友车位已释放
+  const finalMe = (await request('me', a.token)).player;
+  assert.ok(finalMe.coins > 10000);
+  const bSlotAfter = (await request('slots', a.token)).slots.find(s => s.id === bSlot.id);
+  assert.equal(bSlotAfter.car, null);
+});

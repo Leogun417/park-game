@@ -35,7 +35,8 @@ const schema = `
     parkedSlotId TEXT UNIQUE REFERENCES slots(id), parkedAt INTEGER NOT NULL DEFAULT 0,
     lastSettleAt INTEGER NOT NULL DEFAULT 0, settledMinutes INTEGER NOT NULL DEFAULT 0,
     accruedCoin INTEGER NOT NULL DEFAULT 0, factor INTEGER NOT NULL DEFAULT 0,
-    lastSlotId TEXT, lastParkAt INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL
+    lastSlotId TEXT, lastParkAt INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE INDEX cars_player ON cars(playerId, modelId);
   CREATE TABLE invites (
@@ -273,8 +274,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 7) throw new Error('数据库版本比当前程序更新');
-      if (version === 7) return;
+      if (version < 0 || version > 8) throw new Error('数据库版本比当前程序更新');
+      if (version === 8) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -286,7 +287,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 7');
+        connection.exec('PRAGMA user_version = 8');
         return;
       }
       if (version < 2) {
@@ -338,7 +339,10 @@ function openStore(dir) {
         connection.exec('ALTER TABLE players ADD COLUMN usernameChanged INTEGER NOT NULL DEFAULT 0');
         db.run("UPDATE players SET pinSalt = username WHERE pinSalt = ''");
       }
-      connection.exec('PRAGMA user_version = 7');
+      if (version < 8) {
+        connection.exec('ALTER TABLE cars ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0');
+      }
+      connection.exec('PRAGMA user_version = 8');
     });
     return db;
   } catch (error) {
