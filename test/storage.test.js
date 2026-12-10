@@ -89,6 +89,29 @@ test('损坏的 JSON 不会被覆盖，修复后可以重试导入', t => {
   }
 });
 
+test('旧 SQLite 流水保留原金额，来源从升级后开始记录', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const previous = openStore(dir);
+  try {
+    previous.run('ALTER TABLE ledger DROP COLUMN counterpartyNickname');
+    previous.run('PRAGMA user_version = 3');
+  } finally {
+    previous.close();
+  }
+
+  const upgraded = openStore(dir);
+  try {
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 4);
+    const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
+    assert.equal(entry.amount, 58);
+    assert.equal(entry.ref, 'car_a');
+    assert.equal(entry.counterpartyNickname, null);
+  } finally {
+    upgraded.close();
+  }
+});
+
 test('占位唯一且事务失败后金币与停车关系保持原值', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));

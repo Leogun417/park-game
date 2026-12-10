@@ -51,13 +51,13 @@ function fmt(ts) {
   return new Date(ts).toLocaleString('zh-CN', { hour12: false });
 }
 
-function toast(msg, warn) {
+function toast(msg, warn, duration = 3600) {
   const box = $('#toast-area');
   const el = document.createElement('div');
   el.className = 'toast' + (warn ? ' warn' : '');
   el.textContent = msg;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
+  setTimeout(() => el.remove(), duration);
 }
 
 function authMsg(msg) {
@@ -226,7 +226,7 @@ function connectSse() {
       showMovement(d);
       applyMovement(d);
       if (d.reason === 'park' && d.lotOwnerId === me.id && d.carOwnerId !== me.id) {
-        toast(d.by + ' 停进了你的 ' + (d.slotIndex + 1) + ' 号位');
+        toast(d.by + ' 将「' + d.model.name + '」停进了你的 ' + (d.slotIndex + 1) + ' 号车位', false, 8000);
       }
       if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
     } else if (d.type === 'income') {
@@ -237,8 +237,11 @@ function connectSse() {
       });
       scheduleRefresh();
     } else if (d.type === 'ticketed') {
-      toast(d.by + (d.income ? ' 结算了你的停车收益 +' + d.income.toLocaleString('zh-CN') : '') +
-        (d.fine ? '，罚款 -' + d.fine.toLocaleString('zh-CN') : '') + (d.message ? ' · ' + d.message : ''));
+      const notice = d.reason === 'ticket' ? d.by + ' 给你的「' + d.modelName + '」贴了条，车辆已回库' : d.by;
+      toast(notice +
+        (d.fine ? '，罚款 −' + d.fine.toLocaleString('zh-CN') + ' 金币' : '') +
+        (d.income ? '，停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : '') +
+        (d.message ? ' · ' + d.message : ''), true, 8000);
     } else if (d.type === 'adjust') {
       toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
     } else if (d.type === 'gift') {
@@ -474,8 +477,20 @@ function renderRank() {
 }
 
 const LEDGER_NAME = {
-  PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', BUY_CAR: '买车', ADMIN_ADJUST: '管理员调整'
+  PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
+  BUY_CAR: '买车', ADMIN_ADJUST: '管理员调整'
 };
+
+function ledgerSource(entry) {
+  const name = entry.counterpartyNickname;
+  if (entry.type === 'PARK_INCOME') return name ? '来自「' + name + '」的停车场' : '车场未记录';
+  if (entry.type === 'TICKET_FINE') {
+    if (entry.amount > 0) return name ? '来自「' + name + '」的车辆' : '车主未记录';
+    return name ? '由「' + name + '」贴条' : '贴条人未记录';
+  }
+  if (entry.type === 'REPORT_FINE') return name ? '由「' + name + '」举报' : '举报人未记录';
+  return '';
+}
 
 function renderLedger() {
   let html = '<h2>金币流水 <span class="hint">最近 100 条</span></h2>';
@@ -483,9 +498,11 @@ function renderLedger() {
   html += '<div class="card"><table><thead><tr><th>时间</th><th>类型</th><th>金额</th></tr></thead><tbody>';
   ledger.forEach(l => {
     const positive = l.amount > 0;
-    html += '<tr><td>' + fmt(l.createdAt) + '</td><td>' + (LEDGER_NAME[l.type] || l.type) + '</td>' +
-      '<td style="color:' + (positive ? 'var(--green)' : 'var(--red)') + ';font-weight:700">' +
-      (positive ? '+' : '') + l.amount + '</td></tr>';
+    const source = ledgerSource(l);
+    html += '<tr><td>' + fmt(l.createdAt) + '</td><td>' + esc(LEDGER_NAME[l.type] || l.type) +
+      (source ? '<small class="ledger-source">' + esc(source) + '</small>' : '') + '</td>' +
+      '<td class="ledger-amount" style="color:' + (positive ? 'var(--green)' : 'var(--red)') + '">' +
+      (positive ? '+' : '') + l.amount.toLocaleString('zh-CN') + '</td></tr>';
   });
   html += '</tbody></table></div>';
   $('#tab-ledger').innerHTML = html;

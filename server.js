@@ -248,8 +248,9 @@ function trimHistory(table, maxRows) {
     (SELECT rowid FROM ${table} ORDER BY rowid DESC LIMIT 1 OFFSET ?)`, maxRows);
 }
 
-function pushLedger(playerId, type, amount, ref, time) {
-  db.run('INSERT INTO ledger VALUES (?, ?, ?, ?, ?, ?)', uid('l'), playerId, type, amount, ref, time);
+function pushLedger(playerId, type, amount, ref, time, counterpartyNickname = null) {
+  db.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`, uid('l'), playerId, type, amount, ref, time, counterpartyNickname);
 }
 
 // ---------------- SSE ----------------
@@ -342,8 +343,9 @@ function settleToWallet(car, time) {
   const income = settleCar(car, time);
   const total = Math.floor(car.accruedCoin) + income;
   if (total > 0) {
+    const host = db.get('SELECT p.nickname FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ?', car.parkedSlotId);
     db.run('UPDATE players SET coins = coins + ? WHERE id = ?', total, car.playerId);
-    pushLedger(car.playerId, 'PARK_INCOME', total, car.id, time);
+    pushLedger(car.playerId, 'PARK_INCOME', total, car.id, time, host?.nickname ?? null);
   }
   return total;
 }
@@ -697,8 +699,9 @@ async function handleApi(req, res, url) {
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, player.id);
-        pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time);
-        pushLedger(player.id, 'TICKET_FINE', amount, car.id, time);
+        const carOwner = db.get('SELECT nickname FROM players WHERE id = ?', car.playerId);
+        pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time, player.nickname);
+        pushLedger(player.id, 'TICKET_FINE', amount, car.id, time, carOwner.nickname);
       }
       if (msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
@@ -711,7 +714,8 @@ async function handleApi(req, res, url) {
     });
     const event = { ...movement(slot, car, 'out', 'ticket'), by: player.nickname };
     sendSse(event);
-    sendSse({ type: 'ticketed', by: player.nickname, fine, income, message: msg }, car.playerId);
+    sendSse({ type: 'ticketed', reason: 'ticket', by: player.nickname, modelName: event.model.name,
+      fine, income, message: msg }, car.playerId);
     return ok(res, { fine, income, event });
   }
 
@@ -741,7 +745,7 @@ async function handleApi(req, res, url) {
       const { amount } = ticketPenalty(car, time);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
-        pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time);
+        pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.nickname);
         // 车位主本应得的罚款收益充公：不转账、不记账，谁都得不到
       }
       releaseCar(car.id);
@@ -818,7 +822,8 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/ledger' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
-    const list = db.all('SELECT id, type, amount, createdAt FROM ledger WHERE playerId = ? ORDER BY rowid DESC LIMIT 100', player.id);
+    const list = db.all(`SELECT id, type, amount, createdAt, counterpartyNickname FROM ledger
+      WHERE playerId = ? ORDER BY rowid DESC LIMIT 100`, player.id);
     return ok(res, { list });
   }
 

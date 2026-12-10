@@ -36,7 +36,8 @@ const schema = `
   CREATE INDEX sessions_expiry ON sessions(expiresAt);
   CREATE TABLE ledger (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
-    type TEXT NOT NULL, amount INTEGER NOT NULL, ref TEXT, createdAt INTEGER NOT NULL
+    type TEXT NOT NULL, amount INTEGER NOT NULL, ref TEXT, createdAt INTEGER NOT NULL,
+    counterpartyNickname TEXT
   ) STRICT;
   CREATE INDEX ledger_player ON ledger(playerId, createdAt);
   CREATE TABLE messages (
@@ -88,41 +89,31 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version > 3) throw new Error('数据库版本比当前程序更新');
-      if (version === 1) {
-        // v1 -> v2: 登录 PIN 保护（老玩家 pinHash 为空，下次登录时补设）
+      if (version < 0 || version > 4) throw new Error('数据库版本比当前程序更新');
+      if (version === 4) return;
+      if (version === 0) {
+        connection.exec(schema);
+        const legacyPath = path.join(dir, 'data.json');
+        if (fs.existsSync(legacyPath)) importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
+        connection.exec('PRAGMA user_version = 4');
+        return;
+      }
+      if (version < 2) {
+        // 老玩家的 pinHash 为空，下次登录时补设。
         connection.exec(`ALTER TABLE players ADD COLUMN pinHash TEXT`);
         connection.exec(`ALTER TABLE players ADD COLUMN pinFailCount INTEGER NOT NULL DEFAULT 0`);
         connection.exec(`ALTER TABLE players ADD COLUMN pinLockUntil INTEGER NOT NULL DEFAULT 0`);
-        connection.exec('PRAGMA user_version = 2');
-        // v1 -> v2 -> v3 连升：举报系统
+      }
+      if (version < 3) {
         connection.exec(`CREATE TABLE reports (
           id TEXT PRIMARY KEY, reporterId TEXT NOT NULL REFERENCES players(id),
           carOwnerId TEXT NOT NULL, hostId TEXT NOT NULL, slotId TEXT,
           createdAt INTEGER NOT NULL
         ) STRICT`);
         connection.exec(`CREATE INDEX reports_reporter ON reports(reporterId, createdAt)`);
-        connection.exec('PRAGMA user_version = 3');
-        return db;
       }
-      if (version === 2) {
-        // v2 -> v3: 举报系统
-        connection.exec(`CREATE TABLE reports (
-          id TEXT PRIMARY KEY, reporterId TEXT NOT NULL REFERENCES players(id),
-          carOwnerId TEXT NOT NULL, hostId TEXT NOT NULL, slotId TEXT,
-          createdAt INTEGER NOT NULL
-        ) STRICT`);
-        connection.exec(`CREATE INDEX reports_reporter ON reports(reporterId, createdAt)`);
-        connection.exec('PRAGMA user_version = 3');
-        return db;
-      }
-      if (version >= 3) return db;   // 已是最新版本
-      if (version !== 0) throw new Error('数据库版本比当前程序更新');
-      // ---- v0：全新建库（schema 已含全部表与列，直接建到 v3）----
-      connection.exec(schema);
-      const legacyPath = path.join(dir, 'data.json');
-      if (fs.existsSync(legacyPath)) importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
-      connection.exec('PRAGMA user_version = 3');
+      connection.exec('ALTER TABLE ledger ADD COLUMN counterpartyNickname TEXT');
+      connection.exec('PRAGMA user_version = 4');
     });
     return db;
   } catch (error) {
@@ -172,7 +163,7 @@ function importLegacy(db, legacy) {
     }
   }
   for (const l of legacy.ledger) {
-    db.run('INSERT INTO ledger VALUES (?, ?, ?, ?, ?, ?)',
+    db.run('INSERT INTO ledger (id, playerId, type, amount, ref, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
       l.id, l.playerId, l.type, l.amount, l.ref || null, l.createdAt);
   }
   for (const m of legacy.messages) {

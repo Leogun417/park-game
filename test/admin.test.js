@@ -93,6 +93,9 @@ test('批量删号可清理举报记录，并结算未被删除玩家的停车�
   await request('me', b.token, undefined, 401);
   assert.equal((await request('me', visitor.token)).player.coins, 100);
   assert.equal((await request('cars', visitor.token)).cars[0].status, 'IDLE');
+  const [income] = (await request('ledger', visitor.token)).list;
+  assert.equal(income.type, 'PARK_INCOME');
+  assert.equal(income.counterpartyNickname, b.player.nickname);
   assert.equal(db.get('SELECT count(*) AS count FROM reports WHERE reporterId = ?', a.player.id).count, 0);
   assert.equal(db.all('PRAGMA foreign_key_check').length, 0);
 });
