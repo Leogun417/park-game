@@ -24,6 +24,7 @@ let reloadRequested = false;
 let lotRevision = 0;
 let vehicleDetail = null;
 let detailTimer = 0;
+let ticketRule = null;
 
 const parkingScene = new ParkingScene($('#parking-scene'));
 
@@ -136,6 +137,7 @@ async function loadAll() {
     baseRate = carsD.baseRate || 20;
     if (revision === lotRevision) {
       slots = slotsD.slots;
+      ticketRule = slotsD.ticketRule;
       if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
     }
     rank = rankD;
@@ -610,7 +612,7 @@ function openModal(title, content) {
 }
 
 function closeModal() {
-  clearInterval(detailTimer);
+  clearTimeout(detailTimer);
   vehicleDetail = null;
   $('#modal-box').close();
   $('#modal-content').replaceChildren();
@@ -673,6 +675,13 @@ function openParkModal(carId, slotId) {
   };
 }
 
+function ticketQuote(label) {
+  return '<div class="ticket-quote"><span class="ticket-quote-label">' + esc(label) + '</span>' +
+    '<strong id="ticket-quote-amount" aria-live="polite">计算中…</strong>' +
+    '<details class="ticket-rule"><summary aria-label="罚金计算规则">?</summary>' +
+    '<p id="ticket-rule-text">正在同步计算规则…</p></details></div>';
+}
+
 function updateVehicleDetail(slot) {
   const car = slot?.car;
   const current = car?.id === vehicleDetail.carId;
@@ -681,6 +690,17 @@ function updateVehicleDetail(slot) {
   if (!current) {
     $('#vehicle-detail-stats').textContent = '车辆已离开该车位';
     return;
+  }
+  const quote = $('#ticket-quote-amount');
+  if (quote && car.ticketPenalty) {
+    const amount = car.ticketPenalty.amount.toLocaleString('zh-CN') + ' 金币';
+    if (quote.textContent !== amount) quote.textContent = amount;
+  }
+  const rule = $('#ticket-rule-text');
+  if (rule && ticketRule) {
+    rule.textContent = '罚金 = ' + ticketRule.priceFactor + ' × √车价 ×（已停整分钟数 ÷ ' +
+      ticketRule.capMinutes + '），四舍五入。停车满 ' + ticketRule.capMinutes / 60 +
+      ' 小时后封顶。贴条时，罚金从车主金币扣除，转给车位主人。';
   }
   const rate = (baseRate * car.factor).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
   const time = car.parkedAt ? fmt(car.parkedAt) : '正在同步';
@@ -693,15 +713,26 @@ function updateVehicleDetail(slot) {
 }
 
 async function refreshVehicleDetail() {
+  clearTimeout(detailTimer);
   const current = vehicleDetail;
   if (!current) return;
   const revision = lotRevision;
+  let delay = 30000;
   try {
     const state = await api('/api/slots');
     if (vehicleDetail === current && revision === lotRevision) {
-      updateVehicleDetail(state.slots.find(slot => slot.id === current.slotId));
+      const slot = state.slots.find(slot => slot.id === current.slotId);
+      ticketRule = state.ticketRule;
+      updateVehicleDetail(slot);
+      if (slot?.car?.id !== current.carId) return;
+      const next = slot.car.ticketPenalty?.refreshInMs;
+      if ($('#ticket-quote-amount') && Number.isFinite(next)) delay = Math.min(delay, next + 120);
     }
   } catch { /* Keep the last displayed values until the next refresh. */ }
+  if (vehicleDetail === current) {
+    clearTimeout(detailTimer);
+    detailTimer = setTimeout(refreshVehicleDetail, delay);
+  }
 }
 
 function openVehicleDetails(slot) {
@@ -711,17 +742,18 @@ function openVehicleDetails(slot) {
   let actions = '';
   if (ownCar) {
     actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +
-      '<p>回车库时统一结算停车收益</p><button type="button" class="dialog-action" id="unpark-confirm">开回车库</button></footer>';
+      (slot.ownerId !== me.id ? ticketQuote('当前贴条罚金') : '<p>回车库时统一结算停车收益</p>') +
+      '<button type="button" class="dialog-action" id="unpark-confirm">开回车库</button></footer>';
   } else if (canTicket) {
     actions = '<form id="vehicle-detail-actions"><label class="dialog-field">留言（可选）<input id="ticket-msg" maxlength="80"></label>' +
-      '<footer class="parking-dialog-footer"><p>罚款 = 停放收益的一半 与 车辆价值 0.8% 取高者（越高级的车罚款越重）</p>' +
+      '<footer class="parking-dialog-footer">' + ticketQuote('现在贴条可得') +
       '<button class="dialog-action danger" id="ticket-confirm">贴条赶走</button></footer></form>';
   } else {
     const parkedMs = Date.now() - (car.parkedAt || 0);
     const ready = parkedMs >= 2 * 60 * 60 * 1000;
     const leftMin = Math.ceil((2 * 60 * 60 * 1000 - parkedMs) / 60000);
     actions = '<footer class="parking-dialog-footer"><p>' + (ready
-      ? '该车已停放超过 2 小时。举报等同贴条：车主按贴条罚款（高级车罚款更重），但车位主收益充公，你获得 1 次举报积分（每日计 5 次）。'
+      ? '该车已停放超过 2 小时。举报等同贴条：车主按贴条规则支付罚金，但车位主收益充公，你获得 1 次举报积分（每日计 5 次）。'
       : '该车停放未满 2 小时，满 2 小时后可举报（还差约 ' + leftMin + ' 分钟）。') + '</p>' +
       (ready ? '<button class="dialog-action danger" id="report-confirm">举报赶走</button>' : '') + '</footer>';
   }
@@ -734,7 +766,6 @@ function openVehicleDetails(slot) {
   vehicleDetail = { slotId: slot.id, carId: car.id };
   updateVehicleDetail(slot);
   refreshVehicleDetail();
-  detailTimer = setInterval(refreshVehicleDetail, 30000);
 
   const reportBtn = $('#report-confirm');
   if (reportBtn) reportBtn.onclick = async () => {

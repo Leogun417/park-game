@@ -372,6 +372,45 @@ td .btn { padding: 4px 9px; }
   margin-top: 15px;
 }
 .parking-dialog-footer p { margin: 0; color: #536758; font-size: 12px; }
+.ticket-quote {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: start;
+  gap: 2px 7px;
+  min-width: 0;
+}
+.ticket-quote-label { grid-column: 1 / -1; color: #536758; font-size: 12px; }
+#ticket-quote-amount { color: #315c45; }
+.ticket-rule summary {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border: 1px solid #a6b7a6;
+  border-radius: 50%;
+  background: #edf1e4;
+  color: #315c45;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  list-style: none;
+}
+.ticket-rule summary::-webkit-details-marker { display: none; }
+.ticket-rule[open] p {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(310px, calc(100vw - 66px));
+  padding: 11px 13px;
+  border: 1px solid #cbd8c8;
+  border-radius: 10px;
+  background: #edf2e6;
+  color: #26372d;
+  box-shadow: 0 5px 18px #26372d2b;
+}
 .dialog-action {
   padding: 9px 15px;
   border: 0;

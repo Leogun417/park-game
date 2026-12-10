@@ -20,7 +20,6 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const BASE_RATE = 20;
 const CAP_MINUTES = 480;
-const TICKET_RATE = 0.5;
 const TICKET_PRICE_K = 22;   // 贴条罚款 = 22×√车价×停放时长比例（8h 封顶）：严格随车档与时长单调递增
 const SLOT_PER_PLAYER = 3;
 const MAX_PER_MODEL = 3;
@@ -223,12 +222,25 @@ function carView(car) {
   };
 }
 
+function ticketPenalty(car, time) {
+  const parkedMs = Math.max(0, time - car.parkedAt);
+  const minutes = Math.min(CAP_MINUTES, Math.floor(parkedMs / 60000));
+  const amount = Math.round(TICKET_PRICE_K * Math.sqrt(modelOf(car).price) * (minutes / CAP_MINUTES));
+  const refreshInMs = minutes < CAP_MINUTES ? 60000 - parkedMs % 60000 : null;
+  return { amount, refreshInMs };
+}
+
 function allSlots() {
+  const time = Date.now();
   const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
     .map(car => [car.parkedSlotId, carView(car)]));
   return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.nickname AS ownerNickname
     FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.nickname, s."index"`)
-    .map(slot => ({ ...slot, car: parked.get(slot.id) || null }));
+    .map(slot => {
+      const car = parked.get(slot.id) || null;
+      if (car && car.playerId !== slot.ownerId) car.ticketPenalty = ticketPenalty(car, time);
+      return { ...slot, car };
+    });
 }
 
 function trimHistory(table, maxRows) {
@@ -593,7 +605,7 @@ async function handleApi(req, res, url) {
     const slots = allSlots().sort((a, b) =>
       Number(b.ownerId === player.id) - Number(a.ownerId === player.id) ||
       a.ownerNickname.localeCompare(b.ownerNickname, 'zh') || a.index - b.index);
-    return ok(res, { slots });
+    return ok(res, { slots, ticketRule: { priceFactor: TICKET_PRICE_K, capMinutes: CAP_MINUTES } });
   }
 
   if (pathname === '/api/park' && method === 'POST') {
@@ -656,9 +668,7 @@ async function handleApi(req, res, url) {
     const msg = String(b.message || '').trim().slice(0, 80);
     const { amount: fine, income } = db.transaction(() => {
       const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
-      const price = modelOf(car).price;
-      const parkedMin = Math.min(Math.floor((time - car.parkedAt) / 60000), CAP_MINUTES);
-      const amount = Math.round(TICKET_PRICE_K * Math.sqrt(price) * Math.min(1, parkedMin / CAP_MINUTES));
+      const { amount } = ticketPenalty(car, time);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, player.id);
@@ -703,9 +713,7 @@ async function handleApi(req, res, url) {
     }
     const { amount: fine, income } = db.transaction(() => {
       const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
-      const price = modelOf(car).price;
-      const parkedMin = Math.min(Math.floor((time - car.parkedAt) / 60000), CAP_MINUTES);
-      const amount = Math.round(TICKET_PRICE_K * Math.sqrt(price) * Math.min(1, parkedMin / CAP_MINUTES));
+      const { amount } = ticketPenalty(car, time);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time);
