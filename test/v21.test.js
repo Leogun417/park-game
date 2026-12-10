@@ -230,3 +230,62 @@ test('账号级 5 分钟驶离车场冷却与停我家车位历史记录', async
   db.run('UPDATE lot_cooldowns SET untilAt = ? WHERE playerId = ? AND hostId = ?', Date.now() - 1000, a.player.id, b.player.id);
   await request('park', a.token, { carId: aCars[0].id, slotId: bSlots[1].id }, 200);
 });
+
+test('玩家自助改名（限 1 次）与管理员无限制改名，且改名后原 4 位 PIN 登录依然有效', async t => {
+  const { request, players: [a, b], adminToken } = await game(t);
+
+  // 先产生一条来访记录，验证改名后历史同步更新
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('unpark', a.token, { carId: carA.id, slotId: bSlot0.id });
+
+  // 重名拒绝
+  await request('me/username', a.token, { username: b.player.username }, 409);
+
+  // 玩家自助改名 1 次成功
+  const selfRes = await request('me/username', a.token, { username: '大刘' }, 200);
+  assert.equal(selfRes.player.username, '大刘');
+  assert.equal(selfRes.player.canChangeUsername, false);
+  assert.equal(selfRes.player.usernameChanged, 1);
+
+  // 第 2 次自助改名被拦截
+  await request('me/username', a.token, { username: '大刘二号' }, 400);
+
+  // 改名后用「新用户名 + 原 4 位 PIN」登录依然成功（pinSalt 未失效！）
+  const loginAfterSelf = await request('auth/login', null, { username: '大刘', pin: '1234' }, 200);
+  assert.equal(loginAfterSelf.player.username, '大刘');
+
+  // 来访历史同步为新用户名
+  const histAfterSelf = (await request('parking-history', b.token)).list;
+  assert.equal(histAfterSelf[0].visitorUsername, '大刘');
+
+  // 管理员多选改名被拒绝
+  await request('admin/players/batch', adminToken, {
+    action: 'rename', playerIds: [a.player.id, b.player.id], username: '群改'
+  }, 400);
+
+  // 管理员可无限制连续帮玩家改名（且不消耗 B 自己的 1 次自助改名机会）
+  const adm1 = await request('admin/players/batch', adminToken, {
+    action: 'rename', playerIds: [a.player.id], username: '刘总'
+  }, 200);
+  assert.equal(adm1.oldUsername, '大刘');
+  assert.equal(adm1.username, '刘总');
+
+  const adm2 = await request('admin/players/' + a.player.id + '/rename', adminToken, { username: '刘老板' }, 200);
+  assert.equal(adm2.username, '刘老板');
+
+  // 管理员连改两次后，原 PIN 登录依然有效，且自助改 PIN 也依然有效
+  const loginAfterAdm = await request('auth/login', null, { username: '刘老板', pin: '1234' }, 200);
+  await request('me/pin', loginAfterAdm.token, { oldPin: '1234', newPin: '5678' }, 200);
+  await request('auth/login', null, { username: '刘老板', pin: '5678' }, 200);
+
+  // 管理员帮 B 改名不消耗 B 的自助改名机会
+  await request('admin/players/' + b.player.id + '/rename', adminToken, { username: '小王' }, 200);
+  const bMe = await request('me', b.token);
+  assert.equal(bMe.player.username, '小王');
+  assert.equal(bMe.player.canChangeUsername, true);
+  const bSelf = await request('me/username', b.token, { username: '王哥' }, 200);
+  assert.equal(bSelf.player.username, '王哥');
+  assert.equal(bSelf.player.canChangeUsername, false);
+});

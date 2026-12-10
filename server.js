@@ -403,13 +403,32 @@ function fleetLicenseAssetValue(maxActiveCars) {
   return total;
 }
 
+function playerPinSalt(player) {
+  return player.pinSalt || player.username;
+}
+
+function renamePlayerAccount(player, newUsername, { consumeSelfQuota, time }) {
+  const oldUsername = player.username;
+  const salt = playerPinSalt(player);
+  db.run(`UPDATE players SET username = ?, pinSalt = ?, usernameChanged = CASE WHEN ? THEN 1 ELSE usernameChanged END
+    WHERE id = ?`, newUsername, salt, consumeSelfQuota ? 1 : 0, player.id);
+  db.run('UPDATE ledger SET counterpartyNickname = ? WHERE counterpartyNickname = ?', newUsername, oldUsername);
+  db.run('UPDATE parking_history SET visitorUsername = ? WHERE visitorId = ?', newUsername, player.id);
+  db.run('UPDATE feed SET actorNickname = ? WHERE actorId = ?', newUsername, player.id);
+  db.run('UPDATE feed SET targetNickname = ? WHERE targetId = ?', newUsername, player.id);
+  pushFeed('RENAME', player.id, newUsername, null, null,
+    `「${oldUsername}」已更名为「${newUsername}」`, time);
+}
+
 function publicPlayer(p) {
   const unlockedModels = parseUnlocked(p.unlockedModels);
   const today = localDayKey(Date.now());
   const maxActiveCars = p.maxActiveCars || 2;
+  const usernameChanged = Number(p.usernameChanged || 0);
   return {
     id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
     displayParkName: displayParkName(p.username, p.parkName),
+    usernameChanged, canChangeUsername: usernameChanged < 1,
     coins: p.coins, maxActiveCars,
     maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
     nextExpansion: nextFleetExpansion(maxActiveCars),
@@ -854,14 +873,14 @@ function clearPlayerAssets(playerId, time, affectedIds) {
 }
 
 function managePlayers(res, action, playerIds, body) {
-  if (!['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift'].includes(action)) {
+  if (!['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'rename'].includes(action)) {
     return fail(res, 400, '请选择有效的管理操作');
   }
   if (!Array.isArray(playerIds) || !playerIds.length || playerIds.some(id => typeof id !== 'string' || !id)) {
     return fail(res, 400, '请选择至少一名玩家');
   }
   const ids = new Set(playerIds);
-  const players = [...ids].map(id => db.get('SELECT id, username, coins FROM players WHERE id = ?', id));
+  const players = [...ids].map(id => db.get('SELECT id, username, coins, pinSalt, usernameChanged FROM players WHERE id = ?', id));
   if (players.some(player => !player)) return fail(res, 404, '有玩家已不存在，请刷新管理台');
 
   const result = { count: players.length };
@@ -871,8 +890,16 @@ function managePlayers(res, action, playerIds, body) {
     return ok(res, result);
   }
 
-  let amount, model, quantity;
-  if (action === 'adjust') {
+  let amount, model, quantity, newUsername;
+  if (action === 'rename') {
+    if (players.length !== 1) return fail(res, 400, '修改用户名一次只能选择 1 位玩家');
+    newUsername = String(body.username ?? body.nickname ?? '').trim().slice(0, 12);
+    if (!newUsername) return fail(res, 400, '请输入新用户名（1–12 字）');
+    if (newUsername === players[0].username) return fail(res, 400, '新用户名与当前相同');
+    if (db.get('SELECT 1 FROM players WHERE username = ? AND id != ?', newUsername, players[0].id)) {
+      return fail(res, 409, '该用户名已被其他玩家占用');
+    }
+  } else if (action === 'adjust') {
     amount = Number(body.amount);
     if (!amount || !Number.isSafeInteger(amount) || players.some(p => !Number.isSafeInteger(p.coins + amount))) {
       return fail(res, 400, '请输入有效的非零整数金额');
@@ -891,7 +918,9 @@ function managePlayers(res, action, playerIds, body) {
 
   db.transaction(() => {
     for (const player of players) {
-      if (action === 'adjust') {
+      if (action === 'rename') {
+        renamePlayerAccount(player, newUsername, { consumeSelfQuota: false, time });
+      } else if (action === 'adjust') {
         const coins = player.coins + amount;
         db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
         pushLedger(player.id, 'ADMIN_ADJUST', amount, null, time);
@@ -928,6 +957,13 @@ function managePlayers(res, action, playerIds, body) {
   } else if (action === 'gift') {
     for (const player of players) sendSse({ type: 'gift', name: model.name, count: quantity }, player.id);
     result.giftedCount = players.length * quantity;
+  } else if (action === 'rename') {
+    sendSse({ type: 'refresh' });
+    sendSse({ type: 'feed' });
+    result.username = newUsername;
+    result.nickname = newUsername;
+    result.oldUsername = players[0].username;
+    return ok(res, result);
   } else if (action === 'reset' || action === 'delete') {
     sendSse({ type: 'refresh' });
     if (action === 'delete') {
@@ -968,9 +1004,9 @@ async function handleApi(req, res, url) {
 
     const id = uid('p');
     const token = db.transaction(() => {
-      db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, lastSeenAt, unlockedModels)
-        VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?)`,
-      id, username, time, time, hashPin(username, pin), time, MODELS[0].id);
+      db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, pinSalt, lastSeenAt, unlockedModels)
+        VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?, ?)`,
+      id, username, time, time, hashPin(username, pin), username, time, MODELS[0].id);
       createStarter(id, time);
       db.run('UPDATE invites SET usedBy = ? WHERE code = ?', id, code);
       return newSession('user', id, time);
@@ -992,7 +1028,7 @@ async function handleApi(req, res, url) {
     if (player.pinLockUntil > time) {
       return fail(res, 429, 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试');
     }
-    if (hashPin(username, String(b.pin || '').trim()) !== player.pinHash) {
+    if (hashPin(playerPinSalt(player), String(b.pin || '').trim()) !== player.pinHash) {
       const fails = player.pinFailCount + 1;
       const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
       db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
@@ -1016,9 +1052,10 @@ async function handleApi(req, res, url) {
     if (!player) return fail(res, 404, '玩家不存在');
     if (player.pinHash) return fail(res, 403, '该用户名已设置过 PIN，请直接登录或联系房主重置');
     const time = Date.now();
+    const salt = playerPinSalt(player);
     const token = db.transaction(() => {
-      db.run('UPDATE players SET pinHash = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
-        hashPin(username, pin), time, player.id);
+      db.run('UPDATE players SET pinHash = ?, pinSalt = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
+        hashPin(salt, pin), salt, time, player.id);
       return newSession('user', player.id, time);
     });
     return ok(res, { token, player: publicPlayer(player) });
@@ -1049,7 +1086,30 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/me/nickname' && method === 'POST') {
     if (!requireUser(req, url, res)) return;
-    return fail(res, 400, '登录用户名固化后不可修改，请改用「修改停车场名称」');
+    return fail(res, 400, '请在设置页使用「修改用户名」（每人 1 次机会）或「修改停车场名称」');
+  }
+
+  if (pathname === '/api/me/username' && method === 'POST') {
+    const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    if (Number(player.usernameChanged || 0) >= 1) {
+      return fail(res, 400, '每人仅有 1 次自助修改用户名的机会，如需再次修改请联系管理员');
+    }
+    const newUsername = String(b.username ?? b.nickname ?? '').trim().slice(0, 12);
+    if (!newUsername) return fail(res, 400, '请输入新用户名（1–12 字）');
+    if (newUsername === player.username) return fail(res, 400, '新用户名不能与当前用户名相同');
+    if (db.get('SELECT 1 FROM players WHERE username = ? AND id != ?', newUsername, player.id)) {
+      return fail(res, 409, '该用户名已被占用，请换一个');
+    }
+    const time = Date.now();
+    db.transaction(() => {
+      renamePlayerAccount(player, newUsername, { consumeSelfQuota: true, time });
+    });
+    const updated = db.get('SELECT * FROM players WHERE id = ?', player.id);
+    sendSse({ type: 'refresh' });
+    sendSse({ type: 'feed' });
+    return ok(res, { player: publicPlayer(updated) });
   }
 
   if (pathname === '/api/me/park-name' && method === 'POST') {
@@ -1079,15 +1139,16 @@ async function handleApi(req, res, url) {
     const newPin = String(b.newPin || '').trim();
     if (!/^\d{4}$/.test(newPin)) return fail(res, 400, '新 PIN 需为 4 位数字');
     if (oldPin === newPin) return fail(res, 400, '新 PIN 不能与当前 PIN 相同');
-    if (hashPin(player.username, oldPin) !== player.pinHash) {
+    const salt = playerPinSalt(player);
+    if (hashPin(salt, oldPin) !== player.pinHash) {
       const fails = player.pinFailCount + 1;
       const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
       db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
       return fail(res, 403, lock ? '当前 PIN 连续错误 5 次，已锁定 10 分钟' : '当前 PIN 不正确（' + fails + '/5）');
     }
     db.transaction(() => {
-      db.run('UPDATE players SET pinHash = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
-        hashPin(player.username, newPin), player.id);
+      db.run('UPDATE players SET pinHash = ?, pinSalt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
+        hashPin(salt, newPin), salt, player.id);
     });
     return ok(res);
   }
@@ -1884,7 +1945,7 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/admin/overview' && method === 'GET') {
     if (!requireAdmin(req, url, res)) return;
-    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.coins, p.maxActiveCars, p.createdAt,
+    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
       (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
       FROM players p ORDER BY p.createdAt, p.id`);
@@ -1893,7 +1954,7 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'POST') {
-    const match = pathname.match(/^\/api\/admin\/players\/([^/]+)\/(reset|delete|adjust|gift)$/);
+    const match = pathname.match(/^\/api\/admin\/players\/([^/]+)\/(reset|delete|adjust|gift|rename)$/);
     if (pathname === '/api/admin/players/batch' || pathname === '/api/admin/reset-pin' || match) {
       if (!requireAdmin(req, url, res)) return;
       const b = await readBody(req);

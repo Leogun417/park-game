@@ -89,7 +89,7 @@ test('损坏的 JSON 不会被覆盖，修复后可以重试导入', t => {
   }
 });
 
-test('旧 SQLite v3 升级至 v6：保留原金额、重命名 username、补充新表', t => {
+test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充新表与 pinSalt', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
@@ -100,6 +100,8 @@ test('旧 SQLite v3 升级至 v6：保留原金额、重命名 username、补充
     previous.run('DROP TABLE shop_purchases');
     previous.run('DROP TABLE active_effects');
     previous.run('ALTER TABLE reports DROP COLUMN fineAmount');
+    previous.run('ALTER TABLE players DROP COLUMN pinSalt');
+    previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
     previous.run('ALTER TABLE players DROP COLUMN parkName');
     previous.run('ALTER TABLE players DROP COLUMN maxActiveCars');
     previous.run('ALTER TABLE players DROP COLUMN dailyTicketCount');
@@ -116,17 +118,19 @@ test('旧 SQLite v3 升级至 v6：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 6);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 7);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
     assert.equal(entry.counterpartyNickname, null);
-    const playerA = upgraded.get("SELECT username, parkName, maxActiveCars, lastSeenAt, lastLoginAt, unlockedModels FROM players WHERE id = 'p_a'");
+    const playerA = upgraded.get("SELECT username, parkName, maxActiveCars, lastSeenAt, lastLoginAt, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(playerA.username, '甲');
     assert.equal(playerA.parkName, '');
     assert.equal(playerA.maxActiveCars, 2);
     assert.equal(playerA.lastSeenAt, playerA.lastLoginAt);
     assert.equal(playerA.unlockedModels, 'm01');
+    assert.equal(playerA.pinSalt, '甲');
+    assert.equal(playerA.usernameChanged, 0);
     assert.equal(upgraded.all('SELECT id FROM feed').length, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
   } finally {
@@ -134,7 +138,7 @@ test('旧 SQLite v3 升级至 v6：保留原金额、重命名 username、补充
   }
 });
 
-test('v5 升级到 v6：超 2 辆车按原价回收最贵车并现金返还、保留图鉴并归一化在停车 factor', t => {
+test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、保留图鉴并归一化在停车 factor', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
@@ -146,6 +150,8 @@ test('v5 升级到 v6：超 2 辆车按原价回收最贵车并现金返还、�
     previous.run('DROP TABLE shop_purchases');
     previous.run('DROP TABLE active_effects');
     previous.run('ALTER TABLE reports DROP COLUMN fineAmount');
+    previous.run('ALTER TABLE players DROP COLUMN pinSalt');
+    previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
     previous.run('ALTER TABLE players DROP COLUMN parkName');
     previous.run('ALTER TABLE players DROP COLUMN maxActiveCars');
     previous.run('ALTER TABLE players DROP COLUMN dailyTicketCount');
@@ -166,9 +172,11 @@ test('v5 升级到 v6：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 6);
-    const pA = upgraded.get("SELECT username, coins, unlockedModels FROM players WHERE id = 'p_a'");
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 7);
+    const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
+    assert.equal(pA.pinSalt, '甲');
+    assert.equal(pA.usernameChanged, 0);
     // 原 101 + 挂账 120 + m16 原价 98000 = 98221
     assert.equal(pA.coins, 101 + 120 + 98000);
     const remainingCars = upgraded.all("SELECT id, modelId, factor FROM cars WHERE playerId = 'p_a' ORDER BY id");
@@ -181,6 +189,31 @@ test('v5 升级到 v6：超 2 辆车按原价回收最贵车并现金返还、�
     const refundLedger = upgraded.get("SELECT amount, ref FROM ledger WHERE playerId = 'p_a' AND type = 'MIGRATION_REFUND'");
     assert.equal(refundLedger.amount, 98000);
     assert.equal(refundLedger.ref, 'm16');
+    assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
+  } finally {
+    upgraded.close();
+  }
+});
+
+test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const previous = openStore(dir);
+  try {
+    previous.run('ALTER TABLE players DROP COLUMN pinSalt');
+    previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
+    previous.run('PRAGMA user_version = 6');
+  } finally {
+    previous.close();
+  }
+
+  const upgraded = openStore(dir);
+  try {
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 7);
+    const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
+    assert.equal(pA.username, '甲');
+    assert.equal(pA.pinSalt, '甲');
+    assert.equal(pA.usernameChanged, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
   } finally {
     upgraded.close();

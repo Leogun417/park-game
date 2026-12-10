@@ -22,7 +22,8 @@ const schema = `
     pinHash TEXT, pinFailCount INTEGER NOT NULL DEFAULT 0, pinLockUntil INTEGER NOT NULL DEFAULT 0,
     lastSeenAt INTEGER NOT NULL DEFAULT 0, unlockedModels TEXT NOT NULL DEFAULT '',
     maxActiveCars INTEGER NOT NULL DEFAULT 2, dailyTicketCount INTEGER NOT NULL DEFAULT 0,
-    dailyTicketDay TEXT NOT NULL DEFAULT ''
+    dailyTicketDay TEXT NOT NULL DEFAULT '', pinSalt TEXT NOT NULL DEFAULT '',
+    usernameChanged INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE TABLE slots (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
@@ -272,8 +273,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 6) throw new Error('数据库版本比当前程序更新');
-      if (version === 6) return;
+      if (version < 0 || version > 7) throw new Error('数据库版本比当前程序更新');
+      if (version === 7) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -281,10 +282,11 @@ function openStore(dir) {
           importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
           backfillPlayerMeta(db);
           migrateLegacyFleetToV6(db);
+          db.run("UPDATE players SET pinSalt = username WHERE pinSalt = ''");
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 6');
+        connection.exec('PRAGMA user_version = 7');
         return;
       }
       if (version < 2) {
@@ -331,7 +333,12 @@ function openStore(dir) {
         backfillPlayerMeta(db);
         migrateLegacyFleetToV6(db);
       }
-      connection.exec('PRAGMA user_version = 6');
+      if (version < 7) {
+        connection.exec("ALTER TABLE players ADD COLUMN pinSalt TEXT NOT NULL DEFAULT ''");
+        connection.exec('ALTER TABLE players ADD COLUMN usernameChanged INTEGER NOT NULL DEFAULT 0');
+        db.run("UPDATE players SET pinSalt = username WHERE pinSalt = ''");
+      }
+      connection.exec('PRAGMA user_version = 7');
     });
     return db;
   } catch (error) {

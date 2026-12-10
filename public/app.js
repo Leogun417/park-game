@@ -1058,11 +1058,20 @@ function renderLedger() {
 
 function renderSettings() {
   const uname = me.username || me.nickname;
+  const canRename = me.canChangeUsername ?? !(me.usernameChanged >= 1);
+  const renameBlock = canRename
+    ? '<div class="sub">当前登录用户名：<b>' + esc(uname) + '</b>（新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变）</div>' +
+      '<div class="actions"><input id="new-username" class="inline-input wide" maxlength="12" placeholder="输入新用户名（1–12字）" value="' + esc(uname) + '">' +
+      '<button class="btn primary" id="btn-change-username">修改用户名 (仅1次)</button></div>'
+    : '<div class="sub">登录用户名（已使用改名机会，如需再改请联系管理员）：<b>' + esc(uname) + '</b></div>';
   $('#tab-settings').innerHTML =
     '<h2>设置</h2><div class="card" style="max-width:460px">' +
-    '<div class="title">个人身份与停车场名称</div>' +
-    '<div class="sub">登录用户名（固定不可改）：<b>' + esc(uname) + '</b></div>' +
-    '<div class="sub" style="margin-top:4px">停车场名称可随时修改（最多 16 字，留空恢复默认“' + esc(uname) + '的停车场”）</div>' +
+    '<div class="title">登录用户名（身份标识）</div>' +
+    renameBlock +
+    '</div>' +
+    '<div class="card" style="max-width:460px;margin-top:12px">' +
+    '<div class="title">停车场名称</div>' +
+    '<div class="sub">可随时修改（最多 16 字，留空恢复默认“' + esc(uname) + '的停车场”）</div>' +
     '<div class="actions"><input id="new-park-name" class="inline-input wide" maxlength="16" placeholder="' + esc(uname) + '的停车场" value="' + esc(me.parkName || '') + '">' +
     '<button class="btn primary" id="btn-park-name">保存</button></div>' +
     '</div>' +
@@ -1090,6 +1099,7 @@ function renderSettings() {
 }
 
 const ADMIN_ACTIONS = [
+  { id: 'rename', label: '修改用户名', hint: '管理员可无限制帮单个玩家修改登录用户名（不消耗其自助改名机会，原 4 位 PIN 不变）。' },
   { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
   { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值。同款持有上限也适用于赠送。' },
   { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
@@ -1169,12 +1179,20 @@ function openAdminAction(actionId, playerIds) {
   const action = ADMIN_ACTIONS.find(item => item.id === actionId);
   const players = overview?.players.filter(p => playerIds.has(p.id)) || [];
   if (!action || !players.length) return;
+  const isRename = actionId === 'rename';
+  if (isRename && players.length !== 1) {
+    toast('修改用户名一次只能选择 1 位玩家', true);
+    return;
+  }
   const isDelete = actionId === 'delete';
   const isGift = actionId === 'gift';
   const giftModels = overview.models || [];
   const expected = isDelete ? (players.length === 1 ? players[0].nickname : '确认删除') : '';
   let fields = '';
-  if (actionId === 'adjust') {
+  if (isRename) {
+    fields = '<label class="dialog-field">新用户名（1–12 字）<input name="username" maxlength="12" value="' +
+      esc(players[0].nickname) + '" autocomplete="off" required></label>';
+  } else if (actionId === 'adjust') {
     fields = '<label class="dialog-field">每人调整金币<input type="number" name="amount" step="1" ' +
       'placeholder="正数加金币，负数扣金币" required></label>';
   } else if (isGift) {
@@ -1219,6 +1237,7 @@ function openAdminAction(actionId, playerIds) {
       showError('确认内容不匹配');
       return;
     }
+    if (isRename) body.username = form.elements.username.value.trim();
     if (actionId === 'adjust') body.amount = Number(form.elements.amount.value);
     if (isGift) {
       body.modelId = form.elements.modelId.value;
@@ -1229,8 +1248,9 @@ function openAdminAction(actionId, playerIds) {
     try {
       const result = await api('/api/admin/players/batch', { method: 'POST', body });
       if (form.isConnected) closeModal();
-      toast(isGift ? '已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆车' :
-        action.label + '完成 · ' + result.count + ' 位玩家');
+      toast(isRename ? '已将「' + result.oldUsername + '」改名为「' + result.username + '」'
+        : isGift ? '已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆车'
+          : action.label + '完成 · ' + result.count + ' 位玩家');
       await refreshAdminView();
     } catch (error) {
       button.disabled = false;
@@ -2078,6 +2098,7 @@ function bind() {
     const codeBox = t.closest('.code-box[data-code]');
     const settleBtn = t.closest('#adm-settle');
     const openAdmin = t.closest('#btn-open-admin');
+    const changeUsernameBtn = t.closest('#btn-change-username');
     const parkNameBtn = t.closest('#btn-park-name');
     const expandFleetBtn = t.closest('#btn-expand-fleet');
 
@@ -2168,6 +2189,33 @@ function bind() {
         expandFleetBtn.disabled = false;
         toast(err.message, true);
       }
+    } else if (changeUsernameBtn) {
+      const nextName = ($('#new-username')?.value || '').trim().slice(0, 12);
+      const curName = me.username || me.nickname;
+      if (!nextName) return toast('请输入新用户名（1–12 字）', true);
+      if (nextName === curName) return toast('新用户名不能与当前用户名相同', true);
+      openModal('确认修改登录用户名',
+        '<p>确定将登录用户名从 <b>「' + esc(curName) + '」</b> 修改为 <b>「' + esc(nextName) + '」</b> 吗？</p>' +
+        '<p class="vehicle-status-note">每人仅有 <b>1 次</b>自助修改机会；修改后下次登录请使用新用户名，原有 4 位 PIN 保持不变。</p>' +
+        '<footer class="parking-dialog-footer"><button type="button" class="btn" id="rename-cancel">再想想</button>' +
+        '<button type="button" class="dialog-action" id="rename-confirm">确认修改</button></footer>');
+      $('#rename-cancel').onclick = closeModal;
+      $('#rename-confirm').onclick = async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        try {
+          const d = await api('/api/me/username', { method: 'POST', body: { username: nextName } });
+          me = d.player;
+          closeModal();
+          updateHeader();
+          renderSettings();
+          toast('用户名已修改为「' + me.username + '」（原 PIN 保持不变）');
+          scheduleRefresh();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message, true);
+        }
+      };
     } else if (parkNameBtn) {
       try {
         const d = await api('/api/me/park-name', { method: 'POST', body: { parkName: $('#new-park-name').value } });
