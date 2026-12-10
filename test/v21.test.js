@@ -1,0 +1,192 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { createRequire } = require('node:module');
+const os = require('node:os');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+async function game(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-v21-test-'));
+  const entry = path.join(__dirname, '..', 'server.js');
+  const serverRequire = createRequire(entry);
+  let db, handler;
+  t.after(() => {
+    db?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  vm.runInNewContext(fs.readFileSync(entry, 'utf8'), {
+    require(name) {
+      if (name === 'http') {
+        return { createServer(callback) { handler = callback; return { listen() {} }; } };
+      }
+      if (name === './storage') {
+        return { openStore(dataDir) { db = serverRequire(name).openStore(dataDir); return db; } };
+      }
+      return serverRequire(name);
+    },
+    __dirname: path.dirname(entry), URL, Buffer,
+    process: { env: { DATA_DIR: dir, ADMIN_PIN: 'test-admin-pin' } },
+    console: { log() {}, error() {} },
+    setInterval: () => ({ unref() {} })
+  }, { filename: entry });
+
+  async function request(route, token, body, expected = 200) {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = body === undefined ? 'GET' : 'POST';
+    req.url = '/api/' + route;
+    req.headers = token ? { authorization: 'Bearer ' + token } : {};
+    const res = {
+      writeHead(status) { this.status = status; },
+      end(raw) { this.body = JSON.parse(raw); }
+    };
+    await handler(req, res);
+    assert.equal(res.status, expected, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  const { token: adminToken } = await request('admin/login', null, { pin: 'test-admin-pin' });
+  const { codes } = await request('admin/invites', adminToken, { count: 4 });
+  const players = [];
+  for (const [i, inviteCode] of codes.entries()) {
+    players.push(await request('auth/register', null, { inviteCode, nickname: '友' + i, pin: '1234' }));
+  }
+  return { request, players, db, adminToken };
+}
+
+test('自助修改 PIN 校验原口令与错误锁定，修改后新 PIN 可正常登录', async t => {
+  const { request, players: [a] } = await game(t);
+  await request('me/pin', a.token, { oldPin: '1234', newPin: '1234' }, 400);
+  await request('me/pin', a.token, { oldPin: '1234', newPin: 'abcd' }, 400);
+  await request('me/pin', a.token, { oldPin: '0000', newPin: '5678' }, 403);
+  await request('me/pin', a.token, { oldPin: '1234', newPin: '5678' }, 200);
+  await request('auth/login', null, { nickname: a.player.nickname, pin: '1234' }, 403);
+  const relogin = await request('auth/login', null, { nickname: a.player.nickname, pin: '5678' }, 200);
+  assert.ok(relogin.token);
+
+  for (let i = 0; i < 4; i++) {
+    await request('me/pin', relogin.token, { oldPin: '9999', newPin: '1111' }, 403);
+  }
+  await request('me/pin', relogin.token, { oldPin: '9999', newPin: '1111' }, 403);
+  await request('me/pin', relogin.token, { oldPin: '5678', newPin: '1111' }, 429);
+});
+
+test('二手 50% 卖车守卫唯一车与停放状态，卖出后保留图鉴点亮', async t => {
+  const { request, players: [a, b], adminToken } = await game(t);
+  const firstCar = (await request('cars', a.token)).cars[0];
+  await request('cars/sell', a.token, { carId: firstCar.id }, 400);
+
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 100000 });
+  await request('cars/buy', a.token, { modelId: 'm02' });
+  const myCars = (await request('cars', a.token)).cars;
+  const gull = myCars.find(c => c.modelId === 'm02');
+  assert.ok(gull);
+
+  const bSlot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id);
+  await request('park', a.token, { carId: gull.id, slotId: bSlot.id });
+  await request('cars/sell', a.token, { carId: gull.id }, 409);
+
+  await request('unpark', a.token, { carId: gull.id, slotId: bSlot.id });
+  const sold = await request('cars/sell', a.token, { carId: gull.id });
+  assert.equal(sold.refund, 34900);
+  const meAfter = (await request('me', a.token)).player;
+  assert.ok(meAfter.unlockedModels.includes('m02'));
+  const ledger = (await request('ledger', a.token)).list;
+  assert.equal(ledger[0].type, 'SELL_CAR');
+  assert.equal(ledger[0].amount, 34900);
+});
+
+test('借停留言、离线简报汇总及标记已读清空流程', async t => {
+  const { request, players: [a, b], db } = await game(t);
+  const aCar = (await request('cars', a.token)).cars[0];
+  const slots = (await request('slots', a.token)).slots;
+  const aOwnSlot = slots.find(s => s.ownerId === a.player.id);
+  const bSlot = slots.find(s => s.ownerId === b.player.id);
+
+  // 停自家车位不发借停留言
+  await request('park', a.token, { carId: aCar.id, slotId: aOwnSlot.id, message: '自停不发' });
+  assert.equal((await request('messages', a.token)).list.length, 0);
+  await request('unpark', a.token, { carId: aCar.id, slotId: aOwnSlot.id });
+
+  // 停好友车位附带借停留言，先让 b 的 lastSeenAt 退回到 10 秒前
+  const past = Date.now() - 10_000;
+  db.run('UPDATE players SET lastSeenAt = ? WHERE id = ?', past, b.player.id);
+  await request('park', a.token, { carId: aCar.id, slotId: bSlot.id, message: '借停一下' });
+
+  const bMsgs = (await request('messages', b.token)).list;
+  assert.equal(bMsgs.length, 1);
+  assert.equal(bMsgs[0].fromId, a.player.id);
+  assert.equal(bMsgs[0].text, '【借停】借停一下');
+
+  const briefing = await request('briefing', b.token);
+  assert.equal(briefing.hasUpdates, true);
+  assert.equal(briefing.messages.length, 1);
+  assert.equal(briefing.parkedOnMe.length, 1);
+
+  await request('me/seen', b.token, {});
+  const cleared = await request('briefing', b.token);
+  assert.equal(cleared.hasUpdates, false);
+
+  const aCars = (await request('cars', a.token)).cars;
+  assert.equal(aCars[0].lastSlotId, bSlot.id);
+  assert.ok(aCars[0].lastParkAt > 0);
+});
+
+test('广场动态播报、今日实时举报榜与五杀播报', async t => {
+  const { request, players: [a, b, c, d], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
+  await request('cars/buy', a.token, { modelId: 'm05' });
+
+  const slots = (await request('slots', a.token)).slots;
+  const bSlot = slots.find(s => s.ownerId === b.player.id);
+  const cSlot = slots.find(s => s.ownerId === c.player.id);
+  const dSlots = slots.filter(s => s.ownerId === d.player.id);
+
+  // 让 d 给 b、c 各停超时车辆；a 连续举报 5 次触发五杀，且高端车被贴大条
+  const aSu7 = (await request('cars', a.token)).cars.find(car => car.modelId === 'm05');
+  await request('park', a.token, { carId: aSu7.id, slotId: bSlot.id });
+  const eightHoursAgo = Date.now() - 8 * 60 * 60 * 1000;
+  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, aSu7.id);
+  await request('ticket', b.token, { slotId: bSlot.id, carId: aSu7.id, message: '收租了' });
+
+  // 插入 4 条今日举报记录后，由 a 发起第 5 次真实举报触发五杀动态
+  const dCar = (await request('cars', d.token)).cars[0];
+  await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
+  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
+  const now = Date.now();
+  for (let i = 0; i < 4; i++) {
+    db.run('INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)',
+      'r_pre_' + i, a.player.id, d.player.id, dSlots[0].ownerId, dSlots[0].id, now - 1000);
+  }
+  const rep = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });
+  assert.equal(rep.creditsLeft, 0);
+
+  const board = await request('leaderboard', a.token);
+  assert.equal(board.myReportsToday, 5);
+  assert.equal(board.reportDailyLimit, 5);
+  assert.equal(board.todayReports[0].id, a.player.id);
+  assert.equal(board.todayReports[0].reports, 5);
+
+  const feed = (await request('feed', a.token)).list;
+  const types = feed.map(item => item.type);
+  assert.ok(types.includes('BUY_CAR'));
+  assert.ok(types.includes('BIG_TICKET'));
+  assert.ok(types.includes('REPORT_STREAK'));
+});
+
+test('改名冷却时间为 30 分钟，冷却结束后可再次修改', async t => {
+  const { request, players: [a], db } = await game(t);
+  const first = await request('me/nickname', a.token, { nickname: '新名字一' }, 200);
+  assert.equal(first.player.nickname, '新名字一');
+
+  const blocked = await request('me/nickname', a.token, { nickname: '新名字二' }, 400);
+  assert.match(blocked.error, /30 分钟/);
+
+  db.run('UPDATE players SET nicknameChangedAt = ? WHERE id = ?',
+    Date.now() - 30 * 60 * 1000 - 1000, a.player.id);
+  const second = await request('me/nickname', a.token, { nickname: '新名字二' }, 200);
+  assert.equal(second.player.nickname, '新名字二');
+});

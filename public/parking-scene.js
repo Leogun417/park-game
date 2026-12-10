@@ -62,6 +62,7 @@ export function vehicleImage(model, className, decorative = false) {
 }
 export class ParkingScene {
     ownerId = '';
+    muted = false;
     stage;
     bays;
     details;
@@ -80,7 +81,10 @@ export class ParkingScene {
         this.bays = root.querySelector('.parking-bays');
         this.details = root.querySelector('.parking-details');
     }
-    show(ownerId, slots) {
+    setMuted(muted) {
+        this.muted = Boolean(muted);
+    }
+    show(ownerId, slots, currentUserId) {
         if (this.ownerId !== ownerId) {
             for (const { animation, sprite } of this.movements.values()) {
                 animation.cancel();
@@ -89,15 +93,35 @@ export class ParkingScene {
             this.movements.clear();
             this.ownerId = ownerId;
         }
+        const now = Date.now();
+        const slotTag = (slot) => {
+            const car = slot.car;
+            if (!car)
+                return null;
+            const canTicket = Boolean(currentUserId && slot.ownerId === currentUserId && car.playerId !== currentUserId);
+            if (canTicket)
+                return { text: '可贴条', short: '可贴', kind: 'alert' };
+            const canReport = Boolean(currentUserId && slot.ownerId !== currentUserId &&
+                car.playerId !== currentUserId && car.parkedAt && now - car.parkedAt >= 2 * 60 * 60 * 1000);
+            if (canReport)
+                return { text: '可举报', short: '举报', kind: 'alert' };
+            const isFull = Boolean(car.factor > 0 &&
+                ((car.settledMinutes ?? 0) >= 480 || (car.parkedAt && now - car.parkedAt >= 480 * 60000)));
+            if (isFull)
+                return { text: '已满 8h', short: '满8h', kind: 'warn' };
+            return null;
+        };
         const occupied = slots.map(slot => {
             const [x, y] = slotLayouts[slot.index].bay;
             const car = slot.car;
+            const tag = slotTag(slot);
             const number = String(slot.index + 1).padStart(2, '0');
             const title = car ? `${car.ownerNickname}的${car.model.name}` : '空车位';
             return `<button type="button" class="parking-bay ${car ? 'occupied' : 'vacant'}${slot.index === 2 ? ' lower-bay' : ''}"
         style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
         <span class="parking-bay-number">${number}</span>
+        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : ''}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
                 `<span class="bay-owner" aria-hidden="true">${escapeMarkup(car.ownerNickname)}</span>`
                 : '<span class="parking-bay-empty" aria-hidden="true">P</span>'}
@@ -107,13 +131,14 @@ export class ParkingScene {
             this.bays.innerHTML = occupied;
         this.details.innerHTML = slots.map(slot => {
             const car = slot.car;
+            const tag = slotTag(slot);
             const subject = car ? escapeMarkup(car.model.name) : '空车位';
             const info = car
                 ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
                 : '可停车';
             const action = car ? '车辆详情' : '停车';
             return `<button type="button" class="parking-detail" data-scene-slot="${escapeMarkup(slot.id)}">
-        <span class="detail-index">${slot.index + 1}号位</span>
+        <span class="detail-index">${slot.index + 1}号位${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
         <span class="detail-name">${subject}</span><small>${info}</small>
         <span class="detail-action">${action} <span aria-hidden="true">↗</span></span>
       </button>`;
@@ -163,6 +188,8 @@ export class ParkingScene {
     // 停车/取车均由点击触发，天然满足；失败静默不影响游戏）
     soundCache = new Map();
     playSound(direction) {
+        if (this.muted)
+            return;
         try {
             const key = direction === 'in' ? 'in' : 'out';
             let audio = this.soundCache.get(key);

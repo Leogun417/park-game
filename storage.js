@@ -10,7 +10,8 @@ const schema = `
     id TEXT PRIMARY KEY, nickname TEXT NOT NULL UNIQUE, coins INTEGER NOT NULL,
     status TEXT NOT NULL, createdAt INTEGER NOT NULL, lastLoginAt INTEGER NOT NULL,
     nicknameChangedAt INTEGER NOT NULL, pinHash TEXT, pinFailCount INTEGER NOT NULL DEFAULT 0,
-    pinLockUntil INTEGER NOT NULL DEFAULT 0
+    pinLockUntil INTEGER NOT NULL DEFAULT 0, lastSeenAt INTEGER NOT NULL DEFAULT 0,
+    unlockedModels TEXT NOT NULL DEFAULT ''
   ) STRICT;
   CREATE TABLE slots (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
@@ -51,7 +52,32 @@ const schema = `
     createdAt INTEGER NOT NULL
   ) STRICT;
   CREATE INDEX reports_reporter ON reports(reporterId, createdAt);
+  CREATE TABLE feed (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    actorId TEXT,
+    actorNickname TEXT NOT NULL,
+    targetId TEXT,
+    targetNickname TEXT,
+    text TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX feed_created ON feed(createdAt);
 `;
+
+function backfillPlayerMeta(db) {
+  db.run('UPDATE players SET lastSeenAt = lastLoginAt WHERE lastSeenAt = 0');
+  for (const player of db.all('SELECT id, unlockedModels FROM players')) {
+    const unlocked = new Set(String(player.unlockedModels || '').split(',').filter(Boolean));
+    for (const row of db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', player.id)) {
+      if (row.modelId) unlocked.add(row.modelId);
+    }
+    for (const row of db.all("SELECT DISTINCT ref AS modelId FROM ledger WHERE playerId = ? AND type = 'BUY_CAR' AND ref IS NOT NULL", player.id)) {
+      if (row.modelId) unlocked.add(row.modelId);
+    }
+    db.run('UPDATE players SET unlockedModels = ? WHERE id = ?', [...unlocked].join(','), player.id);
+  }
+}
 
 function openStore(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -89,13 +115,14 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 4) throw new Error('数据库版本比当前程序更新');
-      if (version === 4) return;
+      if (version < 0 || version > 5) throw new Error('数据库版本比当前程序更新');
+      if (version === 5) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
         if (fs.existsSync(legacyPath)) importLegacy(db, JSON.parse(fs.readFileSync(legacyPath, 'utf8')));
-        connection.exec('PRAGMA user_version = 4');
+        backfillPlayerMeta(db);
+        connection.exec('PRAGMA user_version = 5');
         return;
       }
       if (version < 2) {
@@ -112,8 +139,26 @@ function openStore(dir) {
         ) STRICT`);
         connection.exec(`CREATE INDEX reports_reporter ON reports(reporterId, createdAt)`);
       }
-      connection.exec('ALTER TABLE ledger ADD COLUMN counterpartyNickname TEXT');
-      connection.exec('PRAGMA user_version = 4');
+      if (version < 4) {
+        connection.exec('ALTER TABLE ledger ADD COLUMN counterpartyNickname TEXT');
+      }
+      if (version < 5) {
+        connection.exec('ALTER TABLE players ADD COLUMN lastSeenAt INTEGER NOT NULL DEFAULT 0');
+        connection.exec("ALTER TABLE players ADD COLUMN unlockedModels TEXT NOT NULL DEFAULT ''");
+        connection.exec(`CREATE TABLE feed (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          actorId TEXT,
+          actorNickname TEXT NOT NULL,
+          targetId TEXT,
+          targetNickname TEXT,
+          text TEXT NOT NULL,
+          createdAt INTEGER NOT NULL
+        ) STRICT`);
+        connection.exec(`CREATE INDEX feed_created ON feed(createdAt)`);
+        backfillPlayerMeta(db);
+      }
+      connection.exec('PRAGMA user_version = 5');
     });
     return db;
   } catch (error) {

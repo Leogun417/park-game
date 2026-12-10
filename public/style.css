@@ -203,6 +203,7 @@ h2:first-child { margin-top: 4px; }
 .badge.parked { background: #fff0e8; color: var(--brand-dark); }
 .badge.idle { background: #eaf7f0; color: var(--green); }
 .badge.self { background: #eef3ff; color: var(--blue); }
+.badge.warn { background: #fdecea; color: var(--red); }
 
 .btn {
   border: 1px solid var(--line);
@@ -455,7 +456,39 @@ td .btn { padding: 4px 9px; }
 .vehicle-metrics dd { margin: 0; font-size: clamp(14px, 3.8vw, 21px); font-weight: 750; overflow-wrap: anywhere; }
 .vehicle-metrics dd small { color: #55685b; font-size: 10px; font-weight: 500; }
 .vehicle-metrics .metric-earned { background: #faefd0; color: #445334; }
+.vehicle-metrics .metric-warn { background: #fdecea; color: var(--red); }
 .vehicle-parked-at { margin: 8px 0 0; color: #55685b; font-size: 12px; }
+.vehicle-status-note { margin: 4px 0 0; color: #486051; font-size: 12px; }
+.park-msg-wrap { margin-top: 10px; }
+.quick-phrases { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.phrase-chip {
+  border: 1px solid #ced6c5;
+  border-radius: 999px;
+  background: #f4f6ea;
+  color: #2f553f;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.phrase-chip:hover { background: #e5edda; border-color: #93af99; }
+.nick-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--brand);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nick-link:hover { color: var(--brand-dark); }
+.briefing-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  max-height: 52dvh;
+  overflow: auto;
+}
+.briefing-list small { display: block; color: #5c6e60; font-size: 11px; }
 
 #toast-area {
   position: fixed;
@@ -921,12 +954,96 @@ td .btn { padding: 4px 9px; }
 #tab-garage .grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
 #market-cars { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
 #market-cars .empty-state { grid-column: 1 / -1; }
-.market-heading { flex-wrap: wrap; }
-.market-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.market-filters .lot-link { min-height: 36px; }
-.market-filters [aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.market-heading, .friends-heading { flex-wrap: wrap; }
+.market-filters, .friends-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.market-filters .lot-link, .friends-filters .lot-link { min-height: 36px; }
+.market-filters [aria-pressed="true"], .friends-filters [aria-pressed="true"] {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
 .car-market-card .actions { align-items: center; }
 .market-unavailable { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.mute-btn { font-size: 16px; line-height: 1; padding: 2px 4px; }
+.tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: text-top;
+}
+.lot-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.bay-status {
+  position: absolute;
+  top: 4%;
+  right: 4%;
+  z-index: 1;
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: clamp(8px, 1.15vw, 11px);
+  font-weight: 800;
+  line-height: 1.3;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  pointer-events: none;
+}
+.bay-status.is-alert { background: var(--red); }
+.bay-status.is-warn { background: #d96b27; }
+.slot-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.slot-tag.is-alert { background: #fdecea; color: var(--red); }
+.slot-tag.is-warn { background: #fff0e0; color: #b84c14; }
+.friend-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+.friend-slot.is-reportable {
+  border-color: #e6a8a2;
+  background: #fdecea;
+}
+.friend-slot.is-reportable small { color: var(--red); font-weight: 700; }
+.feed-item { padding: 8px 0; overflow-wrap: anywhere; }
+.feed-item + .feed-item { border-top: 1px solid var(--line); }
+.feed-item p { margin: 0 0 3px; font-size: 13px; }
+.feed-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: center; }
+.feed-meta small { color: var(--muted); font-size: 11px; }
+.feed-links { font-size: 12px; }
+.pokedex-card { margin-bottom: 14px; }
+.pokedex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.pokedex-head span { font-size: 12px; color: var(--muted); }
+.pokedex-bar { height: 8px; border-radius: 999px; background: #e8ebd9; overflow: hidden; }
+.pokedex-bar span { display: block; height: 100%; background: var(--brand); border-radius: 999px; transition: width .25s ease; }
+.settings-pin-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.settings-pin-form input {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 8px;
+  background: #fff;
+  color: var(--ink);
+}
+.settings-pin-form button { grid-column: 1 / -1; justify-self: start; }
 
 @media (max-width: 800px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -945,4 +1062,7 @@ td .btn { padding: 4px 9px; }
   .parking-detail { padding: 8px 6px; }
   .parking-stage { border-width: 2px; border-radius: 10px; }
   .lot-heading { align-items: center; }
+  .settings-pin-form { grid-template-columns: 1fr; }
+  .vehicle-metrics { grid-template-columns: 1fr 1fr; }
+  .vehicle-metrics .metric-earned { grid-column: 1 / -1; }
 }
