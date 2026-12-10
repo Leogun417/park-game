@@ -670,6 +670,40 @@ td .btn { padding: 4px 9px; }
 }
 .lot-link:hover:not(:disabled) { background: #e8efdf; }
 .lot-link:disabled { opacity: .55; cursor: default; }
+.lot-scene-frame { position: relative; }
+.lot-scene-arrows {
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 3 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: clamp(6px, 2%, 14px);
+  pointer-events: none;
+}
+.lot-scene-arrows button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0 0 3px;
+  border: 1px solid #f6ead1;
+  border-radius: 50%;
+  background: #fffcf0;
+  color: #244d39;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px #192b2460;
+  pointer-events: auto;
+}
+.lot-scene-arrows button:hover:not(:disabled) { background: #e7eedc; }
+.lot-scene-arrows button:disabled {
+  background: #e7e4d7;
+  border-color: #e7e4d7;
+  color: #77786e;
+  cursor: default;
+}
 .parking-stage {
   position: relative;
   isolation: isolate;
@@ -914,6 +948,52 @@ td .btn { padding: 4px 9px; }
   font-size: 16px;
 }
 .friend-identity small { color: var(--muted); }
+.friend-carousel {
+  --friend-card-width: min(168px, 32%);
+  position: relative;
+  display: flex;
+  margin-top: 12px;
+  padding-block: 3px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+/* Side space lets the first and last cards reach the same center as the rest. */
+.friend-carousel::before, .friend-carousel::after {
+  content: '';
+  flex: 0 0 calc((100% - var(--friend-card-width)) / 2);
+}
+.friend-thumbnail {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  flex: 0 0 var(--friend-card-width);
+  min-width: 0;
+  padding: 8px 5px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: center;
+}
+.friend-thumbnail + .friend-thumbnail { margin-inline-start: 8px; }
+.friend-thumbnail .friend-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 17px;
+}
+.friend-thumbnail .friend-identity { max-width: 100%; }
+.friend-thumbnail .friend-identity strong { font-size: 14px; }
+.friend-thumbnail .friend-identity small { font-size: 12px; }
+.friend-thumbnail:hover { border-color: #7f9e86; }
+.friend-thumbnail[aria-current="true"] {
+  border-color: var(--brand);
+  background: #eef4e6;
+}
+.friend-thumbnail[aria-current="true"] .friend-avatar {
+  background: var(--brand);
+  color: #fff;
+}
 .friend-visit {
   flex: none;
   color: #315c45;

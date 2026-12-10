@@ -300,8 +300,9 @@ function applyMovement(event) {
   } : null;
   lotRevision++;
   if (vehicleDetail?.slotId === slot.id) updateVehicleDetail(slot);
-  renderParkingLot();
-  renderFriends();
+  const friends = friendLots();
+  renderParkingLot(friends);
+  renderFriends(friends);
 }
 
 function finishMovement(event) {
@@ -357,10 +358,11 @@ function fmtDuration(ms) {
 
 function renderAll() {
   if (!me) return;
-  renderParkingLot();
+  const friends = friendLots();
+  renderParkingLot(friends);
   renderHomeCars();
+  renderFriends(friends);
   renderFeed();
-  renderFriends();
   renderGarage();
   renderMarket();
   renderRank();
@@ -377,9 +379,12 @@ function lotCount(list) {
 }
 
 function openParkingLot(ownerId) {
+  const animateThumbnail = currentTab === 'home' && !$('#friend-carousel').classList.contains('hidden') &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches;
   activeLotOwnerId = ownerId;
-  renderParkingLot();
+  renderParkingLot(friendLots());
   switchTab('home');
+  centerActiveFriendThumbnail(animateThumbnail ? 'smooth' : 'instant');
 }
 
 function renderParkingLot() {
@@ -393,16 +398,66 @@ function renderParkingLot() {
     homeBadge.classList.toggle('hidden', foreignCount === 0);
   }
   $('#lot-title').textContent = isMine ? '我的停车场' : owner.ownerNickname + '的停车场';
+function renderParkingLot(friends) {
+  const activeIndex = friends.findIndex(friend => friend.id === activeLotOwnerId);
+  const visited = friends[activeIndex];
+  const isMine = !visited;
+  activeLotOwnerId = visited?.id ?? me.id;
+  const shown = lotSlots(activeLotOwnerId);
+  $('#lot-title').textContent = isMine ? '我的停车场' : visited.name + '的停车场';
   $('#lot-count').textContent = lotCount(shown);
   $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
   $('#lot-next').disabled = !slots.some(s => s.ownerId !== me.id);
   $('#lot-messages').classList.toggle('hidden', !isMine);
   parkingScene.show(owner?.ownerId || me.id, shown, me.id);
+  parkingScene.show(activeLotOwnerId, shown);
+  renderFriendLotNavigation(friends, activeIndex);
 
   $('#home-messages').innerHTML = messages.length
     ? messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + nickAction(m.fromId, m.from) + '</b><p>' +
       esc(m.text) + '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
     : '<p class="lot-empty">还没有留言</p>';
+}
+
+function renderFriendLotNavigation(friends, activeIndex) {
+  const carousel = $('#friend-carousel');
+  const visiting = activeIndex >= 0;
+  $('#lot-scene-arrows').classList.toggle('hidden', !visiting);
+  carousel.classList.toggle('hidden', !visiting);
+  if (!visiting) return;
+
+  const previous = $('#lot-previous');
+  const next = $('#lot-next');
+  previous.dataset.friendId = friends[activeIndex - 1]?.id ?? '';
+  next.dataset.friendId = friends[activeIndex + 1]?.id ?? '';
+  previous.disabled = !previous.dataset.friendId;
+  next.disabled = !next.dataset.friendId;
+
+  const orderChanged = carousel.childElementCount !== friends.length ||
+    friends.some((friend, index) => carousel.children[index].dataset.friendId !== friend.id);
+  if (orderChanged) {
+    carousel.innerHTML = friends.map(({ id }) =>
+      '<button type="button" class="friend-thumbnail" data-friend-id="' + esc(id) + '">' +
+      '<span class="friend-avatar" aria-hidden="true"></span>' +
+      '<span class="friend-identity"><strong></strong><small></small></span></button>'
+    ).join('');
+  }
+  friends.forEach(({ name, initial, available, spots }, index) => {
+    const card = carousel.children[index];
+    card.setAttribute('aria-current', String(index === activeIndex));
+    card.querySelector('.friend-avatar').textContent = initial;
+    card.querySelector('strong').textContent = name;
+    card.querySelector('small').textContent = '剩余 ' + available + ' / ' + spots.length;
+  });
+  if (orderChanged) centerActiveFriendThumbnail();
+}
+
+function centerActiveFriendThumbnail(behavior = 'instant') {
+  const carousel = $('#friend-carousel');
+  const current = carousel.querySelector('[aria-current="true"]');
+  if (!current || !carousel.clientWidth) return;
+  const left = current.offsetLeft + (current.offsetWidth - carousel.clientWidth) / 2;
+  carousel.scrollTo({ left, behavior });
 }
 
 function renderFeed() {
@@ -476,6 +531,8 @@ async function unparkAll() {
   }
 }
 
+function friendLots() {
+  const friends = new Map();
 function friendEntries() {
   const grouped = new Map();
   for (const slot of slots) {
@@ -483,6 +540,27 @@ function friendEntries() {
     if (!grouped.has(slot.ownerId)) grouped.set(slot.ownerId, []);
     grouped.get(slot.ownerId).push(slot);
   }
+  return Array.from(friends, ([id, spots]) => {
+    const name = spots[0].ownerNickname;
+    const initial = [...name][0] || '';
+    const available = spots.filter(s => !s.car).length;
+    return { id, spots, name, initial, available };
+  });
+}
+
+function renderFriends(friends) {
+  $('#friends-count').textContent = friends.length ? friends.length + ' 位朋友' : '';
+  const list = $('#friends-list');
+  if (!friends.length) {
+    list.innerHTML = '<p class="friends-empty">还没有朋友加入。朋友注册后会出现在这里。</p>';
+    return;
+  }
+
+  list.innerHTML = friends.map(({ id, spots, name, initial, available }) => {
+    const statuses = spots.map(s => '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + '">' +
+      '<small>' + (s.index + 1) + ' 号位</small>' +
+      '<strong>' + (s.car ? esc(s.car.model.name) : '空位') + '</strong></span>').join('');
+    return '<button type="button" class="friend-card" data-friend-id="' + esc(id) + '">' +
   const revenge = revengeNicknames();
   return Array.from(grouped, ([id, spots]) => {
     spots.sort((a, b) => a.index - b.index);
@@ -1268,6 +1346,14 @@ function bind() {
     toast(muted ? '已开启静音模式' : '已开启音效');
   };
   $('#lot-next').onclick = visitNextFriend;
+  let carouselWidth = 0;
+  new ResizeObserver(([entry]) => {
+    const width = entry.contentRect.width;
+    if (carouselWidth === width) return;
+    carouselWidth = width;
+    centerActiveFriendThumbnail();
+  }).observe($('#friend-carousel'));
+
   $('#lot-navigation').onclick = () => {
     if (activeLotOwnerId && activeLotOwnerId !== me.id) openParkingLot(me.id);
     else switchTab('friends');
@@ -1452,7 +1538,7 @@ function bind() {
       copyCode(codeBox.dataset.code);
     } else if (openAdmin) {
       showAdminPage();
-    } else if (friend) {
+    } else if (friend?.dataset.friendId) {
       openParkingLot(friend.dataset.friendId);
       scheduleRefresh();
     } else if (sceneSlot) selectSceneSlot(sceneSlot.dataset.sceneSlot);
