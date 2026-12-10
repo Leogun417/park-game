@@ -1,0 +1,137 @@
+name: Park Game CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_mode:
+        description: '发布动作（skip=仅构建打包 / check-ssh=仅验证SSH连通 / deploy=上传并发布到生产服务器）'
+        required: true
+        default: 'check-ssh'
+        type: choice
+        options:
+          - skip
+          - check-ssh
+          - deploy
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, test and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck, build and test
+        run: |
+          npm run typecheck
+          npm run build
+          node --check server.js
+          node --check storage.js
+          node --check releases.js
+          node --check backup.js
+          node --check public/app.js
+          npm test
+
+      - name: Package
+        if: github.ref == 'refs/heads/main'
+        run: tar -czf "park-game-${GITHUB_SHA}.tar.gz" server.js storage.js releases.js backup.js public/
+
+      - name: Upload artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: park-game-${{ github.sha }}
+          path: park-game-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to production
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        (github.event_name == 'workflow_dispatch' && inputs.deploy_mode != 'skip') ||
+        (github.event_name == 'push' && vars.AUTO_DEPLOY == 'true')
+      )
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: park-game-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: park-game-${{ github.sha }}
+          path: release
+
+      - name: Run SSH check or deploy
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_SCRIPT: ${{ vars.DEPLOY_SCRIPT }}
+          DEPLOY_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_mode || 'deploy' }}
+        run: |
+          set -euo pipefail
+          for var_name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "Missing required secret: $var_name (configure in Settings -> Environments -> production)" >&2
+              exit 1
+            fi
+          done
+
+          ssh_dir="$RUNNER_TEMP/park-game-ssh"
+          install -d -m 700 "$ssh_dir"
+          umask 077
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          port="${DEPLOY_PORT:-22}"
+          ssh_common=(
+            -i "$ssh_dir/key"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o ConnectTimeout=10
+            -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+          )
+          ssh_options=(-p "$port" "${ssh_common[@]}")
+          scp_options=(-P "$port" "${ssh_common[@]}")
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+
+          if [ "$DEPLOY_MODE" = "check-ssh" ]; then
+            echo "Verifying SSH connectivity to $target (port $port)..."
+            ssh "${ssh_options[@]}" "$target" true
+            echo "SSH connection verified."
+            exit 0
+          fi
+
+          package="park-game-${GITHUB_SHA}.tar.gz"
+          deploy_script="${DEPLOY_SCRIPT:-/usr/local/bin/deploy-park-game}"
+
+          echo "Ensuring remote incoming directory exists..."
+          ssh "${ssh_options[@]}" "$target" "mkdir -p incoming"
+
+          echo "Uploading release/$package..."
+          scp "${scp_options[@]}" "release/$package" "${target}:incoming/${package}"
+
+          echo "Executing remote deploy script: $deploy_script incoming/$package"
+          ssh "${ssh_options[@]}" "$target" "$deploy_script" "incoming/$package"

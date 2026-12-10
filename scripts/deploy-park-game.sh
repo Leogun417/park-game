@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 抢车位 · 朋友局 生产服务器发布脚本
+# 安装位置建议：/usr/local/bin/deploy-park-game（chmod 755）
+# 调用方式：/usr/local/bin/deploy-park-game incoming/park-game-<sha>.tar.gz
+
+APP_DIR="${APP_DIR:-/opt/park-game}"
+SERVICE_NAME="${SERVICE_NAME:-parkgame}"
+BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backup}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/}"
+NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
+KEEP_BACKUPS="${KEEP_BACKUPS:-15}"
+
+if [ $# -ne 1 ]; then
+  echo "Usage: $0 incoming/park-game-<sha>.tar.gz" >&2
+  exit 1
+fi
+
+if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
+  echo "Error: node binary not found in PATH" >&2
+  exit 1
+fi
+
+PACKAGE_REL="$1"
+case "$PACKAGE_REL" in
+  incoming/park-game-*.tar.gz) ;;
+  *)
+    echo "Error: package path must match incoming/park-game-*.tar.gz" >&2
+    exit 1
+    ;;
+esac
+
+if [[ "$PACKAGE_REL" == *".."* ]]; then
+  echo "Error: invalid package path" >&2
+  exit 1
+fi
+
+PACKAGE_PATH="$HOME/$PACKAGE_REL"
+if [ ! -f "$PACKAGE_PATH" ]; then
+  echo "Error: package not found: $PACKAGE_PATH" >&2
+  exit 1
+fi
+
+if [ ! -d "$APP_DIR" ]; then
+  echo "Error: APP_DIR does not exist: $APP_DIR" >&2
+  exit 1
+fi
+
+STAGE_DIR="$(mktemp -d)"
+ROLLBACK_DIR="$(mktemp -d)"
+cleanup() {
+  rm -rf "$STAGE_DIR" "$ROLLBACK_DIR"
+}
+trap cleanup EXIT
+
+echo "[1/6] Unpacking and verifying archive..."
+tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
+
+for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/parking-scene.js; do
+  if [ ! -f "$STAGE_DIR/$req" ]; then
+    echo "Error: missing required file in package: $req" >&2
+    exit 1
+  fi
+done
+
+"$NODE_BIN" --check "$STAGE_DIR/server.js"
+"$NODE_BIN" --check "$STAGE_DIR/storage.js"
+"$NODE_BIN" --check "$STAGE_DIR/releases.js"
+"$NODE_BIN" --check "$STAGE_DIR/backup.js"
+"$NODE_BIN" --check "$STAGE_DIR/public/app.js"
+
+echo "[2/6] Creating pre-deploy SQLite hot backup..."
+if [ -f "$APP_DIR/data/park.sqlite" ] && [ -f "$APP_DIR/backup.js" ]; then
+  mkdir -p "$BACKUP_DIR"
+  BACKUP_FILE="$BACKUP_DIR/pre-deploy-$(date +%F-%H%M%S).sqlite"
+  (cd "$APP_DIR" && "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_FILE")
+  echo "Backup saved: $BACKUP_FILE"
+  # 仅保留最近 N 份发布前热备
+  ls -1t "$BACKUP_DIR"/pre-deploy-*.sqlite 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
+else
+  echo "Skip backup (no existing data/park.sqlite or backup.js)"
+fi
+
+echo "[3/6] Snapshotting current live code for rollback..."
+for f in server.js storage.js releases.js backup.js; do
+  if [ -f "$APP_DIR/$f" ]; then
+    cp -a "$APP_DIR/$f" "$ROLLBACK_DIR/$f"
+  fi
+done
+if [ -d "$APP_DIR/public" ]; then
+  cp -a "$APP_DIR/public" "$ROLLBACK_DIR/public"
+fi
+
+rollback() {
+  echo "!!! Health check failed — rolling back to previous code..." >&2
+  for f in server.js storage.js releases.js backup.js; do
+    if [ -f "$ROLLBACK_DIR/$f" ]; then
+      cp -a "$ROLLBACK_DIR/$f" "$APP_DIR/$f"
+    else
+      rm -f "$APP_DIR/$f"
+    fi
+  done
+  if [ -d "$ROLLBACK_DIR/public" ]; then
+    rm -rf "$APP_DIR/public.failed"
+    [ -d "$APP_DIR/public" ] && mv "$APP_DIR/public" "$APP_DIR/public.failed"
+    cp -a "$ROLLBACK_DIR/public" "$APP_DIR/public"
+    rm -rf "$APP_DIR/public.failed"
+  fi
+  sudo -n systemctl restart "$SERVICE_NAME" || true
+  echo "Rollback completed. Recent service logs:" >&2
+  sudo -n journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
+}
+
+echo "[4/6] Swapping application files (preserving data/)..."
+for f in server.js storage.js releases.js backup.js; do
+  install -m 644 "$STAGE_DIR/$f" "$APP_DIR/$f"
+done
+
+rm -rf "$APP_DIR/public.new" "$APP_DIR/public.old"
+cp -a "$STAGE_DIR/public" "$APP_DIR/public.new"
+if [ -d "$APP_DIR/public" ]; then
+  mv "$APP_DIR/public" "$APP_DIR/public.old"
+fi
+mv "$APP_DIR/public.new" "$APP_DIR/public"
+rm -rf "$APP_DIR/public.old"
+
+echo "[5/6] Restarting systemd service: $SERVICE_NAME..."
+if ! sudo -n systemctl restart "$SERVICE_NAME"; then
+  rollback
+  exit 1
+fi
+
+echo "[6/6] Waiting for health check: $HEALTH_URL..."
+HEALTHY=0
+for i in $(seq 1 15); do
+  if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1; then
+    HEALTHY=1
+    break
+  fi
+  sleep 1
+done
+
+if [ "$HEALTHY" -ne 1 ]; then
+  rollback
+  exit 1
+fi
+
+rm -f "$PACKAGE_PATH"
+echo "Deploy succeeded! Service $SERVICE_NAME is healthy."
