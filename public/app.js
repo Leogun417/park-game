@@ -129,6 +129,9 @@ function switchTab(name) {
 function localLogout() {
   token = '';
   adminToken = '';
+  me = null;
+  cars = [];
+  slots = [];
   adminSelected.clear();
   localStorage.removeItem('q_token');
   localStorage.removeItem('q_admin_token');
@@ -293,8 +296,9 @@ function showAdminPage() {
 
 function hideAdminPage() {
   $('#admin-page').classList.add('hidden');
-  if (me) {
+  if (token && me) {
     $('#app').classList.remove('hidden');
+    loadAll();
   } else {
     $('#auth').classList.remove('hidden');
     setAuthTab('enter');
@@ -1968,8 +1972,13 @@ function bind() {
     adminToken = '';
     localStorage.removeItem('q_admin_token');
     $('#admin-page').classList.add('hidden');
-    if (me) $('#app').classList.remove('hidden');
-    else { $('#auth').classList.remove('hidden'); setAuthTab('enter'); }
+    if (token && me) {
+      $('#app').classList.remove('hidden');
+      loadAll();
+    } else {
+      $('#auth').classList.remove('hidden');
+      setAuthTab('enter');
+    }
     toast('已退出管理台');
   };
 
