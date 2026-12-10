@@ -84,14 +84,29 @@ export class ParkingScene {
     setMuted(muted) {
         this.muted = Boolean(muted);
     }
+    clearAnimations() {
+        for (const { animation, sprite } of this.movements.values()) {
+            animation.cancel();
+            sprite.remove();
+        }
+        this.movements.clear();
+        this.bays.querySelectorAll('.bay-car.moving').forEach(el => el.classList.remove('moving'));
+    }
     show(ownerId, slots, currentUserId) {
         if (this.ownerId !== ownerId) {
-            for (const { animation, sprite } of this.movements.values()) {
-                animation.cancel();
-                sprite.remove();
-            }
-            this.movements.clear();
+            this.clearAnimations();
             this.ownerId = ownerId;
+        }
+        else {
+            // If a slot became empty while an incoming animation was still registered, cancel it immediately.
+            for (const slot of slots) {
+                const active = this.movements.get(slot.id);
+                if (active && !slot.car && active.direction === 'in') {
+                    active.animation.cancel();
+                    active.sprite.remove();
+                    this.movements.delete(slot.id);
+                }
+            }
         }
         const now = Date.now();
         const slotTag = (slot) => {
@@ -146,7 +161,7 @@ export class ParkingScene {
     }
     play(event) {
         const layout = slotLayouts[event.slotIndex];
-        if (event.lotOwnerId !== this.ownerId || !layout || this.played.has(event.id) ||
+        if (document.hidden || event.lotOwnerId !== this.ownerId || !layout || this.played.has(event.id) ||
             matchMedia('(prefers-reduced-motion: reduce)').matches)
             return;
         this.played.add(event.id);
@@ -172,7 +187,7 @@ export class ParkingScene {
         this.stage.append(sprite);
         const { keyframes, duration } = parkingMotion(layout, event.direction);
         const animation = sprite.animate(keyframes, { duration, easing: 'ease-in-out', fill: 'both' });
-        this.movements.set(event.slotId, { animation, sprite });
+        this.movements.set(event.slotId, { animation, sprite, direction: event.direction });
         this.toggleParkedCar(event.slotId, true);
         const clean = () => {
             sprite.remove();

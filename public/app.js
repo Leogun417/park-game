@@ -10,14 +10,22 @@ let models = [];
 let baseRate = 20;
 let cars = [];
 let slots = [];
+let lotCooldowns = {};
 let rank = [];
 let ledger = [];
 let messages = [];
+let parkingHistory = [];
 let feed = [];
 let overview = null;
 const adminSelected = new Set();
 let es = null;
+let lastSseActivityAt = 0;
+let lastLoadAt = 0;
+let pollTimer = 0;
 let currentTab = 'home';
+let homeNoteTab = 'messages';
+let rankTab = 'asset';
+let ledgerTab = 'ledger';
 let marketFilter = 'all';
 let friendsFilter = 'vacancy';
 let muted = localStorage.getItem('q_muted') === '1';
@@ -99,7 +107,7 @@ function setAuthTab(name) {
 
 function updateHeader() {
   if (!me) return;
-  $('#me-nick').textContent = me.nickname;
+  $('#me-nick').textContent = me.username || me.nickname;
   $('#me-coins').textContent = me.coins.toLocaleString('zh-CN');
 }
 
@@ -117,10 +125,17 @@ function localLogout() {
   localStorage.removeItem('q_admin_token');
   if (es) { es.close(); es = null; }
   clearTimeout(refreshTimer);
+  clearInterval(pollTimer);
+  pollTimer = 0;
   closeModal();
   activeLotOwnerId = '';
+  lotCooldowns = {};
+  parkingHistory = [];
   marketFilter = 'all';
   friendsFilter = 'vacancy';
+  homeNoteTab = 'messages';
+  rankTab = 'asset';
+  ledgerTab = 'ledger';
   feed = [];
   briefingShown = false;
   $('#app').classList.add('hidden');
@@ -141,12 +156,43 @@ async function enterApp() {
   switchTab('home');
   await loadAll();
   connectSse();
+  startLightPoll();
   checkBriefing();
 }
 
-function scheduleRefresh() {
+function startLightPoll() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if (!token || document.hidden || $('#app').classList.contains('hidden') || loading) return;
+    const sessionToken = token;
+    const revision = lotRevision;
+    try {
+      const [meD, carsD, slotsD] = await Promise.all([api('/api/me'), api('/api/cars'), api('/api/slots')]);
+      if (sessionToken !== token) return;
+      me = meD.player;
+      cars = carsD.cars;
+      models = carsD.models;
+      baseRate = carsD.baseRate || 20;
+      if (revision === lotRevision) {
+        slots = slotsD.slots;
+        lotCooldowns = slotsD.lotCooldowns || {};
+        ticketRule = slotsD.ticketRule;
+        if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
+        updateHeader();
+        const friends = friendLots();
+        renderParkingLot(friends);
+        renderHomeCars();
+        renderFriends(friends);
+      } else {
+        scheduleRefresh();
+      }
+    } catch { /* ignore transient poll errors */ }
+  }, 45000);
+}
+
+function scheduleRefresh(immediate = false) {
   clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(loadAll, 100);
+  refreshTimer = setTimeout(loadAll, immediate ? 0 : 100);
 }
 
 async function loadAll() {
@@ -159,24 +205,30 @@ async function loadAll() {
   const sessionToken = token;
   const revision = lotRevision;
   try {
-    const [meD, carsD, slotsD, rankD, ledgerD, msgD, feedD] = await Promise.all([
+    const [meD, carsD, slotsD, rankD, ledgerD, msgD, feedD, histD] = await Promise.all([
       api('/api/me'), api('/api/cars'), api('/api/slots'),
-      api('/api/leaderboard'), api('/api/ledger'), api('/api/messages'), api('/api/feed')
+      api('/api/leaderboard'), api('/api/ledger'), api('/api/messages'), api('/api/feed'),
+      api('/api/parking-history')
     ]);
     if (sessionToken !== token) return;
+    lastLoadAt = Date.now();
     me = meD.player;
     cars = carsD.cars;
     models = carsD.models;
     baseRate = carsD.baseRate || 20;
     if (revision === lotRevision) {
       slots = slotsD.slots;
+      lotCooldowns = slotsD.lotCooldowns || {};
       ticketRule = slotsD.ticketRule;
       if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
+    } else {
+      reloadRequested = true;
     }
     rank = rankD;
     ledger = ledgerD.list;
     messages = msgD.list;
     feed = feedD.list || [];
+    parkingHistory = histD.list || [];
     updateHeader();
     renderAll();
   } catch (e) {
@@ -248,24 +300,39 @@ async function copyCode(code, message = '已复制邀请码') {
 
 function connectSse() {
   if (es) es.close();
+  if (!token) return;
+  lastSseActivityAt = Date.now();
   es = new EventSource('/api/events?token=' + encodeURIComponent(token));
-  es.onopen = scheduleRefresh;
+  es.onopen = () => {
+    lastSseActivityAt = Date.now();
+    scheduleRefresh();
+  };
+  es.addEventListener('ping', () => {
+    lastSseActivityAt = Date.now();
+  });
   es.onmessage = (e) => {
+    lastSseActivityAt = Date.now();
     let d;
     try { d = JSON.parse(e.data); } catch { return; }
     if (d.type === 'movement') {
       showMovement(d);
-      applyMovement(d);
+      const applied = applyMovement(d);
       if (d.reason === 'park' && d.lotOwnerId === me.id && d.carOwnerId !== me.id) {
         toast(d.by + ' 将「' + d.model.name + '」停进了你的 ' + (d.slotIndex + 1) + ' 号车位' +
           (d.message ? ' · 「' + d.message + '」' : ''), false, 8000);
+      }
+      // 乐观更新失败（本地状态已过期）或正在围观该车场 / 朋友列表，均强制全量对齐
+      if (!applied || d.lotOwnerId === activeLotOwnerId || currentTab === 'friends') {
+        scheduleRefresh();
+        return;
       }
       if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
     } else if (d.type === 'income') {
       toast('停车收益挂账 +' + d.amount + ' 金币（回车库时结算）');
     } else if (d.type === 'report-reward') {
+      const myUser = me.username || me.nickname;
       (d.list || []).forEach(w => {
-        if (w.nickname === me.nickname) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
+        if ((w.username || w.nickname) === myUser) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
       });
       scheduleRefresh();
     } else if (d.type === 'ticketed') {
@@ -286,23 +353,40 @@ function connectSse() {
 }
 
 function showMovement(event) {
-  if (currentTab === 'home' && !$('#app').classList.contains('hidden')) parkingScene.play(event);
+  if (!document.hidden && currentTab === 'home' && !$('#app').classList.contains('hidden')) parkingScene.play(event);
 }
 
 function applyMovement(event) {
   const slot = slots.find(s => s.id === event.slotId);
-  const previous = slot?.car?.id;
-  if (!slot || (event.direction === 'in' ? previous === event.carId : previous !== event.carId)) return;
-  slot.car = event.direction === 'in' ? {
-    id: event.carId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
-    accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
-    parkedAt: Date.now(), settledMinutes: 0
-  } : null;
+  if (!slot) return false;
+  const previous = slot.car?.id;
+  if (event.direction === 'in') {
+    if (previous === event.carId) return true;
+    slot.car = {
+      id: event.carId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
+      accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
+      parkedAt: Date.now(), settledMinutes: 0
+    };
+  } else {
+    if (!previous) return true;
+    if (previous !== event.carId) return false;
+    slot.car = null;
+  }
   lotRevision++;
   if (vehicleDetail?.slotId === slot.id) updateVehicleDetail(slot);
   const friends = friendLots();
   renderParkingLot(friends);
   renderFriends(friends);
+  return true;
+}
+
+function handleForegroundResume() {
+  if (!token || document.hidden || $('#app').classList.contains('hidden')) return;
+  parkingScene.clearAnimations();
+  if (!es || es.readyState === EventSource.CLOSED || Date.now() - lastSseActivityAt > 35000) {
+    connectSse();
+  }
+  scheduleRefresh(true);
 }
 
 function finishMovement(event) {
@@ -313,9 +397,9 @@ function finishMovement(event) {
   scheduleRefresh();
 }
 
-function playerNameToId(nickname) {
-  if (!nickname) return '';
-  const slot = slots.find(s => s.ownerNickname === nickname);
+function playerNameToId(username) {
+  if (!username) return '';
+  const slot = slots.find(s => (s.ownerUsername || s.ownerNickname) === username);
   return slot && slot.ownerId !== me?.id ? slot.ownerId : '';
 }
 
@@ -387,6 +471,34 @@ function openParkingLot(ownerId) {
   centerActiveFriendThumbnail(animateThumbnail ? 'smooth' : 'instant');
 }
 
+const EXIT_REASON_TEXT = {
+  unpark: '主动开走',
+  ticket: '被你贴条',
+  report: '被路人举报',
+  shield: '金牌逃生',
+  admin: '系统清理'
+};
+
+function renderHistoryItems(list, limit) {
+  if (!list.length) return '<p class="lot-empty">还没有外来车辆来访记录</p>';
+  return list.slice(0, limit).map(h => {
+    const dur = h.durationMin >= 60
+      ? Math.floor(h.durationMin / 60) + ' 小时 ' + (h.durationMin % 60 ? (h.durationMin % 60) + ' 分' : '')
+      : Math.max(1, h.durationMin) + ' 分钟';
+    const reasonBadge = h.exitReason === 'ticket'
+      ? '<span class="badge parked">被贴 +' + h.fineAmount.toLocaleString('zh-CN') + '</span>'
+      : h.exitReason === 'report'
+        ? '<span class="badge warn">被举报</span>'
+        : h.exitReason === 'shield'
+          ? '<span class="badge self">金牌逃生</span>'
+          : '<span class="badge">' + esc(EXIT_REASON_TEXT[h.exitReason] || h.exitReason) + '</span>';
+    return '<div class="history-item"><div class="history-head"><b>' + nickAction(h.visitorId, h.visitorUsername) + '</b>' + reasonBadge + '</div>' +
+      '<p>' + esc(h.modelName) + ' · ' + (h.slotIndex + 1) + ' 号位 · 停了 ' + dur +
+      (h.earnedCoin ? ' · 赚走 ' + h.earnedCoin.toLocaleString('zh-CN') : '') + '</p>' +
+      '<small>' + fmt(h.leftAt) + '</small></div>';
+  }).join('');
+}
+
 function renderParkingLot(friends) {
   const activeIndex = friends.findIndex(friend => friend.id === activeLotOwnerId);
   const visited = friends[activeIndex];
@@ -399,18 +511,28 @@ function renderParkingLot(friends) {
     homeBadge.textContent = String(foreignCount);
     homeBadge.classList.toggle('hidden', foreignCount === 0);
   }
-  $('#lot-title').textContent = isMine ? '我的停车场' : visited.name + '的停车场';
-  $('#lot-count').textContent = lotCount(shown);
+  const myTitle = me.parkName ? me.parkName : '我的停车场';
+  $('#lot-title').textContent = isMine ? myTitle : visited.displayParkName;
+  $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
   $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
   $('#lot-next-smart').disabled = !friends.length;
   $('#lot-messages').classList.toggle('hidden', !isMine);
   parkingScene.show(activeLotOwnerId, shown, me.id);
   renderFriendLotNavigation(friends, activeIndex);
 
+  $$('[data-home-note]').forEach(btn => {
+    const active = btn.dataset.homeNote === homeNoteTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  $('#home-messages').classList.toggle('hidden', homeNoteTab !== 'messages');
+  $('#home-history').classList.toggle('hidden', homeNoteTab !== 'history');
+
   $('#home-messages').innerHTML = messages.length
     ? messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + nickAction(m.fromId, m.from) + '</b><p>' +
       esc(m.text) + '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
     : '<p class="lot-empty">还没有留言</p>';
+  $('#home-history').innerHTML = renderHistoryItems(parkingHistory, 8);
 }
 
 function renderFriendLotNavigation(friends, activeIndex) {
@@ -535,12 +657,14 @@ function friendLots() {
   const revenge = revengeNicknames();
   return Array.from(grouped, ([id, spots]) => {
     spots.sort((a, b) => a.index - b.index);
-    const name = spots[0].ownerNickname;
+    const name = spots[0].ownerUsername || spots[0].ownerNickname;
+    const parkName = spots[0].ownerParkName || '';
+    const displayParkName = spots[0].ownerDisplayParkName || (parkName || name + '的停车场');
     const initial = [...name][0] || '';
     const available = spots.filter(s => !s.car).length;
     const myParked = spots.filter(s => s.car?.playerId === me.id).length;
     const reportable = spots.filter(isSlotReportable).length;
-    return { id, name, initial, spots, available, myParked, reportable, isRevenge: revenge.has(name) };
+    return { id, name, parkName, displayParkName, initial, spots, available, myParked, reportable, isRevenge: revenge.has(name) };
   });
 }
 
@@ -609,7 +733,8 @@ function renderFriends(allFriends = friendLots()) {
     }).join('');
     return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
       '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
-      '<span class="friend-identity"><strong>' + esc(f.name) + '</strong>' +
+      '<span class="friend-identity"><strong>' + esc(f.parkName || f.name) +
+      (f.parkName ? '<span class="park-sub-owner">(' + esc(f.name) + ')</span>' : '') + '</strong>' +
       '<small>剩余 ' + f.available + ' / ' + f.spots.length + ' 个车位</small></span>' +
       '<span class="friend-visit">拜访 <span aria-hidden="true">↗</span></span></span>' +
       (tags.length ? '<span class="friend-tags">' + tags.join('') + '</span>' : '') +
@@ -684,55 +809,75 @@ function renderMarket() {
 
 function renderRank() {
   if (!rank || !rank.cash) return $('#tab-rank').innerHTML = '<h2>排行榜</h2><div class="empty-state">还没有玩家</div>';
-  const fmt = n => n.toLocaleString('zh-CN');
+  const fmtNum = n => n.toLocaleString('zh-CN');
+  const tabsHtml = '<div class="sub-tabs" role="tablist" aria-label="排行榜切换">' + [
+    { id: 'asset', label: '🏆 总资产榜' },
+    { id: 'cash', label: '💰 现金榜' },
+    { id: 'todayReports', label: '🚨 今日举报榜' },
+    { id: 'reports', label: '🏅 昨日举报奖' }
+  ].map(t => '<button type="button" class="sub-tab' + (rankTab === t.id ? ' active' : '') +
+    '" data-rank-tab="' + t.id + '" role="tab" aria-selected="' + String(rankTab === t.id) + '">' + t.label + '</button>').join('') + '</div>';
+
   const board = (title, unit, list, valueKey) => {
-    let html = '<h2>' + title + '</h2><div class="card"><table><thead><tr><th>排名</th><th>昵称</th><th>最好的车</th><th>' + unit + '</th></tr></thead><tbody>';
+    let html = '<h2>' + title + '</h2><div class="card"><table><thead><tr><th>排名</th><th>玩家</th><th>最好的车</th><th>' + unit + '</th></tr></thead><tbody>';
     list.forEach(r => {
+      const uname = r.username || r.nickname;
       html += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
-        '<td>' + nickAction(r.id, r.nickname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-        '<td>' + esc(r.bestModel) + '</td><td><b>' + fmt(r[valueKey]) + '</b></td></tr>';
+        '<td>' + nickAction(r.id, uname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
+        '<td>' + esc(r.bestModel) + '</td><td><b>' + fmtNum(r[valueKey]) + '</b></td></tr>';
     });
     html += '</tbody></table></div>';
     return html;
   };
-  const todayReps = rank.todayReports || [];
-  let todayHtml = '<h2>今日实时举报榜 <span class="hint">今日已用 ' + (rank.myReportsToday ?? 0) + ' / ' +
-    (rank.reportDailyLimit ?? 5) + ' 次</span></h2><div class="card">';
-  if (!todayReps.length) {
-    todayHtml += '<div class="empty-state">今日暂无人举报，停满 2 小时的外来车即可举报</div>';
+
+  let bodyHtml = '';
+  if (rankTab === 'asset') {
+    bodyHtml = board('总资产排行榜', '总资产', rank.asset, 'asset');
+  } else if (rankTab === 'cash') {
+    bodyHtml = board('现金排行榜', '现金', rank.cash, 'coins');
+  } else if (rankTab === 'todayReports') {
+    const todayReps = rank.todayReports || [];
+    bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已用 ' + (rank.myReportsToday ?? 0) + ' / ' +
+      (rank.reportDailyLimit ?? 5) + ' 次</span></h2><div class="card">';
+    if (!todayReps.length) {
+      bodyHtml += '<div class="empty-state">今日暂无人举报，停满超时门槛的外来车即可举报</div>';
+    } else {
+      bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>今日举报</th></tr></thead><tbody>';
+      todayReps.forEach(r => {
+        const uname = r.username || r.nickname;
+        bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
+          '<td>' + nickAction(r.id, uname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
+          '<td><b>' + r.reports + ' 次</b></td></tr>';
+      });
+      bodyHtml += '</tbody></table>';
+    }
+    bodyHtml += '</div>';
   } else {
-    todayHtml += '<table><thead><tr><th>名次</th><th>昵称</th><th>今日举报</th></tr></thead><tbody>';
-    todayReps.forEach(r => {
-      todayHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
-        '<td>' + nickAction(r.id, r.nickname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-        '<td><b>' + r.reports + ' 次</b></td></tr>';
-    });
-    todayHtml += '</tbody></table>';
+    const reps = rank.reports || [];
+    bodyHtml = '<h2>昨日举报榜</h2><div class="card">';
+    if (!reps.length) {
+      bodyHtml += '<div class="empty-state">昨日无人举报，快去巡逻抓超时外来车吧</div>';
+    } else {
+      bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>举报次数</th><th>昨日奖励</th></tr></thead><tbody>';
+      reps.forEach(r => {
+        const uname = r.username || r.nickname;
+        bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
+          '<td>' + nickAction(r.id, uname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
+          '<td>' + r.reports + ' 次</td><td><b>' + fmtNum(r.reward) + '</b></td></tr>';
+      });
+      bodyHtml += '</tbody></table>';
+    }
+    bodyHtml += '</div>';
   }
-  todayHtml += '</div>';
-  let reportHtml = '<h2>昨日举报榜</h2><div class="card">';
-  const reps = rank.reports || [];
-  if (!reps.length) {
-    reportHtml += '<div class="empty-state">昨日无人举报，快去把停满 2 小时的外来车举报赶走吧</div>';
-  } else {
-    reportHtml += '<table><thead><tr><th>名次</th><th>昵称</th><th>举报次数</th><th>昨日奖励</th></tr></thead><tbody>';
-    reps.forEach(r => {
-      reportHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
-        '<td>' + nickAction(r.id, r.nickname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-        '<td>' + r.reports + ' 次</td><td><b>' + fmt(r.reward) + '</b></td></tr>';
-    });
-    reportHtml += '</tbody></table>';
-  }
-  reportHtml += '</div>';
-  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆价值。举报停满 2 小时的外来车可得积分（每日计 5 次），' +
-    '每日凌晨按昨日举报次数排名：前 5 名按当日现金 3% / 2.4% / 1.8% / 1.2% / 0.6% 获得奖励。</p>';
-  $('#tab-rank').innerHTML = board('现金排行榜', '现金', rank.cash, 'coins') +
-    board('总资产排行榜', '总资产', rank.asset, 'asset') + todayHtml + reportHtml + note;
+  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值。举报超时的外来车可得积分（每日计 5 次），每日凌晨结算昨日举报奖励。</p>';
+  $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
 }
 
 const LEDGER_NAME = {
   PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
-  BUY_CAR: '买车', SELL_CAR: '二手卖车', ADMIN_ADJUST: '管理员调整'
+  BUY_CAR: '买车', SELL_CAR: '二手卖车', ADMIN_ADJUST: '管理员调整', MIGRATION_REFUND: '版本升级原价退车',
+  EXPAND_FLEET: '解锁第 3 出车位', BUY_ITEM: '购买道具', ITEM_REFUND: '道具安抚金', BOUNTY_REWARD: '悬赏线人费',
+  CONE_UNLOCK: '拆除反光锥'
 };
 
 function ledgerSource(entry) {
@@ -747,7 +892,29 @@ function ledgerSource(entry) {
 }
 
 function renderLedger() {
-  let html = '<h2>金币流水 <span class="hint">最近 100 条</span></h2>';
+  const tabsHtml = '<div class="sub-tabs" role="tablist" aria-label="记录切换">' +
+    '<button type="button" class="sub-tab' + (ledgerTab === 'ledger' ? ' active' : '') + '" data-ledger-tab="ledger" role="tab" aria-selected="' + String(ledgerTab === 'ledger') + '">📜 金币流水</button>' +
+    '<button type="button" class="sub-tab' + (ledgerTab === 'history' ? ' active' : '') + '" data-ledger-tab="history" role="tab" aria-selected="' + String(ledgerTab === 'history') + '">🚗 停我家记录 (' + parkingHistory.length + ')</button>' +
+    '</div>';
+  if (ledgerTab === 'history') {
+    let html = tabsHtml + '<h2>停我家车位的历史记录 <span class="hint">最近 50 条外来车来访</span></h2>';
+    if (!parkingHistory.length) return $('#tab-ledger').innerHTML = html + '<div class="empty-state">还没有外来车辆来访记录</div>';
+    html += '<div class="card"><table><thead><tr><th>离场时间</th><th>访客与车辆</th><th>时长 / 赚走</th><th>离场方式</th></tr></thead><tbody>';
+    parkingHistory.forEach(h => {
+      const dur = h.durationMin >= 60
+        ? Math.floor(h.durationMin / 60) + 'h' + (h.durationMin % 60 ? (h.durationMin % 60) + 'm' : '')
+        : Math.max(1, h.durationMin) + 'm';
+      html += '<tr><td>' + fmt(h.leftAt) + '</td><td>' + nickAction(h.visitorId, h.visitorUsername) +
+        '<small class="ledger-source">' + esc(h.modelName) + ' · ' + (h.slotIndex + 1) + ' 号位</small></td>' +
+        '<td>' + dur + '<small class="ledger-source">赚走 ' + h.earnedCoin.toLocaleString('zh-CN') + '</small></td>' +
+        '<td>' + esc(EXIT_REASON_TEXT[h.exitReason] || h.exitReason) +
+        (h.fineAmount ? '<small class="ledger-source">罚金 ' + h.fineAmount.toLocaleString('zh-CN') + '</small>' : '') + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    $('#tab-ledger').innerHTML = html;
+    return;
+  }
+  let html = tabsHtml + '<h2>金币流水 <span class="hint">最近 100 条</span></h2>';
   if (!ledger.length) return $('#tab-ledger').innerHTML = html + '<div class="empty-state">暂无流水</div>';
   html += '<div class="card"><table><thead><tr><th>时间</th><th>类型</th><th>金额</th></tr></thead><tbody>';
   ledger.forEach(l => {
@@ -763,14 +930,14 @@ function renderLedger() {
 }
 
 function renderSettings() {
-  const canChange = !me.nicknameChangedAt || Date.now() - me.nicknameChangedAt >= 30 * 60 * 1000;
+  const uname = me.username || me.nickname;
   $('#tab-settings').innerHTML =
     '<h2>设置</h2><div class="card" style="max-width:460px">' +
-    '<div class="title">修改昵称</div>' +
-    '<div class="sub">上次修改：' + (me.nicknameChangedAt ? fmt(me.nicknameChangedAt) : '从未') + ' · 30 分钟一次</div>' +
-    '<div class="actions"><input id="new-nick" class="inline-input" maxlength="12" value="' + esc(me.nickname) + '">' +
-    '<button class="btn primary" id="btn-nick"' + (canChange ? '' : ' disabled') + '>保存</button></div>' +
-    (canChange ? '' : '<div class="sub" style="margin-top:8px">冷却中，暂时不能修改</div>') +
+    '<div class="title">个人身份与停车场名称</div>' +
+    '<div class="sub">登录用户名（固定不可改）：<b>' + esc(uname) + '</b></div>' +
+    '<div class="sub" style="margin-top:4px">停车场名称可随时修改（最多 16 字，留空恢复默认“' + esc(uname) + '的停车场”）</div>' +
+    '<div class="actions"><input id="new-park-name" class="inline-input wide" maxlength="16" placeholder="' + esc(uname) + '的停车场" value="' + esc(me.parkName || '') + '">' +
+    '<button class="btn primary" id="btn-park-name">保存</button></div>' +
     '</div>' +
     '<div class="card" style="max-width:460px;margin-top:12px">' +
     '<div class="title">修改登录 PIN</div>' +
@@ -1041,13 +1208,29 @@ function openSellModal(carId) {
 }
 
 function slotLabel(slot) {
-  return slot.ownerNickname + '的停车场 · ' + (slot.index + 1) + ' 号位';
+  const title = slot.ownerDisplayParkName || (slot.ownerNickname + '的停车场');
+  return title + ' · ' + (slot.index + 1) + ' 号位';
+}
+
+function lotCooldownSeconds(ownerId) {
+  const until = lotCooldowns[ownerId];
+  if (!until) return 0;
+  const left = until - Date.now();
+  return left > 0 ? Math.ceil(left / 1000) : 0;
 }
 
 function cooldownSeconds(car, slot) {
-  if (!car || !slot || car.lastSlotId !== slot.id || !car.lastParkAt) return 0;
+  if (!slot) return 0;
+  if (slot.ownerId !== me?.id) return lotCooldownSeconds(slot.ownerId);
+  if (!car || car.lastSlotId !== slot.id || !car.lastParkAt) return 0;
   const left = 60000 - (Date.now() - car.lastParkAt);
   return left > 0 ? Math.ceil(left / 1000) : 0;
+}
+
+function fmtCooldownSec(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? (m + '分' + (s ? s + '秒' : '')) : (s + '秒');
 }
 
 const PARK_PHRASES = ['顺路借停一会~', '求不贴条，马上开走', '给你院子加点人气'];
@@ -1069,19 +1252,21 @@ function openParkModal(carId, slotId) {
   if (!fixedSlot) {
     emptySlots.sort((a, b) =>
       Number(a.ownerId === me.id) - Number(b.ownerId === me.id) ||
-      Number(revenge.has(b.ownerNickname)) - Number(revenge.has(a.ownerNickname)) ||
+      Number(lotCooldownSeconds(a.ownerId) > 0) - Number(lotCooldownSeconds(b.ownerId) > 0) ||
+      Number(revenge.has(b.ownerUsername || b.ownerNickname)) - Number(revenge.has(a.ownerUsername || a.ownerNickname)) ||
       (vacantByOwner.get(b.ownerId) || 0) - (vacantByOwner.get(a.ownerId) || 0) ||
-      a.ownerNickname.localeCompare(b.ownerNickname, 'zh') || a.index - b.index);
+      (a.ownerUsername || a.ownerNickname).localeCompare(b.ownerUsername || b.ownerNickname, 'zh') || a.index - b.index);
   }
   const slotOptionText = (s, car) => {
     const parts = [];
+    const ownerName = s.ownerUsername || s.ownerNickname;
     if (s.ownerId === me.id) parts.push('自家 · 无收益');
     else {
-      if (revenge.has(s.ownerNickname)) parts.push('曾贴过我');
+      if (revenge.has(ownerName)) parts.push('曾贴过我');
       parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
     }
     const cd = cooldownSeconds(car, s);
-    if (cd > 0) parts.push('冷却中 ' + cd + 's');
+    if (cd > 0) parts.push('冷却中 ' + fmtCooldownSec(cd));
     return slotLabel(s) + '（' + parts.join(' · ') + '）';
   };
   const target = fixedSlot
@@ -1122,7 +1307,9 @@ function openParkModal(carId, slotId) {
     const cd = cooldownSeconds(car, slot);
     const minuteRate = car.model.multiplier * baseRate;
     $('#park-estimate').textContent = cd > 0
-      ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
+      ? (slot.ownerId === me.id
+        ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
+        : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
       : slot.ownerId === me.id ? '自家车位无收益'
         : minuteRate.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 金币 / 分钟 · 最多 8 小时';
   }
@@ -1209,7 +1396,10 @@ async function refreshVehicleDetail() {
       const slot = state.slots.find(slot => slot.id === current.slotId);
       ticketRule = state.ticketRule;
       updateVehicleDetail(slot);
-      if (slot?.car?.id !== current.carId) return;
+      if (slot?.car?.id !== current.carId) {
+        scheduleRefresh();
+        return;
+      }
       const next = slot.car.ticketPenalty?.refreshInMs;
       if ($('#ticket-quote-amount') && Number.isFinite(next)) delay = Math.min(delay, next + 120);
     }
@@ -1260,9 +1450,8 @@ function openVehicleDetails(slot) {
     reportBtn.disabled = true;
     try {
       const d = await api('/api/report', { method: 'POST', body: { slotId: slot.id, carId: car.id } });
-      closeModal();
       toast('举报成功，车主罚款 ' + d.fine.toLocaleString('zh-CN') + ' 已充公；今日剩余举报次数 ' + d.creditsLeft);
-      scheduleRefresh();
+      finishMovement(d.event);
     } catch (err) { toast(err.message, true); reportBtn.disabled = false; }
   };
 
@@ -1355,12 +1544,12 @@ function bind() {
       toast(isNew && !pinSetupMode ? '欢迎加入，先去抢个车位吧' : '欢迎回来');
     } catch (err) {
       if (err.message === 'NEED_PIN_SETUP') {
-        // 老玩家首次在新环境登录：锁定昵称，转入补设 PIN 模式
+        // 老玩家首次在新环境登录：锁定用户名，转入补设 PIN 模式
         pinSetupMode = true;
-        $('#form-enter input[name="nickname"]').readOnly = true;
+        $('#form-enter input[name="username"]').readOnly = true;
         $('#form-enter input[name="inviteCode"]').closest('label').classList.add('hidden');
         pinLabel.focus();
-        authMsg('该昵称首次在此设备登录，请设置 4 位 PIN 后进入');
+        authMsg('该用户名首次在此设备登录，请设置 4 位 PIN 后进入');
         return;
       }
       authMsg(err.message);
@@ -1433,8 +1622,17 @@ function bind() {
 
   $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
     switchTab(b.dataset.tab);
-    if (b.dataset.tab === 'friends' || b.dataset.tab === 'market') scheduleRefresh();
+    if (Date.now() - lastLoadAt > 3000 || b.dataset.tab === 'friends' || b.dataset.tab === 'market') {
+      scheduleRefresh();
+    }
   });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) handleForegroundResume();
+  });
+  window.addEventListener('focus', handleForegroundResume);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) handleForegroundResume(); });
+  window.addEventListener('online', handleForegroundResume);
 
   $$('[data-market-filter]').forEach(button => {
     button.onclick = () => {
@@ -1475,6 +1673,9 @@ function bind() {
   document.addEventListener('click', async (e) => {
     const t = e.target;
     const visitPlayer = t.closest('[data-visit-player]');
+    const homeNoteBtn = t.closest('[data-home-note]');
+    const rankTabBtn = t.closest('[data-rank-tab]');
+    const ledgerTabBtn = t.closest('[data-ledger-tab]');
     const phraseBtn = t.closest('[data-phrase]');
     const sellCar = t.closest('[data-sell-car]');
     const toggleMute = t.closest('#btn-toggle-mute');
@@ -1487,12 +1688,21 @@ function bind() {
     const codeBox = t.closest('.code-box[data-code]');
     const settleBtn = t.closest('#adm-settle');
     const openAdmin = t.closest('#btn-open-admin');
-    const nickBtn = t.closest('#btn-nick');
+    const parkNameBtn = t.closest('#btn-park-name');
 
     if (visitPlayer) {
       closeModal();
       openParkingLot(visitPlayer.dataset.visitPlayer);
       scheduleRefresh();
+    } else if (homeNoteBtn) {
+      homeNoteTab = homeNoteBtn.dataset.homeNote;
+      renderParkingLot(friendLots());
+    } else if (rankTabBtn) {
+      rankTab = rankTabBtn.dataset.rankTab;
+      renderRank();
+    } else if (ledgerTabBtn) {
+      ledgerTab = ledgerTabBtn.dataset.ledgerTab;
+      renderLedger();
     } else if (phraseBtn) {
       const input = $(phraseBtn.dataset.phraseTarget);
       if (input) {
@@ -1537,13 +1747,14 @@ function bind() {
         toast('全员结算完成');
         await refreshAdminView();
       } catch (err) { toast(err.message, true); }
-    } else if (nickBtn) {
+    } else if (parkNameBtn) {
       try {
-        const d = await api('/api/me/nickname', { method: 'POST', body: { nickname: $('#new-nick').value } });
+        const d = await api('/api/me/park-name', { method: 'POST', body: { parkName: $('#new-park-name').value } });
         me = d.player;
         updateHeader();
         renderSettings();
-        toast('昵称已修改');
+        toast(me.parkName ? '停车场名称已改为「' + me.parkName + '」' : '已恢复默认停车场名称');
+        scheduleRefresh();
       } catch (err) { toast(err.message, true); }
     }
   });

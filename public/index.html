@@ -21,7 +21,7 @@
 
     <form id="form-enter" class="auth-form">
       <label>邀请码（新朋友填）<input name="inviteCode" placeholder="老朋友留空即可"></label>
-      <label>昵称<input name="nickname" maxlength="12" placeholder="输入昵称" required></label>
+      <label>用户名（注册后固定不可改）<input name="username" maxlength="12" placeholder="输入用户名" required></label>
       <label id="pin-label">PIN<input name="pin" type="password" inputmode="numeric" maxlength="4" placeholder="4 位数字；新朋友在此设定你的 PIN" required></label>
       <button type="submit" class="primary" id="enter-btn">进入</button>
     </form>
@@ -32,7 +32,7 @@
     </form>
 
     <div id="auth-msg" class="msg"></div>
-    <p class="tip">新朋友填一次邀请码，以后输入昵称就能进。别用公共 WiFi。</p>
+    <p class="tip">新朋友填一次邀请码，用户名固定不可修改，停车场名称进入后可随时改。别用公共 WiFi。</p>
   </div>
 </div>
 
@@ -86,7 +86,14 @@
             <p class="lot-car-total"><span>待结算总收益</span><span><strong id="home-car-income">0</strong> 金币</span></p>
             <div id="home-cars"></div>
           </div>
-          <div class="lot-side-card" id="lot-messages"><h2>最近留言</h2><div id="home-messages"></div></div>
+          <div class="lot-side-card" id="lot-messages">
+            <div class="side-card-tabs" role="tablist" aria-label="车场记录">
+              <button type="button" class="sub-tab active" data-home-note="messages" role="tab" aria-selected="true">最近留言</button>
+              <button type="button" class="sub-tab" data-home-note="history" role="tab" aria-selected="false">来访记录</button>
+            </div>
+            <div id="home-messages"></div>
+            <div id="home-history" class="hidden"></div>
+          </div>
           <div class="lot-side-card" id="lot-feed-card"><h2>朋友圈动态</h2><div id="home-feed"></div></div>
         </aside>
       </div>
