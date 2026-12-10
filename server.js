@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { openStore } = require('./storage');
+const { RELEASES } = require('./releases');
 
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -883,6 +884,7 @@ function managePlayers(res, action, playerIds, body) {
         } else {
           db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
           db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
+          db.run('DELETE FROM meta WHERE key = ?', 'releaseSeen:' + player.id);
           db.run('UPDATE feed SET actorId = NULL WHERE actorId = ?', player.id);
           db.run('UPDATE feed SET targetId = NULL WHERE targetId = ?', player.id);
           db.run('UPDATE invites SET usedBy = NULL WHERE usedBy = ?', player.id);
@@ -1110,6 +1112,31 @@ async function handleApi(req, res, url) {
     const lastSeenAt = Date.now();
     db.run('UPDATE players SET lastSeenAt = ? WHERE id = ?', lastSeenAt, player.id);
     return ok(res, { lastSeenAt });
+  }
+
+  if (pathname === '/api/announcement' && method === 'GET') {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const latest = RELEASES[0] || null;
+    const seenVersion = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
+    return ok(res, {
+      latest,
+      history: RELEASES,
+      seenVersion,
+      shouldShow: Boolean(latest && seenVersion !== latest.version)
+    });
+  }
+
+  if (pathname === '/api/announcement/seen' && method === 'POST') {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const reqVersion = String(b.version || RELEASES[0]?.version || '').trim();
+    if (!reqVersion || !RELEASES.some(r => r.version === reqVersion)) {
+      return fail(res, 400, '公告版本号无效');
+    }
+    db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, reqVersion);
+    return ok(res, { seenVersion: reqVersion });
   }
 
   if (pathname === '/api/me/expand-fleet' && method === 'POST') {

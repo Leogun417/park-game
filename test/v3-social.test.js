@@ -164,3 +164,34 @@ test('每周一朋友局小报自动生成并在 48 小时内置顶展示', asyn
   assert.equal(feedRes.list[1].id, 'f_later');
   assert.equal(feedRes.list[1].pinned, false);
 });
+
+test('版本更新公告：首次上线提示、已读后不再弹出、发新版自动复用再弹出', async t => {
+  const { request, players: [a, b], db } = await game(t);
+
+  // 首次查询：应返回最新公告且 shouldShow = true
+  const first = await request('announcement', a.token);
+  assert.equal(first.shouldShow, true);
+  assert.equal(first.seenVersion, '');
+  assert.ok(first.latest && first.latest.version);
+  assert.ok(first.latest.sections.length >= 3);
+  assert.ok(Array.isArray(first.history) && first.history.length >= 1);
+
+  // 非法版本号被拒绝
+  await request('announcement/seen', a.token, { version: '99.99.99' }, 400);
+
+  // 标记已读后，再次查询 shouldShow = false（且不影响其他玩家 B）
+  const ack = await request('announcement/seen', a.token, { version: first.latest.version });
+  assert.equal(ack.seenVersion, first.latest.version);
+  const secondA = await request('announcement', a.token);
+  assert.equal(secondA.shouldShow, false);
+  assert.equal(secondA.seenVersion, first.latest.version);
+
+  const firstB = await request('announcement', b.token);
+  assert.equal(firstB.shouldShow, true);
+
+  // 模拟玩家历史上只读过旧版 2.9.0 -> 当前最新版应重新弹出
+  db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + a.player.id, '2.9.0');
+  const upgradedA = await request('announcement', a.token);
+  assert.equal(upgradedA.shouldShow, true);
+  assert.equal(upgradedA.seenVersion, '2.9.0');
+});

@@ -37,6 +37,8 @@ let marketFilter = 'all';
 let friendsFilter = 'vacancy';
 let muted = localStorage.getItem('q_muted') === '1';
 let briefingShown = false;
+let announcementState = null;
+let announcementChecked = false;
 let modalCloseHook = null;
 let activeLotOwnerId = '';
 let refreshTimer = 0;
@@ -149,6 +151,8 @@ function localLogout() {
   ledgerTab = 'ledger';
   feed = [];
   briefingShown = false;
+  announcementState = null;
+  announcementChecked = false;
   $('#app').classList.add('hidden');
   $('#admin-page').classList.add('hidden');
   $('#auth').classList.remove('hidden');
@@ -168,7 +172,7 @@ async function enterApp() {
   await loadAll();
   connectSse();
   startLightPoll();
-  checkBriefing();
+  checkAnnouncementAndBriefing();
 }
 
 function startLightPoll() {
@@ -1067,6 +1071,10 @@ function renderSettings() {
     (muted ? '当前：已静音（点击开启进出场提示音）' : '当前：已开启（停车与离场播放提示音）') + '</div>' +
     '<div class="actions"><button type="button" class="btn" id="btn-toggle-mute">' +
     (muted ? '开启音效' : '关闭音效') + '</button></div></div>' +
+    '<div class="card" style="max-width:460px;margin-top:12px">' +
+    '<div class="title">版本与更新公告</div>' +
+    '<div class="sub">' + (announcementState?.latest ? '当前版本 v' + esc(announcementState.latest.version) + ' · ' + esc(announcementState.latest.date) : '随时查看最新玩法说明与更新内容') + '</div>' +
+    '<div class="actions"><button type="button" class="btn" id="btn-view-announcement">📜 查看更新公告</button></div></div>' +
     (adminToken ? '<div class="card" style="max-width:460px;margin-top:12px"><div class="title">管理台</div>' +
       '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
       '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
@@ -1246,6 +1254,72 @@ function closeModal() {
 
 async function markBriefingSeen() {
   try { await api('/api/me/seen', { method: 'POST', body: {} }); } catch { /* ignore */ }
+}
+
+async function markAnnouncementSeen(version) {
+  if (!version) return;
+  try {
+    await api('/api/announcement/seen', { method: 'POST', body: { version } });
+    if (announcementState) {
+      announcementState.seenVersion = version;
+      announcementState.shouldShow = false;
+    }
+  } catch { /* ignore */ }
+}
+
+function renderReleaseSections(rel) {
+  return (rel.sections || []).map(sec =>
+    '<div class="release-section"><h3>' + esc(sec.heading) + '</h3><ul>' +
+    (sec.items || []).map(line => '<li>' + esc(line) + '</li>').join('') +
+    '</ul></div>'
+  ).join('');
+}
+
+function openAnnouncementModal(rel, history = [], options = {}) {
+  if (!rel) return;
+  const past = (history || []).filter(item => item.version !== rel.version);
+  const historyHtml = past.length
+    ? '<details class="release-history"><summary>往期更新记录（' + past.length + '）</summary>' +
+      past.map(item =>
+        '<div class="release-past-item"><h4>v' + esc(item.version) + ' · ' + esc(item.title) +
+        ' <small>' + esc(item.date || '') + '</small></h4>' + renderReleaseSections(item) + '</div>'
+      ).join('') + '</details>'
+    : '';
+  const body =
+    '<div class="release-meta"><span class="badge hot">v' + esc(rel.version) + '</span>' +
+    (rel.date ? '<small>' + esc(rel.date) + '</small>' : '') +
+    (rel.subtitle ? '<span class="release-sub">' + esc(rel.subtitle) + '</span>' : '') + '</div>' +
+    '<div class="release-body">' + renderReleaseSections(rel) + historyHtml + '</div>' +
+    '<footer class="parking-dialog-footer"><p>后续可在「设置 → 查看更新公告」随时回看</p>' +
+    '<button type="button" class="dialog-action" id="announcement-ack">我知道了</button></footer>';
+  openModal(rel.title || '更新公告', body);
+  modalCloseHook = () => {
+    if (options.markSeenOnClose) markAnnouncementSeen(rel.version);
+    if (options.onAfterClose) options.onAfterClose();
+  };
+  $('#announcement-ack').onclick = closeModal;
+}
+
+async function checkAnnouncementAndBriefing() {
+  if (!token) return;
+  if (announcementChecked) {
+    checkBriefing();
+    return;
+  }
+  announcementChecked = true;
+  try {
+    const d = await api('/api/announcement');
+    announcementState = d;
+    if (currentTab === 'settings') renderSettings();
+    if (d.shouldShow && d.latest) {
+      openAnnouncementModal(d.latest, d.history || [], {
+        markSeenOnClose: true,
+        onAfterClose: () => checkBriefing()
+      });
+      return;
+    }
+  } catch { /* ignore */ }
+  checkBriefing();
 }
 
 function openBriefingModal(b) {
@@ -1965,6 +2039,7 @@ function bind() {
     const phraseBtn = t.closest('[data-phrase]');
     const sellCar = t.closest('[data-sell-car]');
     const toggleMute = t.closest('#btn-toggle-mute');
+    const viewAnnouncement = t.closest('#btn-view-announcement');
     const parkCar = t.closest('[data-park-car]');
     const sceneSlot = t.closest('[data-scene-slot]');
     const detail = t.closest('[data-car-details]');
@@ -2015,6 +2090,13 @@ function bind() {
       muted = !muted;
       syncMuteUi();
       toast(muted ? '已开启静音模式' : '已开启音效');
+    } else if (viewAnnouncement) {
+      try {
+        const d = announcementState || await api('/api/announcement');
+        announcementState = d;
+        if (!d.latest) return toast('暂无更新公告');
+        openAnnouncementModal(d.latest, d.history || [], { markSeenOnClose: d.shouldShow });
+      } catch (err) { toast(err.message, true); }
     } else if (codeBox) {
       copyCode(codeBox.dataset.code);
     } else if (openAdmin) {

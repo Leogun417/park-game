@@ -1268,6 +1268,49 @@ td .btn { padding: 4px 9px; }
   font-size: 10px;
   font-weight: 700;
 }
+.release-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.release-sub { color: var(--brand-dark); font-weight: 600; }
+.release-body {
+  max-height: min(56vh, 420px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.release-section {
+  padding: 9px 11px;
+  margin-bottom: 9px;
+  border-radius: 9px;
+  background: #f8f7f2;
+  border: 1px solid var(--line);
+}
+.release-section h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--brand-dark);
+}
+.release-section ul {
+  margin: 0;
+  padding-left: 17px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.release-section li + li { margin-top: 4px; }
+.release-history {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.release-history summary { cursor: pointer; font-weight: 600; }
+.release-past-item { margin-top: 8px; }
+.release-past-item h4 { margin: 0 0 6px; font-size: 12.5px; color: var(--ink); }
 
 @media (max-width: 800px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
