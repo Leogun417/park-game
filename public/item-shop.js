@@ -1,0 +1,21 @@
+import { escapeMarkup as esc } from './parking-scene.js';
+export function renderItemShop(shop, coins) {
+    const items = shop.items || [];
+    const summary = '当前主力车队基准产值 E = ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' · 道具价格按车队实力动态锚定';
+    const cards = items.map(it => {
+        const periodText = it.period === 'week' ? '本周剩余 ' : '今日剩余 ';
+        const fullBag = it.qty >= it.bagCap;
+        const limitOut = it.remainingLimit <= 0;
+        const lackCoins = coins < it.price;
+        const disabled = fullBag || limitOut || lackCoins;
+        const reason = fullBag ? '背包已满' : limitOut ? '限购已满' : lackCoins ? '金币不足' : '购买';
+        return '<div class="card shop-item-card"><div class="title"><span>' + esc(it.icon) + ' ' + esc(it.name) + '</span>' +
+            '<span class="badge ' + (it.qty ? 'idle' : '') + '">背包 ' + it.qty + '/' + it.bagCap + '</span></div>' +
+            '<p class="shop-item-desc">' + esc(it.summary) + '</p>' +
+            '<div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
+            '<span>' + periodText + '<b>' + it.remainingLimit + '/' + it.limit + '</b></span></div>' +
+            '<div class="actions"><button type="button" class="btn primary" data-buy-item="' + esc(it.id) + '"' +
+            (disabled ? ' disabled' : '') + '>' + reason + '</button></div></div>';
+    }).join('') || '<p class="empty-state">暂无道具</p>';
+    return { summary, cards };
+}
