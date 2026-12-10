@@ -1328,6 +1328,36 @@ td .btn { padding: 4px 9px; }
   border-color: #f59e0b80;
   background: linear-gradient(180deg, #fffdf5, #fffbeb);
 }
+.formula-box {
+  margin: 8px 0 12px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #f8f7f2;
+  font-size: 12px;
+  color: var(--ink);
+}
+.formula-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--brand-dark);
+}
+.formula-lines {
+  margin-top: 7px;
+  display: grid;
+  gap: 5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.formula-lines p { margin: 0; }
+.formula-lines b { color: var(--ink); }
+.formula-lines code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #eceae0;
+  color: var(--brand-dark);
+  font-size: 11px;
+}
 
 @media (max-width: 800px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
