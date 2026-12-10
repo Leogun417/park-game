@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 抢车位 · 朋友局 生产服务器发布脚本
+# 抢车位 · 朋友局 生产服务器发布脚本（同时兼容 Docker node:22-alpine 与宿主机 Node 22+）
 # 安装位置建议：/usr/local/bin/deploy-park-game（chmod 755）
 # 调用方式：/usr/local/bin/deploy-park-game incoming/park-game-<sha>.tar.gz
 
 APP_DIR="${APP_DIR:-/opt/park-game}"
 SERVICE_NAME="${SERVICE_NAME:-parkgame}"
+DOCKER_CONTAINER="${DOCKER_CONTAINER:-parkgame}"
 BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backup}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
@@ -14,11 +15,6 @@ KEEP_BACKUPS="${KEEP_BACKUPS:-15}"
 
 if [ $# -ne 1 ]; then
   echo "Usage: $0 incoming/park-game-<sha>.tar.gz" >&2
-  exit 1
-fi
-
-if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
-  echo "Error: node binary not found in PATH" >&2
   exit 1
 fi
 
@@ -47,6 +43,16 @@ if [ ! -d "$APP_DIR" ]; then
   exit 1
 fi
 
+host_node_major() {
+  if [ -n "$NODE_BIN" ] && [ -x "$NODE_BIN" ]; then
+    "$NODE_BIN" -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0
+  else
+    echo 0
+  fi
+}
+
+HOST_NODE_MAJOR="$(host_node_major)"
+
 STAGE_DIR="$(mktemp -d)"
 ROLLBACK_DIR="$(mktemp -d)"
 cleanup() {
@@ -64,23 +70,29 @@ for req in server.js storage.js releases.js backup.js public/index.html public/a
   fi
 done
 
-"$NODE_BIN" --check "$STAGE_DIR/server.js"
-"$NODE_BIN" --check "$STAGE_DIR/storage.js"
-"$NODE_BIN" --check "$STAGE_DIR/releases.js"
-"$NODE_BIN" --check "$STAGE_DIR/backup.js"
-"$NODE_BIN" --check "$STAGE_DIR/public/app.js"
+if [ "$HOST_NODE_MAJOR" -ge 22 ]; then
+  "$NODE_BIN" --check "$STAGE_DIR/server.js"
+  "$NODE_BIN" --check "$STAGE_DIR/storage.js"
+  "$NODE_BIN" --check "$STAGE_DIR/releases.js"
+  "$NODE_BIN" --check "$STAGE_DIR/backup.js"
+  "$NODE_BIN" --check "$STAGE_DIR/public/app.js"
+else
+  echo "Host Node major=$HOST_NODE_MAJOR (<22); skipping host --check (verified in CI on Node 22)"
+fi
 
 echo "[2/6] Creating pre-deploy SQLite hot backup..."
-if [ -f "$APP_DIR/data/park.sqlite" ] && [ -f "$APP_DIR/backup.js" ]; then
-  mkdir -p "$BACKUP_DIR"
-  BACKUP_FILE="$BACKUP_DIR/pre-deploy-$(date +%F-%H%M%S).sqlite"
-  (cd "$APP_DIR" && "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_FILE")
-  echo "Backup saved: $BACKUP_FILE"
-  # 仅保留最近 N 份发布前热备
-  ls -1t "$BACKUP_DIR"/pre-deploy-*.sqlite 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f
+BACKUP_NAME="pre-deploy-$(date +%F-%H%M%S).sqlite"
+mkdir -p "$BACKUP_DIR"
+if [ "$HOST_NODE_MAJOR" -ge 22 ] && [ -f "$APP_DIR/data/park.sqlite" ] && [ -f "$APP_DIR/backup.js" ]; then
+  (cd "$APP_DIR" && "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_DIR/$BACKUP_NAME")
+  echo "Backup saved (host node): $BACKUP_DIR/$BACKUP_NAME"
+elif sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" test -f /app/data/park.sqlite 2>/dev/null; then
+  sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" node /app/backup.js "/app/backup/$BACKUP_NAME"
+  echo "Backup saved (docker exec): $BACKUP_DIR/$BACKUP_NAME"
 else
-  echo "Skip backup (no existing data/park.sqlite or backup.js)"
+  echo "Skip backup (no active park.sqlite found via host node or docker)"
 fi
+ls -1t "$BACKUP_DIR"/pre-deploy-*.sqlite 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | xargs -r rm -f || true
 
 echo "[3/6] Snapshotting current live code for rollback..."
 for f in server.js storage.js releases.js backup.js; do
@@ -107,9 +119,9 @@ rollback() {
     cp -a "$ROLLBACK_DIR/public" "$APP_DIR/public"
     rm -rf "$APP_DIR/public.failed"
   fi
-  sudo -n systemctl restart "$SERVICE_NAME" || true
+  sudo -n /usr/bin/systemctl restart "$SERVICE_NAME" || true
   echo "Rollback completed. Recent service logs:" >&2
-  sudo -n journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
+  sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
 }
 
 echo "[4/6] Swapping application files (preserving data/)..."
@@ -126,14 +138,14 @@ mv "$APP_DIR/public.new" "$APP_DIR/public"
 rm -rf "$APP_DIR/public.old"
 
 echo "[5/6] Restarting systemd service: $SERVICE_NAME..."
-if ! sudo -n systemctl restart "$SERVICE_NAME"; then
+if ! sudo -n /usr/bin/systemctl restart "$SERVICE_NAME"; then
   rollback
   exit 1
 fi
 
 echo "[6/6] Waiting for health check: $HEALTH_URL..."
 HEALTHY=0
-for i in $(seq 1 15); do
+for i in $(seq 1 20); do
   if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1; then
     HEALTHY=1
     break
