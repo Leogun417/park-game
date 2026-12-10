@@ -565,14 +565,17 @@ td .btn { padding: 4px 9px; }
   height: 100%;
   object-fit: cover;
 }
-.parking-bay {
+.parking-bay, .moving-car {
   position: absolute;
-  left: var(--bay-x);
-  top: var(--bay-y);
   width: 22%;
   height: 16%;
   transform: translate(-50%, -50%);
-  border: 2px solid #f9e8accf;
+  border: 2px solid transparent;
+}
+.parking-bay {
+  left: var(--bay-x);
+  top: var(--bay-y);
+  border-color: #f9e8accf;
   border-radius: 6px;
   background: #efe9c417;
   padding: 0;
@@ -606,23 +609,17 @@ td .btn { padding: 4px 9px; }
   width: 94%;
   height: 92%;
   object-fit: contain;
-  transform: rotate(var(--parked-heading));
   filter: drop-shadow(2px 3px 4px #101a14a8);
 }
 .bay-car.moving { visibility: hidden; }
 .moving-car {
-  position: absolute;
   z-index: 2;
-  width: 20%;
-  height: 13%;
-  object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(2px 3px 4px #101a14a8);
 }
 .parking-gate {
   position: absolute;
   right: 1%;
-  top: 50%;
+  top: var(--gate-y);
   transform: translateY(-50%);
   writing-mode: vertical-rl;
   padding: 5px 1px;

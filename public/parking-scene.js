@@ -1,12 +1,59 @@
-// 横版车位布局：上排 2 个，下排 1 个（适配横向车辆贴图，车头朝右下）
+const gate = [112, 76];
+const centeredCar = 'translate(-50%, -50%)';
+const leftFacingCar = centeredCar + ' scaleX(-1)';
 const slotLayouts = [
-    { x: 35, y: 44 },
-    { x: 65, y: 44 },
-    { x: 50, y: 63 },
+    {
+        bay: [35, 44], turn: [45, 79], exitControls: [[21, 79], [42, 44]],
+        entry: { alignX: 26, controls: [[22, 79], [29, 44]] }
+    },
+    {
+        bay: [65, 44], turn: [86, 76], exitControls: [[73, 76], [82, 44]],
+        entry: { alignX: 59, controls: [[75, 76], [77, 44]] }
+    },
+    {
+        bay: [50, 63], turn: [72, 76], exitControls: [[62, 76], [63, 63]],
+        entry: { alignX: 41, controls: [[61, 76], [55, 63]] }
+    },
 ];
-const roadY = 76;
-const gateX = 107;
-const parkedHeading = 0;
+function parkingMotion(layout, direction) {
+    const { bay, turn } = layout;
+    const entering = direction === 'in';
+    const [first, second] = entering ? layout.entry.controls : layout.exitControls;
+    const end = entering ? [layout.entry.alignX, bay[1]] : bay;
+    const route = [gate, [102, gate[1]], [turn[0] + 12, turn[1]], turn];
+    // Sample the bend; the browser then interpolates between adjacent positions.
+    for (let step = 1; step <= 16; step++) {
+        const t = step / 16;
+        const u = 1 - t;
+        const coordinate = (axis) => u ** 3 * turn[axis] +
+            3 * u ** 2 * t * first[axis] + 3 * u * t ** 2 * second[axis] + t ** 3 * end[axis];
+        route.push([coordinate(0), coordinate(1)]);
+    }
+    if (!entering)
+        route.reverse();
+    let distance = 0;
+    const frames = route.map(([x, y], index) => {
+        const [previousX, previousY] = route[Math.max(0, index - 1)];
+        // Translate vertical percentages into horizontal ones for the 3:2 scene.
+        distance += Math.hypot(x - previousX, (y - previousY) * 2 / 3);
+        return { left: x + '%', top: y + '%', distance };
+    });
+    const driveTime = Math.round(370 + distance * 12);
+    const pivotTime = entering ? 120 : 0;
+    const pullInTime = entering ? (bay[0] - end[0]) * 42 : 0;
+    const duration = driveTime + pivotTime + pullInTime;
+    const keyframes = frames.map(({ left, top, distance: offset }) => ({
+        left, top, offset: offset / distance * driveTime / duration,
+        ...(entering ? { transform: leftFacingCar } : {})
+    }));
+    if (entering) {
+        // Switch between the two full-width facings while stopped, without interpolating the mirror.
+        keyframes[keyframes.length - 1].easing = 'step-end';
+        keyframes.push({ left: end[0] + '%', top: end[1] + '%', transform: centeredCar,
+            offset: (driveTime + pivotTime) / duration, easing: 'ease-out' }, { left: bay[0] + '%', top: bay[1] + '%', transform: centeredCar, offset: 1 });
+    }
+    return { keyframes, duration };
+}
 export function escapeMarkup(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char);
 }
@@ -29,7 +76,7 @@ export class ParkingScene {
       </div>
       <div class="parking-details"></div>`;
         this.stage = root.querySelector('.parking-stage');
-        this.stage.style.setProperty('--parked-heading', parkedHeading + 'deg');
+        this.stage.style.setProperty('--gate-y', gate[1] + '%');
         this.bays = root.querySelector('.parking-bays');
         this.details = root.querySelector('.parking-details');
     }
@@ -43,8 +90,7 @@ export class ParkingScene {
             this.ownerId = ownerId;
         }
         const occupied = slots.map(slot => {
-            const layout = slotLayouts[slot.index];
-            const x = layout.x, y = layout.y;
+            const [x, y] = slotLayouts[slot.index].bay;
             const car = slot.car;
             const number = String(slot.index + 1).padStart(2, '0');
             const title = car ? `${car.ownerNickname}的${car.model.name}` : '空车位';
@@ -74,8 +120,7 @@ export class ParkingScene {
     }
     play(event) {
         const layout = slotLayouts[event.slotIndex];
-        const x = layout.x, bayY = layout.y;
-        if (event.lotOwnerId !== this.ownerId || x === undefined || this.played.has(event.id) ||
+        if (event.lotOwnerId !== this.ownerId || !layout || this.played.has(event.id) ||
             matchMedia('(prefers-reduced-motion: reduce)').matches)
             return;
         this.played.add(event.id);
@@ -90,28 +135,17 @@ export class ParkingScene {
             previous.animation.cancel();
             previous.sprite.remove();
         }
-        const sprite = document.createElement('img');
+        const sprite = document.createElement('span');
         sprite.className = 'moving-car';
         sprite.dataset.direction = event.direction;
-        sprite.src = event.model.image;
-        sprite.alt = '';
+        const image = document.createElement('img');
+        image.className = 'bay-car';
+        image.src = event.model.image;
+        image.alt = '';
+        sprite.append(image);
         this.stage.append(sprite);
-        // 车辆贴图车头始终朝右：全程纯平移，无旋转无变形
-        // 入库：车从右侧出入口沿车位所在高度平移倒车进入；出库：直接平移开走
-        const driveTime = Math.round((gateX - x) * 12);
-        const duration = driveTime;
-        const point = (left, top, angle, elapsed, easing = 'linear') => ({ left: left + '%', top: top + '%', transform: `translate(-50%, -50%) rotate(${angle}deg)`,
-            offset: elapsed / duration, easing });
-        const motion = event.direction === 'in'
-            ? [
-                point(gateX, bayY, 0, 0, 'ease-out'),
-                point(x, bayY, 0, duration)
-            ]
-            : [
-                point(x, bayY, 0, 0, 'ease-in'),
-                point(gateX, bayY, 0, duration)
-            ];
-        const animation = sprite.animate(motion, { duration, fill: 'both' });
+        const { keyframes, duration } = parkingMotion(layout, event.direction);
+        const animation = sprite.animate(keyframes, { duration, easing: 'ease-in-out', fill: 'both' });
         this.movements.set(event.slotId, { animation, sprite });
         this.toggleParkedCar(event.slotId, true);
         const clean = () => {
