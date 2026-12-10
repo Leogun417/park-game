@@ -14,6 +14,7 @@ let rank = [];
 let ledger = [];
 let messages = [];
 let overview = null;
+const adminSelected = new Set();
 let es = null;
 let currentTab = 'home';
 let activeLotOwnerId = '';
@@ -83,6 +84,7 @@ function switchTab(name) {
 function localLogout() {
   token = '';
   adminToken = '';
+  adminSelected.clear();
   localStorage.removeItem('q_token');
   localStorage.removeItem('q_admin_token');
   if (es) { es.close(); es = null; }
@@ -166,8 +168,7 @@ async function loadAdmin() {
 
 // 管理台可见时刷新管理数据，否则刷新玩家数据
 function refreshAdminView() {
-  if ($('#admin-page').classList.contains('hidden')) loadAll();
-  else loadAdmin();
+  return $('#admin-page').classList.contains('hidden') ? loadAll() : loadAdmin();
 }
 
 // ---------------- 管理台（独立于玩家账号） ----------------
@@ -189,7 +190,7 @@ function hideAdminPage() {
   }
 }
 
-async function copyCode(code) {
+async function copyCode(code, message = '已复制邀请码') {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(code);
@@ -203,7 +204,7 @@ async function copyCode(code) {
       document.execCommand('copy');
       document.body.removeChild(ta);
     }
-    toast('已复制 ' + code);
+    toast(message);
   } catch (e) {
     toast('复制失败，请长按选中手动复制', true);
   }
@@ -235,6 +236,8 @@ function connectSse() {
         (d.fine ? '，罚款 -' + d.fine.toLocaleString('zh-CN') : '') + (d.message ? ' · ' + d.message : ''));
     } else if (d.type === 'adjust') {
       toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
+    } else if (d.type === 'gift') {
+      toast('收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库');
     }
     scheduleRefresh();
   };
@@ -441,24 +444,55 @@ function renderSettings() {
     (canChange ? '' : '<div class="sub" style="margin-top:8px">冷却中，暂时不能修改</div>') +
     '</div>' +
     (adminToken ? '<div class="card" style="max-width:460px"><div class="title">管理台</div>' +
-      '<div class="sub">生成邀请码、调整金币、强制结算</div>' +
+      '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
       '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
+}
+
+const ADMIN_ACTIONS = [
+  { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
+  { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值。同款持有上限也适用于赠送。' },
+  { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
+  { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
+  { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
+  { id: 'delete', label: '删除账号', hint: '永久删除所选玩家的账号、金币、车辆、车位、流水和登录态。' }
+];
+
+function adminActionOptions(placeholder) {
+  return '<option value="">' + esc(placeholder) + '</option>' +
+    ADMIN_ACTIONS.map(action => '<option value="' + action.id + '">' + action.label + '</option>').join('');
+}
+
+function syncAdminSelection() {
+  const total = overview?.players.length || 0;
+  const checked = adminSelected.size;
+  const selectAll = $('#adm-select-all');
+  if (selectAll) {
+    selectAll.checked = total > 0 && checked === total;
+    selectAll.indeterminate = checked > 0 && checked < total;
+  }
+  $('#adm-selection').textContent = '已选 ' + checked + ' 位玩家';
+  const action = $('#adm-batch-action');
+  action.disabled = !checked;
+  $('#adm-batch-open').disabled = !checked || !action.value;
 }
 
 function renderAdminPage() {
   const codesBox = $('#adm-codes');
   const playersBox = $('#adm-players');
   if (!overview) {
+    adminSelected.clear();
+    $('#adm-copy-unused').disabled = true;
     codesBox.innerHTML = '<div class="empty-state">加载中…</div>';
     playersBox.innerHTML = '<div class="empty-state">加载中…</div>';
+    syncAdminSelection();
     return;
   }
 
   const all = overview.invites || [];
   const unused = all.filter(i => !i.usedBy);
-  const used = all.filter(i => i.usedBy);
   $('#adm-unused').textContent = unused.length;
-  $('#adm-used').textContent = used.length;
+  $('#adm-used').textContent = all.length - unused.length;
+  $('#adm-copy-unused').disabled = !unused.length;
 
   // 新的排前面，最多渲染 200 个避免 DOM 膨胀
   const shown = all.slice(-200).reverse();
@@ -467,21 +501,101 @@ function renderAdminPage() {
       ' title="' + (i.usedBy ? '已被使用' : '点击复制') + '">' + esc(i.code) + '</span>').join('')
     : '<div class="empty-state">还没有邀请码，点上面「生成邀请码」</div>';
 
-  let html = '<table><thead><tr><th>昵称</th><th>金币</th><th>车</th><th>占车位</th><th>调整</th><th>重置</th></tr></thead><tbody>';
-  (overview.players || []).forEach(p => {
-    html += '<tr><td>' + esc(p.nickname) + '</td><td>' + p.coins + '</td><td>' + p.carCount + '</td><td>' + p.usedSlots + '/3</td>' +
-      '<td><input class="inline-input adm-amount" data-pid="' + p.id + '" type="number" value="100" style="width:70px">' +
-      ' <button class="btn adm-adjust" data-pid="' + p.id + '">+</button>' +
-      ' <button class="btn adm-adjust" data-pid="' + p.id + '" data-neg="1">−</button></td>' +
-      '<td><button class="btn adm-resetpin" data-pid="' + p.id + '">重置PIN</button> ' +
-      '<button class="btn danger adm-reset" data-pid="' + p.id + '">重置</button> ' +
-      '<button class="btn danger adm-delete" data-pid="' + p.id + '" data-nick="' + p.nickname + '">删除</button></td></tr>';
-  });
-  if (!overview.players || !overview.players.length) {
-    html += '<tr><td colspan="6" class="sub">还没有玩家</td></tr>';
+  const players = overview.players || [];
+  const activeIds = new Set(players.map(p => p.id));
+  for (const id of adminSelected) {
+    if (!activeIds.has(id)) adminSelected.delete(id);
   }
-  html += '</tbody></table>';
-  playersBox.innerHTML = html;
+  if (!players.length) {
+    playersBox.innerHTML = '<div class="empty-state">还没有玩家</div>';
+  } else {
+    const options = adminActionOptions('选择操作');
+    playersBox.innerHTML = '<table><thead><tr>' +
+      '<th><input type="checkbox" id="adm-select-all" aria-label="全选玩家"></th>' +
+      '<th>昵称</th><th>金币</th><th>车辆</th><th>占车位</th><th>操作</th></tr></thead><tbody>' +
+      players.map(p => '<tr><td><input type="checkbox" data-admin-player="' + esc(p.id) +
+        '" aria-label="选择 ' + esc(p.nickname) + '"' + (adminSelected.has(p.id) ? ' checked' : '') + '></td>' +
+        '<td>' + esc(p.nickname) + '</td><td>' + p.coins.toLocaleString('zh-CN') + '</td><td>' +
+        p.carCount + '</td><td>' + p.usedSlots + '/3</td>' +
+        '<td><select class="admin-row-action" data-admin-row="' + esc(p.id) + '" aria-label="' +
+        esc(p.nickname) + '的管理操作">' + options + '</select></td></tr>').join('') +
+      '</tbody></table>';
+  }
+  syncAdminSelection();
+}
+
+function openAdminAction(actionId, playerIds) {
+  const action = ADMIN_ACTIONS.find(item => item.id === actionId);
+  const players = overview?.players.filter(p => playerIds.has(p.id)) || [];
+  if (!action || !players.length) return;
+  const isDelete = actionId === 'delete';
+  const isGift = actionId === 'gift';
+  const giftModels = overview.models || [];
+  const expected = isDelete ? (players.length === 1 ? players[0].nickname : '确认删除') : '';
+  let fields = '';
+  if (actionId === 'adjust') {
+    fields = '<label class="dialog-field">每人调整金币<input type="number" name="amount" step="1" ' +
+      'placeholder="正数加金币，负数扣金币" required></label>';
+  } else if (isGift) {
+    fields = '<label class="dialog-field">车型<select name="modelId" required>' +
+      '<option value="">请选择车型</option>' + giftModels.map(model =>
+        '<option value="' + esc(model.id) + '">' + esc(model.name) + '</option>').join('') +
+      '</select></label><div class="admin-gift-preview hidden"></div>' +
+      '<label class="dialog-field">每人赠送数量<input type="number" name="quantity" min="1" max="' +
+      overview.maxPerModel + '" step="1" value="1" required></label>';
+  } else if (isDelete) {
+    fields = '<label class="dialog-field">输入「' + esc(expected) +
+      '」确认删除<input name="confirmation" autocomplete="off" required></label>';
+  }
+
+  openModal(action.label, '<form id="admin-action-form">' +
+    '<p class="admin-action-recipients">对象（' + players.length + ' 位）：' +
+    players.map(p => esc(p.nickname)).join('、') + '</p>' +
+    '<p class="admin-action-hint">' + action.hint + '</p>' + fields +
+    '<p id="admin-action-error" class="msg hidden" role="alert"></p>' +
+    '<footer class="parking-dialog-footer"><button class="dialog-action' +
+    (isDelete || actionId === 'reset' ? ' danger' : '') + '">确认' + action.label + '</button></footer></form>');
+
+  const form = $('#admin-action-form');
+  const errorBox = $('#admin-action-error');
+  const showError = (message) => {
+    errorBox.textContent = message;
+    errorBox.classList.remove('hidden');
+  };
+  if (isGift) {
+    form.elements.modelId.onchange = (e) => {
+      const model = giftModels.find(item => item.id === e.target.value);
+      const preview = form.querySelector('.admin-gift-preview');
+      preview.innerHTML = model ? carImg(model, 'admin-gift-car', true) + '<strong>' + esc(model.name) + '</strong>' : '';
+      preview.classList.toggle('hidden', !model);
+    };
+  }
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    errorBox.classList.add('hidden');
+    const body = { action: actionId, playerIds: players.map(p => p.id) };
+    if (isDelete && form.elements.confirmation.value.trim() !== expected) {
+      showError('确认内容不匹配');
+      return;
+    }
+    if (actionId === 'adjust') body.amount = Number(form.elements.amount.value);
+    if (isGift) {
+      body.modelId = form.elements.modelId.value;
+      body.quantity = Number(form.elements.quantity.value);
+    }
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const result = await api('/api/admin/players/batch', { method: 'POST', body });
+      if (form.isConnected) closeModal();
+      toast(isGift ? '已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆车' :
+        action.label + '完成 · ' + result.count + ' 位玩家');
+      await refreshAdminView();
+    } catch (error) {
+      button.disabled = false;
+      showError(error.message);
+    }
+  };
 }
 
 // ---------------- 弹窗 ----------------
@@ -726,6 +840,7 @@ function bind() {
     btn.disabled = true;
     try {
       const d = await api('/api/admin/login', { method: 'POST', body });
+      adminSelected.clear();
       adminToken = d.token;
       localStorage.setItem('q_admin_token', adminToken);
       e.target.reset();
@@ -738,9 +853,36 @@ function bind() {
     }
   };
 
+  $('#adm-batch-action').innerHTML = adminActionOptions('选择批量操作');
+  $('#adm-batch-action').onchange = syncAdminSelection;
+  $('#adm-batch-open').onclick = () => openAdminAction($('#adm-batch-action').value, adminSelected);
+  $('#adm-copy-unused').onclick = () => {
+    const codes = overview.invites.filter(item => !item.usedBy).map(item => item.code);
+    copyCode(codes.join('\n'), '已复制 ' + codes.length + ' 个未用邀请码');
+  };
+  $('#adm-players').onchange = (event) => {
+    const field = event.target;
+    if (field.id === 'adm-select-all') {
+      adminSelected.clear();
+      for (const checkbox of $$('[data-admin-player]')) {
+        checkbox.checked = field.checked;
+        if (field.checked) adminSelected.add(checkbox.dataset.adminPlayer);
+      }
+    } else if (field.matches('[data-admin-player]')) {
+      if (field.checked) adminSelected.add(field.dataset.adminPlayer);
+      else adminSelected.delete(field.dataset.adminPlayer);
+    } else if (field.matches('[data-admin-row]')) {
+      const action = field.value;
+      field.value = '';
+      openAdminAction(action, new Set([field.dataset.adminRow]));
+    }
+    syncAdminSelection();
+  };
+
   $('#btn-admin-back').onclick = hideAdminPage;
 
   $('#btn-admin-logout').onclick = async () => {
+    adminSelected.clear();
     try { await api('/api/admin/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
     adminToken = '';
     localStorage.removeItem('q_admin_token');
@@ -769,8 +911,6 @@ function bind() {
     const buy = t.closest('[data-buy]');
     const gen = t.closest('#adm-gen');
     const codeBox = t.closest('.code-box[data-code]');
-    const adjust = t.closest('.adm-adjust');
-    const reset = t.closest('.adm-reset');
     const settleBtn = t.closest('#adm-settle');
     const openAdmin = t.closest('#btn-open-admin');
     const nickBtn = t.closest('#btn-nick');
@@ -801,45 +941,10 @@ function bind() {
         toast('生成 ' + d.codes.length + ' 个邀请码');
         await loadAdmin();
       } catch (err) { toast(err.message, true); }
-    } else if (adjust) {
-      try {
-        const pid = adjust.dataset.pid;
-        const input = document.querySelector('.adm-amount[data-pid="' + pid + '"]');
-        const val = Math.abs(Number(input.value) || 0);
-        const amount = adjust.dataset.neg ? -val : val;
-        await api('/api/admin/players/' + pid + '/adjust', { method: 'POST', body: { amount } });
-        toast('已调整 ' + amount);
-        await refreshAdminView();
-      } catch (err) { toast(err.message, true); }
-    } else if (t.closest('.adm-resetpin')) {
-      const pinBtn = t.closest('.adm-resetpin');
-      if (!confirm('确认重置该玩家的 PIN？重置后他下次登录时需重新设置。')) return;
-      try {
-        await api('/api/admin/reset-pin', { method: 'POST', body: { playerId: pinBtn.dataset.pid } });
-        toast('PIN 已重置');
-      } catch (err) { toast(err.message, true); }
-    } else if (t.closest('.adm-delete')) {
-      const del = t.closest('.adm-delete');
-      const nick = del.dataset.nick;
-      const typed = prompt('危险操作！将永久删除账号「' + nick + '」的全部数据：\n金币、车辆、车位、流水、登录态，且不可恢复。\n如确认，请输入该玩家昵称：');
-      if (typed === null) return;
-      if (typed.trim() !== nick) { toast('昵称不匹配，已取消', true); return; }
-      try {
-        await api('/api/admin/players/' + del.dataset.pid + '/delete', { method: 'POST', body: {} });
-        toast('账号「' + nick + '」已删除');
-        await refreshAdminView();
-      } catch (err) { toast(err.message, true); }
-    } else if (reset) {
-      if (!confirm('确认重置该玩家？将清空金币、车辆和流水。')) return;
-      try {
-        await api('/api/admin/players/' + reset.dataset.pid + '/reset', { method: 'POST', body: {} });
-        toast('已重置');
-        await refreshAdminView();
-      } catch (err) { toast(err.message, true); }
     } else if (settleBtn) {
       try {
         await api('/api/admin/settle', { method: 'POST', body: {} });
-        toast('结算完成');
+        toast('全员结算完成');
         await refreshAdminView();
       } catch (err) { toast(err.message, true); }
     } else if (nickBtn) {

@@ -101,6 +101,7 @@
         <div class="actions">
           <input id="adm-count" class="inline-input" type="number" value="5" min="1" max="50">
           <button class="btn primary" id="adm-gen">生成邀请码</button>
+          <button class="btn" type="button" id="adm-copy-unused" disabled>复制未用邀请码</button>
         </div>
         <div class="sub" style="margin-top:10px">
           未使用 <b id="adm-unused">0</b> 个 · 已使用 <b id="adm-used">0</b> 个 · 30 天有效
@@ -108,13 +109,20 @@
         <div id="adm-codes" class="code-list"></div>
       </div>
 
-      <h2>玩家</h2>
-      <div class="card"><div id="adm-players"></div></div>
+      <h2>玩家管理</h2>
+      <div class="card">
+        <div class="admin-batch">
+          <span id="adm-selection" aria-live="polite">已选 0 位玩家</span>
+          <select id="adm-batch-action" aria-label="批量操作" disabled></select>
+          <button class="btn primary" id="adm-batch-open" type="button" disabled>批量执行</button>
+        </div>
+        <div class="admin-player-scroll" id="adm-players"></div>
+      </div>
 
       <h2>系统</h2>
       <div class="card">
         <div class="actions">
-          <button class="btn" id="adm-settle">立即结算一次</button>
+          <button class="btn" id="adm-settle">全员立即结算</button>
         </div>
         <div class="sub" style="margin-top:8px">正常每 1 分钟自动结算；单次停车 8 小时封顶。</div>
       </div>

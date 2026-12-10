@@ -94,11 +94,12 @@ export class ParkingScene {
             const car = slot.car;
             const number = String(slot.index + 1).padStart(2, '0');
             const title = car ? `${car.ownerNickname}的${car.model.name}` : '空车位';
-            return `<button type="button" class="parking-bay ${car ? 'occupied' : 'vacant'}"
+            return `<button type="button" class="parking-bay ${car ? 'occupied' : 'vacant'}${slot.index === 2 ? ' lower-bay' : ''}"
         style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
         <span class="parking-bay-number">${number}</span>
-        ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true)
+        ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
+                `<span class="bay-owner" aria-hidden="true">${escapeMarkup(car.ownerNickname)}</span>`
                 : '<span class="parking-bay-empty" aria-hidden="true">P</span>'}
       </button>`;
         }).join('');

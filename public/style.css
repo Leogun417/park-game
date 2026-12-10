@@ -450,6 +450,51 @@ td .btn { padding: 4px 9px; }
 
 /* ---- 独立管理台 ---- */
 #admin-page main { max-width: 860px; }
+.admin-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #eef2e9;
+}
+#adm-selection { margin-right: auto; color: #315541; font-weight: 700; }
+.admin-batch select, .admin-row-action {
+  min-height: 32px;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid #d6dbcb;
+  border-radius: 7px;
+  background: #fff;
+  color: #26372d;
+  font: inherit;
+}
+.admin-player-scroll { overflow-x: auto; }
+.admin-player-scroll table { min-width: 430px; }
+.admin-player-scroll input[type="checkbox"] { accent-color: #315c45; }
+.admin-action-recipients, .admin-action-hint { margin: 0 0 12px; }
+.admin-action-recipients { font-weight: 700; overflow-wrap: anywhere; }
+.admin-action-hint { color: #486051; }
+#admin-action-form .dialog-field { margin-bottom: 10px; }
+#admin-action-form .parking-dialog-footer { justify-content: flex-end; }
+.admin-gift-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #e9efde;
+}
+.admin-gift-car { width: 100px; height: 58px; object-fit: contain; }
+#admin-action-error { margin: 10px 0 0; }
+@media (max-width: 520px) {
+  #adm-selection { flex-basis: 100%; }
+  .admin-batch select { flex: 1; min-width: 0; }
+  .admin-player-scroll th, .admin-player-scroll td { padding: 7px 6px; }
+}
 .code-list { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 .code-list .code-box {
   cursor: pointer;
@@ -611,7 +656,31 @@ td .btn { padding: 4px 9px; }
   object-fit: contain;
   filter: drop-shadow(2px 3px 4px #101a14a8);
 }
-.bay-car.moving { visibility: hidden; }
+.bay-owner {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  inline-size: max-content;
+  max-inline-size: calc(100% + 8px);
+  padding: 2px 6px;
+  border: 1px solid #f5e4b98a;
+  border-radius: 7px;
+  background: #263932f2;
+  color: #fff9e3;
+  font-size: clamp(10px, 1.6vw, 13px);
+  font-weight: 750;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  box-shadow: 0 2px 4px #192b24a8;
+  pointer-events: none;
+}
+.lower-bay .bay-owner {
+  top: calc(100% + 3px);
+  bottom: auto;
+}
+.bay-car.moving, .bay-car.moving + .bay-owner { visibility: hidden; }
 .moving-car {
   z-index: 2;
   pointer-events: none;
