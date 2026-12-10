@@ -64,7 +64,14 @@
             <div><h1 id="lot-title">我的停车场</h1><p id="lot-count"></p></div>
             <button class="lot-link" type="button" id="lot-navigation">拜访车场</button>
           </div>
-          <div id="parking-scene"></div>
+          <div class="lot-scene-frame">
+            <div id="parking-scene"></div>
+            <div class="lot-scene-arrows hidden" id="lot-scene-arrows" role="group" aria-label="切换朋友车场">
+              <button type="button" id="lot-previous" aria-label="上一个朋友" disabled>‹</button>
+              <button type="button" id="lot-next" aria-label="下一个朋友" disabled>›</button>
+            </div>
+          </div>
+          <div class="friend-carousel hidden" id="friend-carousel" role="group" aria-label="朋友车场缩略图"></div>
         </div>
         <aside class="lot-sidebar">
           <div class="lot-side-card">
