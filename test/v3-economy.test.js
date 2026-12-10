@@ -58,11 +58,12 @@ async function game(t) {
   return { request, players, db, adminToken, ctx };
 }
 
-test('同时出车配额（2→3 含自停）与 12 万解锁计入总资产榜', async t => {
+test('同时出车上限（2→3→4 含自停）与 12 万 / 45 万解锁计入总资产榜', async t => {
   const { request, players: [a, b], adminToken } = await game(t);
-  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 400000 });
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 1000000 });
   await request('cars/buy', a.token, { modelId: 'm02' });
   await request('cars/buy', a.token, { modelId: 'm16' });
+  await request('cars/buy', a.token, { modelId: 'm03' });
   const cars = (await request('cars', a.token)).cars;
   const slots = (await request('slots', a.token)).slots;
   const aSlots = slots.filter(s => s.ownerId === a.player.id);
@@ -74,14 +75,27 @@ test('同时出车配额（2→3 含自停）与 12 万解锁计入总资产榜'
   await request('park', a.token, { carId: cars[2].id, slotId: bSlots[1].id }, 409);
 
   const beforeBoard = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id);
-  const expand = await request('me/expand-fleet', a.token, {});
-  assert.equal(expand.maxActiveCars, 3);
-  // 解锁第 3 出车位不让总资产缩水
-  const afterBoard = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id);
-  assert.equal(afterBoard.asset, beforeBoard.asset);
+  const expand3 = await request('me/expand-fleet', a.token, {});
+  assert.equal(expand3.maxActiveCars, 3);
+  assert.equal(expand3.nextExpansion.next, 4);
+  assert.equal(expand3.nextExpansion.price, 450000);
+  // 解锁第 3 辆名额不让总资产缩水
+  const afterBoard3 = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id);
+  assert.equal(afterBoard3.asset, beforeBoard.asset);
 
-  // 现在第 3 辆车可以停出
+  // 第 3 辆车可以停出，第 4 辆仍受限
   await request('park', a.token, { carId: cars[2].id, slotId: bSlots[1].id }, 200);
+  await request('park', a.token, { carId: cars[3].id, slotId: bSlots[2].id }, 409);
+
+  // 解锁第 4 辆名额（45 万），同样计入总资产榜不缩水
+  const expand4 = await request('me/expand-fleet', a.token, {});
+  assert.equal(expand4.maxActiveCars, 4);
+  assert.equal(expand4.nextExpansion, null);
+  const afterBoard4 = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id);
+  assert.equal(afterBoard4.asset, beforeBoard.asset);
+
+  // 第 4 辆车可以停出，再扩容被拒绝
+  await request('park', a.token, { carId: cars[3].id, slotId: bSlots[2].id }, 200);
   await request('me/expand-fleet', a.token, {}, 400);
 });
 
@@ -99,9 +113,9 @@ test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', 
   const eightHoursAgo = Date.now() - 8 * 60 * 60 * 1000;
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aCar.id);
   const t1 = await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id });
-  assert.equal(t1.fine, 9720);
-  assert.equal(t1.hostReward, Math.floor(9720 * 0.85));
-  assert.equal(t1.taxBurned, 9720 - t1.hostReward);
+  assert.equal(t1.fine, 8640);
+  assert.equal(t1.hostReward, Math.floor(8640 * 0.85));
+  assert.equal(t1.taxBurned, 8640 - t1.hostReward);
   assert.equal(t1.dailyTicketCount, 1);
 
   // 模拟今日已贴满 6 次后，第 7 次仅得 15%
@@ -111,7 +125,7 @@ test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', 
   await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aCar.id);
   const t7 = await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id });
-  assert.equal(t7.hostReward, Math.floor(9720 * 0.15));
+  assert.equal(t7.hostReward, Math.floor(8640 * 0.15));
   assert.equal(t7.dailyTicketCount, 7);
 });
 

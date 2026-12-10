@@ -21,15 +21,21 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const BASE_RATE = 20;
 const BASE_PRICE_ANCHOR = 32800;
-const BASE_INC8H_ANCHOR = 18000;
-const INCOME_ALPHA = 0.44;
+const BASE_INC8H_ANCHOR = 16000;
+const INCOME_ALPHA = 0.40;
 const CAP_MINUTES = 480;
 const OVERTIME_CAP_MINUTES = 720;
 const SAFE_PARK_MINUTES = 10;
 const SLOT_PER_PLAYER = 3;
+const PRIME_SLOT_INDEX = 0;
+const PRIME_SLOT_MULTIPLIER = 1.15;
 const MAX_PER_MODEL = 2;
-const MAX_ACTIVE_CARS_LIMIT = 3;
-const SLOT3_PRICE = 120000;
+const MAX_ACTIVE_CARS_LIMIT = 4;
+const FLEET_EXPANSIONS = {
+  2: { next: 3, price: 120000 },
+  3: { next: 4, price: 450000 }
+};
+const SLOT3_PRICE = FLEET_EXPANSIONS[2].price;
 const TOKEN_TTL = 30 * 24 * 3600 * 1000;
 const NICKNAME_COOLDOWN = 30 * 60 * 1000;
 const PARK_COOLDOWN = 60 * 1000;
@@ -384,14 +390,29 @@ function displayParkName(username, parkName) {
   return custom || (username + '的停车场');
 }
 
+function nextFleetExpansion(maxActiveCars) {
+  return FLEET_EXPANSIONS[maxActiveCars || 2] || null;
+}
+
+function fleetLicenseAssetValue(maxActiveCars) {
+  const cap = maxActiveCars || 2;
+  let total = 0;
+  for (let k = 2; k < cap; k++) {
+    if (FLEET_EXPANSIONS[k]) total += FLEET_EXPANSIONS[k].price;
+  }
+  return total;
+}
+
 function publicPlayer(p) {
   const unlockedModels = parseUnlocked(p.unlockedModels);
   const today = localDayKey(Date.now());
+  const maxActiveCars = p.maxActiveCars || 2;
   return {
     id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
     displayParkName: displayParkName(p.username, p.parkName),
-    coins: p.coins, maxActiveCars: p.maxActiveCars || 2,
+    coins: p.coins, maxActiveCars,
     maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
+    nextExpansion: nextFleetExpansion(maxActiveCars),
     slot3Price: SLOT3_PRICE,
     dailyTicketCount: p.dailyTicketDay === today ? (p.dailyTicketCount || 0) : 0,
     dailyTicketLimit: TICKET_DAILY_FULL_LIMIT,
@@ -539,11 +560,15 @@ function allSlots(viewerId = null, hotspotSet = null) {
       if (car && viewerId && car.playerId === viewerId) {
         car.myEffect = myCarEffects.get(car.id) || null;
       }
+      const isHotspot = hSet.has(slot.ownerId);
+      const isPrime = slot.index === PRIME_SLOT_INDEX;
       return {
         ...slot,
         ownerNickname: slot.ownerUsername,
         ownerDisplayParkName: displayParkName(slot.ownerUsername, slot.ownerParkName),
-        isHotspot: hSet.has(slot.ownerId),
+        isHotspot,
+        isPrime,
+        slotMultiplier: Number(((isHotspot ? HOTSPOT_MULTIPLIER : 1) * (isPrime ? PRIME_SLOT_MULTIPLIER : 1)).toFixed(4)),
         cone: cones.get(slot.id) || null,
         car
       };
@@ -1142,23 +1167,25 @@ async function handleApi(req, res, url) {
   if (pathname === '/api/me/expand-fleet' && method === 'POST') {
     const player = requireUser(req, url, res);
     if (!player) return;
-    if ((player.maxActiveCars || 2) >= MAX_ACTIVE_CARS_LIMIT) {
-      return fail(res, 400, '已解锁最高同时出车配额（' + MAX_ACTIVE_CARS_LIMIT + ' 辆）');
+    const curCap = player.maxActiveCars || 2;
+    const exp = nextFleetExpansion(curCap);
+    if (!exp) {
+      return fail(res, 400, '已解锁最高同时出车上限（' + MAX_ACTIVE_CARS_LIMIT + ' 辆）');
     }
-    if (player.coins < SLOT3_PRICE) {
-      return fail(res, 400, '金币不足，解锁第 3 出车位需要 ' + SLOT3_PRICE.toLocaleString('zh-CN') + ' 金币');
+    if (player.coins < exp.price) {
+      return fail(res, 400, '金币不足，解锁第 ' + exp.next + ' 辆同时出车名额需要 ' + exp.price.toLocaleString('zh-CN') + ' 金币');
     }
     const time = Date.now();
-    const coins = player.coins - SLOT3_PRICE;
+    const coins = player.coins - exp.price;
     db.transaction(() => {
-      db.run('UPDATE players SET coins = ?, maxActiveCars = ? WHERE id = ?', coins, MAX_ACTIVE_CARS_LIMIT, player.id);
-      pushLedger(player.id, 'EXPAND_FLEET', -SLOT3_PRICE, 'slot3', time);
+      db.run('UPDATE players SET coins = ?, maxActiveCars = ? WHERE id = ?', coins, exp.next, player.id);
+      pushLedger(player.id, 'EXPAND_FLEET', -exp.price, 'active-' + exp.next, time);
       trimHistory('ledger', LEDGER_MAX_ROWS);
       pushFeed('EXPAND_FLEET', player.id, player.username, null, null,
-        `${player.username} 花费 ${SLOT3_PRICE.toLocaleString('zh-CN')} 金币解锁了第 3 出车位，正式三车齐发！`, time);
+        `${player.username} 花费 ${exp.price.toLocaleString('zh-CN')} 金币解锁了第 ${exp.next} 辆同时出车名额，正式 ${exp.next} 车齐发！`, time);
     });
     sendSse({ type: 'feed' });
-    return ok(res, { coins, maxActiveCars: MAX_ACTIVE_CARS_LIMIT });
+    return ok(res, { coins, maxActiveCars: exp.next, nextExpansion: nextFleetExpansion(exp.next) });
   }
 
   if (pathname === '/api/slots' && method === 'GET') {
@@ -1173,7 +1200,8 @@ async function handleApi(req, res, url) {
     const cooldownRows = db.all('SELECT hostId, untilAt FROM lot_cooldowns WHERE playerId = ? AND untilAt > ?', player.id, time);
     const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
     return ok(res, {
-      slots, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      slots, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER, primeSlotMultiplier: PRIME_SLOT_MULTIPLIER,
+      lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
       ticketRule: {
         safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,
         hostShare: TICKET_HOST_SHARE, extraShare: TICKET_EXTRA_SHARE,
@@ -1446,7 +1474,8 @@ async function handleApi(req, res, url) {
     const activeCount = db.get('SELECT count(*) AS c FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id).c;
     const maxActive = player.maxActiveCars || 2;
     if (activeCount >= maxActive) {
-      return fail(res, 409, '同时最多停放 ' + maxActive + ' 辆车' + (maxActive < MAX_ACTIVE_CARS_LIMIT ? '（可在车库解锁第 3 出车位）' : ''));
+      const nextExp = nextFleetExpansion(maxActive);
+      return fail(res, 409, '同时最多派出 ' + maxActive + ' 辆车' + (nextExp ? '（可在车库解锁第 ' + nextExp.next + ' 辆出车名额）' : ''));
     }
     const self = slot.playerId === player.id;
     if (!self) {
@@ -1463,7 +1492,9 @@ async function handleApi(req, res, url) {
     }
     const bonusPct = pokedexBonusPct(parseUnlocked(player.unlockedModels).length);
     const isHotspot = !self && getDailyHotspots(time).some(h => h.id === slot.playerId);
-    const factor = self ? 0 : Math.round(10000 * (1 + bonusPct / 100) * (isHotspot ? HOTSPOT_MULTIPLIER : 1));
+    const isPrime = !self && slot.index === PRIME_SLOT_INDEX;
+    const slotMult = (isHotspot ? HOTSPOT_MULTIPLIER : 1) * (isPrime ? PRIME_SLOT_MULTIPLIER : 1);
+    const factor = self ? 0 : Math.round(10000 * (1 + bonusPct / 100) * slotMult);
     const msg = String(b.message || '').trim().slice(0, 40);
     db.transaction(() => {
       db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
@@ -1477,7 +1508,7 @@ async function handleApi(req, res, url) {
     });
     const event = { ...movement(slot, car, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
-    return ok(res, { self, isHotspot, factor, event });
+    return ok(res, { self, isHotspot, isPrime, factor, event });
   }
 
   if (pathname === '/api/unpark' && method === 'POST') {
@@ -1685,10 +1716,13 @@ async function handleApi(req, res, url) {
     const player = requireUser(req, url, res);
     if (!player) return;
     const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(carView);
+    const maxActiveCars = player.maxActiveCars || 2;
     return ok(res, {
       cars, models: MODELS, baseRate: BASE_RATE,
       maxPerModel: MAX_PER_MODEL, sellRefundRate: SELL_REFUND_RATE,
-      slot3Price: SLOT3_PRICE, maxActiveCars: player.maxActiveCars || 2
+      slot3Price: SLOT3_PRICE, fleetExpansions: FLEET_EXPANSIONS,
+      maxActiveCars, maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
+      nextExpansion: nextFleetExpansion(maxActiveCars)
     });
   }
 
@@ -1746,7 +1780,7 @@ async function handleApi(req, res, url) {
     if (!player) return;
     const players = db.all("SELECT id, username, parkName, coins, maxActiveCars, createdAt FROM players WHERE status = 'active'");
     const withAsset = players.map(p => {
-      const fleetAsset = (p.maxActiveCars || 2) >= MAX_ACTIVE_CARS_LIMIT ? SLOT3_PRICE : 0;
+      const fleetAsset = fleetLicenseAssetValue(p.maxActiveCars);
       const asset = p.coins + fleetAsset + db.all('SELECT modelId FROM cars WHERE playerId = ?', p.id)
         .reduce((sum, c) => sum + modelOf(c).price, 0);
       const models = db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', p.id).map(modelOf);

@@ -62,11 +62,11 @@ test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
   const { request, players: [a], adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 2000000 });
 
-  // 初始只有 1 辆 m01（inc8h=18000），分母取 min(cars.length, maxActiveCars) = 1
+  // 初始只有 1 辆 m01（inc8h=16000），分母取 min(cars.length, maxActiveCars) = 1
   const s1 = await request('shop', a.token);
-  assert.equal(s1.economyIndex, 18000);
+  assert.equal(s1.economyIndex, 16000);
   const insure1 = s1.items.find(i => i.id === 'insure');
-  assert.equal(insure1.price, 4500); // 18000 * 0.25
+  assert.equal(insure1.price, 4000); // 16000 * 0.25
 
   // 买 1 辆 m20 提升 E_fleet
   await request('cars/buy', a.token, { modelId: 'm20' });
@@ -271,8 +271,8 @@ test('路霸反光锥：好友空位锁定、单人单锥、24h防骚扰、1h免
   // 付费 0.05E 立刻拆桩并销毁金币
   const bBefore = (await request('me', b.token)).player.coins;
   const paid = await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'paid' });
-  assert.equal(paid.fee, 900); // 18000 * 0.05
-  assert.equal((await request('me', b.token)).player.coins, bBefore - 900);
+  assert.equal(paid.fee, 800); // 16000 * 0.05
+  assert.equal((await request('me', b.token)).player.coins, bBefore - 800);
 
   // 拆完后 24 小时内其他玩家 C 也不能再锁 B（跨玩家防骚扰）
   await request('items/use', c.token, { itemId: 'cone', targetId: bSlot0.id }, 429);

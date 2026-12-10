@@ -20,7 +20,7 @@ let rank = [];
 let ledger = [];
 let messages = [];
 let parkingHistory = [];
-let shopState = { economyIndex: 18000, coneUnlockFee: 900, items: [] };
+let shopState = { economyIndex: 16000, coneUnlockFee: 800, items: [] };
 let feed = [];
 let overview = null;
 const adminSelected = new Set();
@@ -145,7 +145,7 @@ function localLogout() {
   topRival = null;
   lotCooldowns = {};
   parkingHistory = [];
-  shopState = { economyIndex: 18000, coneUnlockFee: 900, items: [] };
+  shopState = { economyIndex: 16000, coneUnlockFee: 800, items: [] };
   marketSubTab = 'cars';
   marketFilter = 'all';
   friendsFilter = 'vacancy';
@@ -732,11 +732,12 @@ function friendLots() {
     const displayParkName = spots[0].ownerDisplayParkName || (parkName || name + '的停车场');
     const initial = [...name][0] || '';
     const available = spots.filter(s => !s.car && !s.cone).length;
+    const primeVacant = Boolean(spots[0] && !spots[0].car && !spots[0].cone);
     const myParked = spots.filter(s => s.car?.playerId === me.id).length;
     const reportable = spots.filter(isSlotReportable).length;
     const isHotspot = spots.some(s => s.isHotspot);
     const isTopRival = Boolean(topRival && topRival.id === id);
-    return { id, name, parkName, displayParkName, initial, spots, available, myParked, reportable, isHotspot, isTopRival, isRevenge: revenge.has(name) };
+    return { id, name, parkName, displayParkName, initial, spots, available, primeVacant, myParked, reportable, isHotspot, isTopRival, isRevenge: revenge.has(name) };
   });
 }
 
@@ -795,14 +796,16 @@ function renderFriends(allFriends = friendLots()) {
     const initial = [...f.name][0] || '';
     const tags = [];
     if (f.isHotspot) tags.push('<span class="badge hot">🔥 黄金商圈 1.25×</span>');
+    if (f.primeVacant) tags.push('<span class="badge hot">👑 1号旺位空</span>');
     if (f.isTopRival) tags.push('<span class="badge rival">⚔️ 头号宿敌</span>');
     if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
     if (f.reportable) tags.push('<span class="badge warn">可举报 ' + f.reportable + '</span>');
     if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
     const statuses = f.spots.map(s => {
       const canReport = isSlotReportable(s);
+      const isPrime = Boolean(s.isPrime ?? s.index === 0);
       return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
-        '<small>' + (s.index + 1) + ' 号位' + (canReport ? ' · 可举报' : s.cone ? ' · 施工锁' : '') + '</small>' +
+        '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? ' · 可举报' : s.cone ? ' · 施工锁' : isPrime ? ' · 1.15×' : '') + '</small>' +
         '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong></span>';
     }).join('');
     return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
@@ -824,17 +827,19 @@ function renderGarage() {
   const bonusPct = me.pokedexBonusPct ?? Math.min(5, Math.floor((unlocked.size / totalModels) * 5));
   const activeCount = cars.filter(c => c.status === 'PARKED').length;
   const maxActive = me.maxActiveCars || 2;
-  const canExpand = maxActive < (me.maxActiveCarsLimit || 3);
-  const canAffordExpand = me.coins >= slot3Price;
+  const maxLimit = me.maxActiveCarsLimit || 4;
+  const nextExp = me.nextExpansion || (maxActive === 2 ? { next: 3, price: slot3Price } : maxActive === 3 ? { next: 4, price: 450000 } : null);
+  const canExpand = Boolean(nextExp && maxActive < maxLimit);
+  const canAffordExpand = Boolean(nextExp && me.coins >= nextExp.price);
   const canSell = cars.length > 1;
   let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
-    '<div class="card fleet-quota-card"><div><strong>同时出车配额：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
+    '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
     '<div class="sub">' + (canExpand
-      ? '当前最多同时在外停放 ' + maxActive + ' 辆车，可解锁第 3 出车位（封顶 3 辆，12 万计入总资产）'
-      : '已解锁最高 3 辆同时出车配额，三车齐发！') + '</div></div>' +
+      ? '决定你最多同时派出几辆车停放（含自停，与自家院子 3 个车位无关）。可解锁第 ' + nextExp.next + ' 辆出车名额（封顶 ' + maxLimit + ' 辆，执照费全额计入总资产）'
+      : '已解锁最高 ' + maxLimit + ' 辆同时出车上限，四车齐发！') + '</div></div>' +
     (canExpand
       ? '<button type="button" class="btn primary" id="btn-expand-fleet"' + (canAffordExpand ? '' : ' disabled') + '>' +
-        (canAffordExpand ? '解锁第 3 出车位 (' + slot3Price.toLocaleString('zh-CN') + ')' : '需 ' + slot3Price.toLocaleString('zh-CN') + ' 金币') + '</button>'
+        (canAffordExpand ? '解锁第 ' + nextExp.next + ' 辆出车名额 (' + nextExp.price.toLocaleString('zh-CN') + ')' : '需 ' + nextExp.price.toLocaleString('zh-CN') + ' 金币') + '</button>'
       : '<span class="badge idle">已满额</span>') + '</div>' +
     '<div class="card pokedex-card"><div class="pokedex-head"><strong>车型图鉴</strong>' +
     '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款（' + pct + '% · 停车收益加成 <b>+' + bonusPct + '%</b>）</span></div>' +
@@ -878,7 +883,7 @@ function renderMarket() {
 
   if (marketSubTab === 'items') {
     const items = shopState.items || [];
-    $('#shop-items-sub').textContent = '当前主力车队基准产值 E = ' + (shopState.economyIndex || 18000).toLocaleString('zh-CN') + ' · 道具价格按车队实力动态锚定';
+    $('#shop-items-sub').textContent = '当前主力车队基准产值 E = ' + (shopState.economyIndex || 16000).toLocaleString('zh-CN') + ' · 道具价格按车队实力动态锚定';
     $('#shop-items-grid').innerHTML = items.map(it => {
       const periodText = it.period === 'week' ? '本周剩余 ' : '今日剩余 ';
       const fullBag = it.qty >= it.bagCap;
@@ -991,14 +996,14 @@ function renderRank() {
     }
     bodyHtml += '</div>';
   }
-  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值 + 第 3 出车位执照（12万）。停满 3 小时可举报（6h+ 为大肥鱼），每日凌晨将昨日充公总额的 70% 按 Top 5 贡献充公额加权分红。</p>';
+  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。停满 3 小时可举报（6h+ 为大肥鱼），每日凌晨将昨日充公总额的 70% 按 Top 5 贡献充公额加权分红。</p>';
   $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
 }
 
 const LEDGER_NAME = {
   PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
   BUY_CAR: '买车', SELL_CAR: '二手卖车', ADMIN_ADJUST: '管理员调整', MIGRATION_REFUND: '版本升级原价退车',
-  EXPAND_FLEET: '解锁第 3 出车位', BUY_ITEM: '购买道具', ITEM_REFUND: '道具安抚金', BOUNTY_REWARD: '悬赏线人费',
+  EXPAND_FLEET: '解锁出车名额', BUY_ITEM: '购买道具', ITEM_REFUND: '道具安抚金', BOUNTY_REWARD: '悬赏线人费',
   CONE_UNLOCK: '拆除反光锥'
 };
 
@@ -1294,7 +1299,7 @@ function openAnnouncementModal(rel, history = [], options = {}) {
     (rel.date ? '<small>' + esc(rel.date) + '</small>' : '') +
     (rel.subtitle ? '<span class="release-sub">' + esc(rel.subtitle) + '</span>' : '') + '</div>' +
     '<div class="release-body">' + renderReleaseSections(rel) + historyHtml + '</div>' +
-    '<footer class="parking-dialog-footer"><p>后续可在「设置 → 查看更新公告」随时回看</p>' +
+    '<footer class="parking-dialog-footer"><p>随时可点击顶部「📢」或在「设置」中再次查看</p>' +
     '<button type="button" class="dialog-action" id="announcement-ack">我知道了</button></footer>';
   openModal(rel.title || '更新公告', body);
   modalCloseHook = () => {
@@ -1433,7 +1438,10 @@ function openParkModal(carId, slotId) {
     .sort((a, b) => (b.model.inc8h || b.model.maxIncome) - (a.model.inc8h || a.model.maxIncome) || a.createdAt - b.createdAt);
   const activeCount = cars.filter(c => c.status === 'PARKED').length;
   const maxActive = me.maxActiveCars || 2;
-  if (activeCount >= maxActive) return toast('同时最多停放 ' + maxActive + ' 辆车' + (maxActive < 3 ? '（可在车库解锁第 3 出车位）' : ''), true);
+  const nextExp = me.nextExpansion;
+  if (activeCount >= maxActive) {
+    return toast('已达同时出车上限（' + maxActive + ' 辆）' + (nextExp ? '，可在车库解锁第 ' + nextExp.next + ' 辆出车名额' : ''), true);
+  }
   const emptySlots = slots.filter(s => !s.car && !s.cone);
   if (!idleCars.length) return toast('没有空闲车辆，先去商店买一辆', true);
   if (!emptySlots.length) return toast('暂时没有空车位', true);
@@ -1445,10 +1453,11 @@ function openParkModal(carId, slotId) {
   const vacantByOwner = new Map();
   for (const s of emptySlots) vacantByOwner.set(s.ownerId, (vacantByOwner.get(s.ownerId) || 0) + 1);
   if (!fixedSlot) {
+    const slotBoost = s => (s.isHotspot ? 1.25 : 1) * ((s.isPrime ?? s.index === 0) ? 1.15 : 1);
     emptySlots.sort((a, b) =>
       Number(a.ownerId === me.id) - Number(b.ownerId === me.id) ||
       Number(lotCooldownSeconds(a.ownerId) > 0) - Number(lotCooldownSeconds(b.ownerId) > 0) ||
-      Number(Boolean(b.isHotspot)) - Number(Boolean(a.isHotspot)) ||
+      slotBoost(b) - slotBoost(a) ||
       Number(revenge.has(b.ownerUsername || b.ownerNickname)) - Number(revenge.has(a.ownerUsername || a.ownerNickname)) ||
       (vacantByOwner.get(b.ownerId) || 0) - (vacantByOwner.get(a.ownerId) || 0) ||
       (a.ownerUsername || a.ownerNickname).localeCompare(b.ownerUsername || b.ownerNickname, 'zh') || a.index - b.index);
@@ -1456,9 +1465,12 @@ function openParkModal(carId, slotId) {
   const slotOptionText = (s, car) => {
     const parts = [];
     const ownerName = s.ownerUsername || s.ownerNickname;
+    const isPrime = Boolean(s.isPrime ?? s.index === 0);
     if (s.ownerId === me.id) parts.push('自家 · 无收益');
     else {
-      if (s.isHotspot) parts.push('🔥1.25×');
+      if (s.isHotspot && isPrime) parts.push('🔥👑1.44×');
+      else if (s.isHotspot) parts.push('🔥1.25×');
+      else if (isPrime) parts.push('👑旺位1.15×');
       if (revenge.has(ownerName)) parts.push('曾贴过我');
       parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
     }
@@ -1512,14 +1524,18 @@ function openParkModal(carId, slotId) {
     }
     $('#park-msg-wrap').classList.toggle('hidden', slot.ownerId === me.id);
     const cd = cooldownSeconds(car, slot);
-    const minuteRate = car.model.multiplier * baseRate;
+    const isPrime = Boolean(slot.isPrime ?? slot.index === 0);
+    const mult = (slot.isHotspot ? 1.25 : 1) * (isPrime ? 1.15 : 1);
+    const est8h = Math.round((car.model.inc8h || car.model.maxIncome) * mult).toLocaleString('zh-CN');
     $('#park-estimate').textContent = cd > 0
       ? (slot.ownerId === me.id
         ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
         : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
-      : slot.ownerId === me.id ? '自家车位无收益（仍占用出车配额）'
-        : (slot.isHotspot ? '🔥 黄金商圈 1.25×！预计 8h 满产 ' + Math.round((car.model.inc8h || car.model.maxIncome) * 1.25).toLocaleString('zh-CN')
-          : '8h 满产 ' + (car.model.inc8h || car.model.maxIncome).toLocaleString('zh-CN') + ' · 前 4h 稳产，4h 后进入黄金加速');
+      : slot.ownerId === me.id ? '自家车位无收益（仍占用同时出车名额）'
+        : (slot.isHotspot && isPrime ? '🔥👑 黄金商圈 1 号旺位 1.44×！预计 8h 满产 ' + est8h
+          : slot.isHotspot ? '🔥 黄金商圈 1.25×！预计 8h 满产 ' + est8h
+            : isPrime ? '👑 1 号黄金旺位 1.15×！预计 8h 满产 ' + est8h
+              : '8h 满产 ' + est8h + ' · 前 4h 稳产，4h 后进入黄金加速');
   }
   updateEstimate();
   form.onchange = updateEstimate;
@@ -1531,7 +1547,11 @@ function openParkModal(carId, slotId) {
     try {
       const message = slot.ownerId === me.id ? '' : ($('#park-msg')?.value || '');
       const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message } });
-      toast(d.self ? '已停入自家车位' : d.isHotspot ? '🔥 停入今日黄金商圈，享 1.25× 收益！' : '停车成功，开始赚金币');
+      toast(d.self ? '已停入自家车位'
+        : (d.isHotspot && d.isPrime) ? '🔥👑 抢到黄金商圈 1 号旺位，享 1.44× 顶级收益！'
+          : d.isHotspot ? '🔥 停入今日黄金商圈，享 1.25× 收益！'
+            : d.isPrime ? '👑 抢到 1 号黄金旺位，享 1.15× 收益！'
+              : '停车成功，开始赚金币');
       finishMovement(d.event);
     } catch (error) {
       button.disabled = false;
@@ -1668,7 +1688,7 @@ function openConeModal(slot) {
   const leftMs = Math.max(0, cone.expiresAt - now);
   const canFree = now - cone.createdAt >= 60 * 60 * 1000;
   const freeLeftMin = Math.ceil((60 * 60 * 1000 - (now - cone.createdAt)) / 60000);
-  const fee = shopState.coneUnlockFee || 900;
+  const fee = shopState.coneUnlockFee || 800;
   openModal('🚧 车位施工锁定中',
     '<p class="parking-target">' + esc(slotLabel(slot)) + '</p>' +
     '<p style="margin:12px 0 4px"><strong>' + nickAction(cone.ownerId, cone.byUsername) + '</strong> 留下施工牌匾：</p>' +
@@ -2048,7 +2068,7 @@ function bind() {
     const phraseBtn = t.closest('[data-phrase]');
     const sellCar = t.closest('[data-sell-car]');
     const toggleMute = t.closest('#btn-toggle-mute');
-    const viewAnnouncement = t.closest('#btn-view-announcement');
+    const viewAnnouncement = t.closest('#btn-view-announcement, #btn-announcement');
     const parkCar = t.closest('[data-park-car]');
     const sceneSlot = t.closest('[data-scene-slot]');
     const detail = t.closest('[data-car-details]');
@@ -2141,8 +2161,8 @@ function bind() {
     } else if (expandFleetBtn) {
       expandFleetBtn.disabled = true;
       try {
-        await api('/api/me/expand-fleet', { method: 'POST', body: {} });
-        toast('已解锁第 3 出车位，现在可同时停放 3 辆车！');
+        const d = await api('/api/me/expand-fleet', { method: 'POST', body: {} });
+        toast('已解锁第 ' + d.maxActiveCars + ' 辆同时出车名额，现在可同时派出 ' + d.maxActiveCars + ' 辆车！');
         await loadAll();
       } catch (err) {
         expandFleetBtn.disabled = false;
