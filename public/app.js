@@ -1,6 +1,11 @@
 import { ParkingScene, escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 import { renderLedgerEntries } from './ledger.js';
 import { renderHistoryItems, renderHistoryTable } from './parking-history.js';
+import { renderGarageView, renderSellConfirmation, tempCarBadge } from './garage.js';
+import { renderMarketCars } from './car-market.js';
+import { renderItemShop } from './item-shop.js';
+import { createGameApi } from './game-api.js';
+import { createGameSync } from './game-sync.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -8,6 +13,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 let token = localStorage.getItem('q_token') || '';
 let adminToken = localStorage.getItem('q_admin_token') || '';
 let me = null;
+/** @type {import('../src/garage.js').CarModel[]} */
 let models = [];
 let baseRate = 20;
 let maxPerModel = 2;
@@ -24,19 +30,17 @@ let ledger = [];
 let messages = [];
 /** @type {import('../src/parking-history.js').ParkingHistoryEntry[]} */
 let parkingHistory = [];
+/** @type {import('../src/item-shop.js').ShopState} */
 let shopState = { economyIndex: 16000, coneUnlockFee: 800, items: [] };
 let feed = [];
 let overview = null;
 const adminSelected = new Set();
-let es = null;
-let lastSseActivityAt = 0;
-let lastLoadAt = 0;
-let pollTimer = 0;
 let currentTab = 'home';
 let homeNoteTab = 'messages';
 let rankTab = 'asset';
 let ledgerTab = 'ledger';
 let marketSubTab = 'cars';
+/** @type {import('../src/car-market.js').MarketFilter} */
 let marketFilter = 'all';
 let friendsFilter = 'vacancy';
 let muted = localStorage.getItem('q_muted') === '1';
@@ -45,10 +49,6 @@ let announcementState = null;
 let announcementChecked = false;
 let modalCloseHook = null;
 let activeLotOwnerId = '';
-let refreshTimer = 0;
-let loading = false;
-let reloadRequested = false;
-let lotRevision = 0;
 let vehicleDetail = null;
 let detailTimer = 0;
 let ticketRule = null;
@@ -76,21 +76,24 @@ function syncMuteUi() {
   }
 }
 
-async function api(path, options = {}) {
-  const headers = { 'Content-Type': 'application/json' };
-  const useAdmin = path.startsWith('/api/admin/') && path !== '/api/admin/login';
-  const t = useAdmin ? adminToken : token;
-  if (t) headers.Authorization = 'Bearer ' + t;
-  const res = await fetch(path, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
-  let data = {};
-  try { data = await res.json(); } catch (e) { /* 空响应 */ }
-  if (!res.ok) throw new Error(data.error || ('请求失败 ' + res.status));
-  return data;
-}
+const gameApi = createGameApi(() => ({ token, adminToken }));
+const api = gameApi.request;
+const sync = createGameSync({
+  getToken: () => token,
+  isVisible: () => !document.hidden && !$('#app').classList.contains('hidden'),
+  readCore: gameApi.readCore,
+  readAll: gameApi.readAll,
+  onCore: renderCoreSnapshot,
+  onFull: renderGameSnapshot,
+  onEvent: handleGameEvent,
+  onError: error => {
+    if (error instanceof Error && error.message.includes('登录')) {
+      localLogout();
+      authMsg('登录已过期，请重新登录');
+    }
+  }
+});
+const { scheduleRefresh, loadAll } = sync;
 
 function fmt(ts) {
   if (!ts) return '-';
@@ -139,10 +142,7 @@ function localLogout() {
   adminSelected.clear();
   localStorage.removeItem('q_token');
   localStorage.removeItem('q_admin_token');
-  if (es) { es.close(); es = null; }
-  clearTimeout(refreshTimer);
-  clearInterval(pollTimer);
-  pollTimer = 0;
+  sync.stop();
   closeModal();
   activeLotOwnerId = '';
   hotspots = [];
@@ -168,7 +168,9 @@ function localLogout() {
 // ---------------- 登录 / 初始化 ----------------
 
 async function enterApp() {
+  const sessionToken = token;
   const d = await api('/api/me');
+  if (token !== sessionToken) return;
   me = d.player;
   $('#auth').classList.add('hidden');
   $('#admin-page').classList.add('hidden');
@@ -177,102 +179,45 @@ async function enterApp() {
   syncMuteUi();
   switchTab('home');
   await loadAll();
-  connectSse();
-  startLightPoll();
+  if (token !== sessionToken || !me) return;
+  sync.start();
   checkAnnouncementAndBriefing();
 }
 
-function startLightPoll() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(async () => {
-    if (!token || document.hidden || $('#app').classList.contains('hidden') || loading) return;
-    const sessionToken = token;
-    const revision = lotRevision;
-    try {
-      const [meD, carsD, slotsD] = await Promise.all([api('/api/me'), api('/api/cars'), api('/api/slots')]);
-      if (sessionToken !== token) return;
-      me = meD.player;
-      topRival = meD.topRival || null;
-      cars = carsD.cars;
-      models = carsD.models;
-      baseRate = carsD.baseRate || 20;
-      if (revision === lotRevision) {
-        slots = slotsD.slots;
-        hotspots = slotsD.hotspots || [];
-        lotCooldowns = slotsD.lotCooldowns || {};
-        ticketRule = slotsD.ticketRule;
-        if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
-        updateHeader();
-        const friends = friendLots();
-        renderParkingLot(friends);
-        renderHomeCars();
-        renderFriends(friends);
-      } else {
-        scheduleRefresh();
-      }
-    } catch { /* ignore transient poll errors */ }
-  }, 45000);
+function applyCoreSnapshot({ account, fleet, lots }) {
+  me = account.player;
+  topRival = account.topRival || null;
+  cars = fleet.cars;
+  models = fleet.models;
+  baseRate = fleet.baseRate || 20;
+  maxPerModel = fleet.maxPerModel || 2;
+  sellRefundRate = fleet.sellRefundRate || 0.6;
+  slot3Price = fleet.slot3Price || 120000;
+  slots = lots.slots;
+  hotspots = lots.hotspots || [];
+  lotCooldowns = lots.lotCooldowns || {};
+  ticketRule = lots.ticketRule;
+  if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
+  updateHeader();
 }
 
-function scheduleRefresh(immediate = false) {
-  clearTimeout(refreshTimer);
-  refreshTimer = setTimeout(loadAll, immediate ? 0 : 100);
+function renderCoreSnapshot(snapshot) {
+  applyCoreSnapshot(snapshot);
+  const friends = friendLots();
+  renderParkingLot(friends);
+  renderHomeCars();
+  renderFriends(friends);
 }
 
-async function loadAll() {
-  if (!token) return;
-  if (loading) {
-    reloadRequested = true;
-    return;
-  }
-  loading = true;
-  const sessionToken = token;
-  const revision = lotRevision;
-  try {
-    const [meD, carsD, slotsD, rankD, ledgerD, msgD, feedD, histD, shopD] = await Promise.all([
-      api('/api/me'), api('/api/cars'), api('/api/slots'),
-      api('/api/leaderboard'), api('/api/ledger'), api('/api/messages'), api('/api/feed'),
-      api('/api/parking-history'), api('/api/shop')
-    ]);
-    if (sessionToken !== token) return;
-    lastLoadAt = Date.now();
-    me = meD.player;
-    topRival = meD.topRival || null;
-    cars = carsD.cars;
-    models = carsD.models;
-    baseRate = carsD.baseRate || 20;
-    maxPerModel = carsD.maxPerModel || 2;
-    sellRefundRate = carsD.sellRefundRate || 0.6;
-    slot3Price = carsD.slot3Price || 120000;
-    if (revision === lotRevision) {
-      slots = slotsD.slots;
-      hotspots = slotsD.hotspots || [];
-      lotCooldowns = slotsD.lotCooldowns || {};
-      ticketRule = slotsD.ticketRule;
-      if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
-    } else {
-      reloadRequested = true;
-    }
-    rank = rankD;
-    ledger = ledgerD.list;
-    messages = msgD.list;
-    feed = feedD.list || [];
-    parkingHistory = histD.list || [];
-    shopState = shopD || shopState;
-    updateHeader();
-    renderAll();
-  } catch (e) {
-    if (sessionToken === token && e.message.includes('登录')) {
-      localLogout();
-      authMsg('登录已过期，请重新登录');
-    }
-  } finally {
-    loading = false;
-    if (reloadRequested) {
-      reloadRequested = false;
-      scheduleRefresh();
-    }
-  }
+function renderGameSnapshot(snapshot) {
+  applyCoreSnapshot(snapshot);
+  rank = snapshot.rank;
+  ledger = snapshot.ledger.list;
+  messages = snapshot.messages.list;
+  feed = snapshot.feed.list || [];
+  parkingHistory = snapshot.history.list || [];
+  shopState = snapshot.shop || shopState;
+  renderAll();
 }
 
 async function loadAdmin() {
@@ -329,65 +274,48 @@ async function copyCode(code, message = '已复制邀请码') {
   }
 }
 
-function connectSse() {
-  if (es) es.close();
-  if (!token) return;
-  lastSseActivityAt = Date.now();
-  es = new EventSource('/api/events?token=' + encodeURIComponent(token));
-  es.onopen = () => {
-    lastSseActivityAt = Date.now();
-    scheduleRefresh();
-  };
-  es.addEventListener('ping', () => {
-    lastSseActivityAt = Date.now();
-  });
-  es.onmessage = (e) => {
-    lastSseActivityAt = Date.now();
-    let d;
-    try { d = JSON.parse(e.data); } catch { return; }
-    if (d.type === 'movement') {
-      showMovement(d);
-      const applied = applyMovement(d);
-      if (d.reason === 'park' && d.lotOwnerId === me.id && d.carOwnerId !== me.id) {
-        toast(d.by + ' 将「' + d.model.name + '」停进了你的 ' + (d.slotIndex + 1) + ' 号车位' +
-          (d.message ? ' · 「' + d.message + '」' : ''), false, 8000);
-      }
-      // 乐观更新失败（本地状态已过期）或正在围观该车场 / 朋友列表，均强制全量对齐
-      if (!applied || d.lotOwnerId === activeLotOwnerId || currentTab === 'friends') {
-        scheduleRefresh();
-        return;
-      }
-      if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
-    } else if (d.type === 'income') {
-      toast('停车收益挂账 +' + d.amount + ' 金币（回车库时结算）');
-    } else if (d.type === 'report-reward') {
-      const myUser = me.username || me.nickname;
-      (d.list || []).forEach(w => {
-        if ((w.username || w.nickname) === myUser) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
-      });
-      scheduleRefresh();
-    } else if (d.type === 'ticketed') {
-      const notice = d.reason === 'shield'
-        ? d.by + ' 试图动你的「' + d.modelName + '」，已被【你知道我爸是谁吗】弹飞并平安回库！'
-        : d.reason === 'ticket' ? d.by + ' 给你的「' + d.modelName + '」贴了条，车辆已回库' : d.by;
-      toast(notice +
-        (d.fine ? '，罚款 −' + d.fine.toLocaleString('zh-CN') + ' 金币' : '') +
-        (d.income ? '，停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : '') +
-        (d.message ? ' · ' + d.message : ''), d.reason !== 'shield', 8000);
-    } else if (d.type === 'adjust') {
-      toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
-    } else if (d.type === 'gift') {
-      toast(d.durationHours > 0
-        ? '收到管理员限时体验车 ' + d.name + ' × ' + d.count + '（有效期 ' + d.durationHours + ' 小时），快去停进车位赚金币！'
-        : '收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库', false, 7000);
-    } else if (d.type === 'car-expired') {
-      toast('活动体验车「' + d.modelName + '」已到期自动回收' +
-        (d.income ? '，结算停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : ''), false, 7000);
-    } else if (d.type === 'feed') {
-      /* refresh below */
+function handleGameEvent(d) {
+  if (!me) return;
+  if (d.type === 'movement') {
+    showMovement(d);
+    const applied = applyMovement(d);
+    if (d.reason === 'park' && d.lotOwnerId === me.id && d.carOwnerId !== me.id) {
+      toast(d.by + ' 将「' + d.model.name + '」停进了你的 ' + (d.slotIndex + 1) + ' 号车位' +
+        (d.message ? ' · 「' + d.message + '」' : ''), false, 8000);
     }
-    scheduleRefresh();
-  };
+    // 乐观更新失败（本地状态已过期）或正在围观该车场 / 朋友列表，均强制全量对齐
+    if (!applied || d.lotOwnerId === activeLotOwnerId || currentTab === 'friends') {
+      scheduleRefresh();
+      return;
+    }
+    if (d.lotOwnerId !== me.id && d.carOwnerId !== me.id) return;
+  } else if (d.type === 'income') {
+    toast('停车收益挂账 +' + d.amount + ' 金币（回车库时结算）');
+  } else if (d.type === 'report-reward') {
+    const myUser = me.username || me.nickname;
+    (d.list || []).forEach(w => {
+      if ((w.username || w.nickname) === myUser) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
+    });
+  } else if (d.type === 'ticketed') {
+    const notice = d.reason === 'shield'
+      ? d.by + ' 试图动你的「' + d.modelName + '」，已被【你知道我爸是谁吗】弹飞并平安回库！'
+      : d.reason === 'ticket' ? d.by + ' 给你的「' + d.modelName + '」贴了条，车辆已回库' : d.by;
+    toast(notice +
+      (d.fine ? '，罚款 −' + d.fine.toLocaleString('zh-CN') + ' 金币' : '') +
+      (d.income ? '，停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : '') +
+      (d.message ? ' · ' + d.message : ''), d.reason !== 'shield', 8000);
+  } else if (d.type === 'adjust') {
+    toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
+  } else if (d.type === 'gift') {
+    toast(d.durationHours > 0
+      ? '收到管理员限时体验车 ' + d.name + ' × ' + d.count + '（有效期 ' + d.durationHours + ' 小时），快去停进车位赚金币！'
+      : '收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库', false, 7000);
+  } else if (d.type === 'car-expired') {
+    sync.invalidateLots();
+    toast('活动体验车「' + d.modelName + '」已到期自动回收' +
+      (d.income ? '，结算停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : ''), false, 7000);
+  }
+  scheduleRefresh();
 }
 
 function showMovement(event) {
@@ -395,6 +323,7 @@ function showMovement(event) {
 }
 
 function applyMovement(event) {
+  sync.invalidateLots();
   const slot = slots.find(s => s.id === event.slotId);
   if (!slot) return false;
   const previous = slot.car?.id;
@@ -410,7 +339,6 @@ function applyMovement(event) {
     if (previous !== event.carId) return false;
     slot.car = null;
   }
-  lotRevision++;
   if (vehicleDetail?.slotId === slot.id) updateVehicleDetail(slot);
   const friends = friendLots();
   renderParkingLot(friends);
@@ -421,10 +349,7 @@ function applyMovement(event) {
 function handleForegroundResume() {
   if (!token || document.hidden || $('#app').classList.contains('hidden')) return;
   parkingScene.clearAnimations();
-  if (!es || es.readyState === EventSource.CLOSED || Date.now() - lastSseActivityAt > 35000) {
-    connectSse();
-  }
-  scheduleRefresh(true);
+  sync.resume();
 }
 
 function finishMovement(event) {
@@ -656,18 +581,6 @@ function updateUnparkAllButton() {
   button.textContent = unparkingAll ? '回库中…' : '一键回库';
 }
 
-function tempCarBadge(car) {
-  if (!car?.expiresAt) return '';
-  const leftMs = Math.max(0, car.expiresAt - Date.now());
-  const leftH = Math.floor(leftMs / 3600000);
-  const leftM = Math.ceil((leftMs % 3600000) / 60000);
-  const text = leftH >= 24
-    ? Math.floor(leftH / 24) + '天' + (leftH % 24 ? (leftH % 24) + '时' : '')
-    : leftH > 0 ? leftH + 'h' + (leftM && leftM < 60 ? leftM + 'm' : '')
-      : Math.max(1, leftM) + 'm';
-  return ' <span class="badge hot">⏳体验剩 ' + text + '</span>';
-}
-
 function renderHomeCars() {
   const income = cars.reduce((sum, car) => sum + car.accruedCoin, 0);
   $('#home-car-income').textContent = income.toLocaleString('zh-CN');
@@ -813,55 +726,9 @@ function renderFriends(allFriends = friendLots()) {
 }
 
 function renderGarage() {
-  const unlocked = new Set(me.unlockedModels || []);
-  for (const c of cars) if (!c.expiresAt) unlocked.add(c.modelId);
-  const totalModels = models.length || 26;
-  const pct = Math.min(100, Math.round((unlocked.size / totalModels) * 100));
-  const bonusPct = me.pokedexBonusPct ?? Math.min(5, Math.floor((unlocked.size / totalModels) * 5));
-  const activeCount = cars.filter(c => c.status === 'PARKED').length;
-  const maxActive = me.maxActiveCars || 2;
-  const maxLimit = me.maxActiveCarsLimit || 4;
-  const nextExp = me.nextExpansion || (maxActive === 2 ? { next: 3, price: slot3Price } : maxActive === 3 ? { next: 4, price: 450000 } : null);
-  const canExpand = Boolean(nextExp && maxActive < maxLimit);
-  const canAffordExpand = Boolean(nextExp && me.coins >= nextExp.price);
-  const permanentCount = cars.filter(c => !c.expiresAt).length;
-  const canSell = permanentCount > 1;
-  let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
-    '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
-    '<div class="sub">' + (canExpand
-      ? '决定你最多同时派出几辆车停放（含自停，与自家院子 3 个车位无关）。可解锁第 ' + nextExp.next + ' 辆出车名额（封顶 ' + maxLimit + ' 辆，执照费全额计入总资产）'
-      : '已解锁最高 ' + maxLimit + ' 辆同时出车上限，四车齐发！') + '</div></div>' +
-    (canExpand
-      ? '<button type="button" class="btn primary" id="btn-expand-fleet"' + (canAffordExpand ? '' : ' disabled') + '>' +
-        (canAffordExpand ? '解锁第 ' + nextExp.next + ' 辆出车名额 (' + nextExp.price.toLocaleString('zh-CN') + ')' : '需 ' + nextExp.price.toLocaleString('zh-CN') + ' 金币') + '</button>'
-      : '<span class="badge idle">已满额</span>') + '</div>' +
-    '<div class="card pokedex-card"><div class="pokedex-head"><strong>车型图鉴</strong>' +
-    '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款（' + pct + '% · 停车收益加成 <b>+' + bonusPct + '%</b>）</span></div>' +
-    '<div class="pokedex-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
-    '<div class="grid cols-2">';
-  cars.forEach(c => {
-    const full = c.status === 'PARKED' && isCarFull(c);
-    const refund = Math.floor(c.model.price * sellRefundRate);
-    const sellBtn = c.expiresAt
-      ? '<span class="badge">活动体验车 · 不可卖出</span>'
-      : c.status === 'IDLE'
-        ? '<button type="button" class="btn danger" data-sell-car="' + esc(c.id) + '"' +
-          (canSell ? '' : ' disabled title="至少保留 1 辆永久车辆"') + '>' +
-          (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
-        : '';
-    html += '<div class="card"><div class="title">' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
-      modelStyleBadge(c.model) + tempCarBadge(c) +
-      (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
-      '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
-      (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
-      '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
-      '<span>8h 罚金 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
-      '<div class="actions"><button class="btn" ' +
-      (c.status === 'IDLE' ? 'data-park-car' : 'data-car-details') + '="' + esc(c.id) + '">' +
-      (c.status === 'IDLE' ? '去停车' : '查看详情') + '</button>' + sellBtn + '</div></div>';
+  $('#tab-garage').innerHTML = renderGarageView({
+    me, cars, modelCount: models.length, sellRefundRate, slot3Price, isCarFull, modelStyleBadge
   });
-  html += '</div>';
-  $('#tab-garage').innerHTML = html;
 }
 
 function shopItem(id) {
@@ -878,59 +745,20 @@ function renderMarket() {
   $('#market-items-pane').classList.toggle('hidden', marketSubTab !== 'items');
 
   if (marketSubTab === 'items') {
-    const items = shopState.items || [];
-    $('#shop-items-sub').textContent = '当前主力车队基准产值 E = ' + (shopState.economyIndex || 16000).toLocaleString('zh-CN') + ' · 道具价格按车队实力动态锚定';
-    $('#shop-items-grid').innerHTML = items.map(it => {
-      const periodText = it.period === 'week' ? '本周剩余 ' : '今日剩余 ';
-      const fullBag = it.qty >= it.bagCap;
-      const limitOut = it.remainingLimit <= 0;
-      const lackCoins = me.coins < it.price;
-      const disabled = fullBag || limitOut || lackCoins;
-      const reason = fullBag ? '背包已满' : limitOut ? '限购已满' : lackCoins ? '金币不足' : '购买';
-      return '<div class="card shop-item-card"><div class="title"><span>' + esc(it.icon) + ' ' + esc(it.name) + '</span>' +
-        '<span class="badge ' + (it.qty ? 'idle' : '') + '">背包 ' + it.qty + '/' + it.bagCap + '</span></div>' +
-        '<p class="shop-item-desc">' + esc(it.summary) + '</p>' +
-        '<div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
-        '<span>' + periodText + '<b>' + it.remainingLimit + '/' + it.limit + '</b></span></div>' +
-        '<div class="actions"><button type="button" class="btn primary" data-buy-item="' + esc(it.id) + '"' +
-        (disabled ? ' disabled' : '') + '>' + reason + '</button></div></div>';
-    }).join('') || '<p class="empty-state">暂无道具</p>';
+    const { summary, cards } = renderItemShop(shopState, me.coins);
+    $('#shop-items-sub').textContent = summary;
+    $('#shop-items-grid').innerHTML = cards;
     return;
   }
 
   $$('[data-market-filter]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.marketFilter === marketFilter));
   });
-  const cards = [];
-  for (const m of models) {
-    const owned = cars.filter(c => c.modelId === m.id).length;
-    const limit = owned >= maxPerModel;
-    const shortfall = Math.max(0, m.price - me.coins);
-    const canBuy = !limit && shortfall === 0;
-    if (marketFilter === 'available' && !canBuy) continue;
-    if (marketFilter === 'unavailable' && canBuy) continue;
-
-    const reasons = [];
-    if (limit) reasons.push('已达同款上限');
-    if (shortfall) reasons.push('还差 ' + shortfall.toLocaleString('zh-CN') + ' 金币');
-    const action = canBuy
-      ? '<button type="button" class="btn primary" data-buy="' + esc(m.id) + '">购买</button>'
-      : '<span class="market-unavailable">' + reasons.join(' · ') + '</span>';
-    const inc8h = m.inc8h || m.maxIncome;
-    const r1 = Math.round(inc8h * 0.45 / 4);
-    const r2 = Math.round(inc8h * 0.55 / 4);
-    cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
-      '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
-      '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
-      '<span>8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
-      '<div class="sub">时薪：前 4h ' + r1.toLocaleString('zh-CN') + '/时 → 后 4h ' + r2.toLocaleString('zh-CN') + '/时</div>' +
-      '<div class="sub">8h 贴条罚金上限 ' + (m.fine8h || 0).toLocaleString('zh-CN') + '（' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%） · 回收 ' +
-      Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
-      '<div class="actions"><span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +
-      action + '</div></div>');
-  }
-  $('#market-count').textContent = '共 ' + cards.length + ' 款';
-  $('#market-cars').innerHTML = cards.join('') || '<p class="empty-state">暂无符合条件的车型</p>';
+  const { count, cards } = renderMarketCars({
+    models, cars, coins: me.coins, filter: marketFilter, maxPerModel, sellRefundRate, modelStyleBadge
+  });
+  $('#market-count').textContent = '共 ' + count + ' 款';
+  $('#market-cars').innerHTML = cards;
 }
 
 function renderRank() {
@@ -1374,16 +1202,9 @@ async function checkBriefing() {
 function openSellModal(carId) {
   const car = cars.find(c => c.id === carId && c.status === 'IDLE');
   if (!car) return toast('只能卖出空闲车辆', true);
-  if (cars.length <= 1) return toast('至少保留 1 辆车，无法卖出', true);
-  const refund = Math.floor(car.model.price * sellRefundRate);
-  openModal('确认二手卖出',
-    '<section class="vehicle-hero">' + carImg(car.model, 'vehicle-hero-art', true) +
-    '<div><h3>' + esc(car.model.name) + '</h3>' +
-    '<p>新车价格：' + car.model.price.toLocaleString('zh-CN') + ' 金币</p>' +
-    '<p>' + Math.round(sellRefundRate * 100) + '% 回收可得：<b>+' + refund.toLocaleString('zh-CN') + ' 金币</b></p></div></section>' +
-    '<p class="vehicle-status-note">卖出后该车型图鉴仍保持点亮状态，操作不可撤销。</p>' +
-    '<footer class="parking-dialog-footer"><p>出售前请确认车内无挂账收益</p>' +
-    '<button type="button" class="dialog-action danger" id="sell-confirm">确认卖出</button></footer>');
+  if (car.expiresAt) return toast('活动体验车不可二手卖出', true);
+  if (cars.filter(c => !c.expiresAt).length <= 1) return toast('至少保留 1 辆永久车辆，无法卖出', true);
+  openModal('确认二手卖出', renderSellConfirmation(car, sellRefundRate));
   $('#sell-confirm').onclick = async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -1654,11 +1475,11 @@ async function refreshVehicleDetail() {
   clearTimeout(detailTimer);
   const current = vehicleDetail;
   if (!current) return;
-  const revision = lotRevision;
+  const revision = sync.lotRevision;
   let delay = 30000;
   try {
     const state = await api('/api/slots');
-    if (vehicleDetail === current && revision === lotRevision) {
+    if (vehicleDetail === current && revision === sync.lotRevision) {
       const slot = state.slots.find(slot => slot.id === current.slotId);
       ticketRule = state.ticketRule;
       updateVehicleDetail(slot);
@@ -2029,7 +1850,7 @@ function bind() {
 
   $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
     switchTab(b.dataset.tab);
-    if (Date.now() - lastLoadAt > 3000 || b.dataset.tab === 'friends' || b.dataset.tab === 'market') {
+    if (Date.now() - sync.lastLoadAt > 3000 || b.dataset.tab === 'friends' || b.dataset.tab === 'market') {
       scheduleRefresh();
     }
   });
