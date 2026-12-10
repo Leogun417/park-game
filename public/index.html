@@ -42,12 +42,13 @@
     <div class="me">
       <span id="me-nick"></span>
       <span class="coin">💰 <b id="me-coins">0</b></span>
+      <button id="btn-mute" class="link mute-btn" type="button" aria-pressed="false" title="音效开关">🔊</button>
       <button id="btn-logout" class="link">退出</button>
     </div>
   </header>
 
   <nav class="tabs">
-    <button data-tab="home" class="active">停车场</button>
+    <button data-tab="home" class="active">停车场 <span id="tab-home-badge" class="tab-badge hidden"></span></button>
     <button data-tab="friends">朋友列表</button>
     <button data-tab="garage">车库</button>
     <button data-tab="market">车市</button>
@@ -62,7 +63,10 @@
         <div class="lot-main">
           <div class="lot-heading">
             <div><h1 id="lot-title">我的停车场</h1><p id="lot-count"></p></div>
-            <button class="lot-link" type="button" id="lot-navigation">拜访车场</button>
+            <div class="lot-actions">
+              <button class="lot-link" type="button" id="lot-next-smart">下一家 ↻</button>
+              <button class="lot-link" type="button" id="lot-navigation">拜访车场</button>
+            </div>
           </div>
           <div class="lot-scene-frame">
             <div id="parking-scene"></div>
@@ -83,12 +87,19 @@
             <div id="home-cars"></div>
           </div>
           <div class="lot-side-card" id="lot-messages"><h2>最近留言</h2><div id="home-messages"></div></div>
+          <div class="lot-side-card" id="lot-feed-card"><h2>朋友圈动态</h2><div id="home-feed"></div></div>
         </aside>
       </div>
     </section>
     <section id="tab-friends" class="tab-panel">
-      <div class="lot-heading">
+      <div class="lot-heading friends-heading">
         <div><h1>朋友列表</h1><p id="friends-count"></p></div>
+        <div class="friends-filters" role="group" aria-label="筛选与排序">
+          <button class="lot-link" type="button" data-friends-filter="vacancy" aria-pressed="true">空位优先</button>
+          <button class="lot-link" type="button" data-friends-filter="reportable" aria-pressed="false">可举报</button>
+          <button class="lot-link" type="button" data-friends-filter="revenge" aria-pressed="false">曾贴过我</button>
+          <button class="lot-link" type="button" data-friends-filter="all" aria-pressed="false">全部</button>
+        </div>
       </div>
       <div class="friends-grid" id="friends-list"></div>
     </section>

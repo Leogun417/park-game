@@ -89,12 +89,15 @@ test('损坏的 JSON 不会被覆盖，修复后可以重试导入', t => {
   }
 });
 
-test('旧 SQLite 流水保留原金额，来源从升级后开始记录', t => {
+test('旧 SQLite 流水保留原金额，来源从升级后开始记录，并自动升级至 v5', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
   try {
     previous.run('ALTER TABLE ledger DROP COLUMN counterpartyNickname');
+    previous.run('ALTER TABLE players DROP COLUMN lastSeenAt');
+    previous.run('ALTER TABLE players DROP COLUMN unlockedModels');
+    previous.run('DROP TABLE feed');
     previous.run('PRAGMA user_version = 3');
   } finally {
     previous.close();
@@ -102,11 +105,40 @@ test('旧 SQLite 流水保留原金额，来源从升级后开始记录', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 4);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 5);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
     assert.equal(entry.counterpartyNickname, null);
+    const playerA = upgraded.get("SELECT lastSeenAt, lastLoginAt, unlockedModels FROM players WHERE id = 'p_a'");
+    assert.equal(playerA.lastSeenAt, playerA.lastLoginAt);
+    assert.equal(playerA.unlockedModels, 'm01');
+    assert.equal(upgraded.all('SELECT id FROM feed').length, 0);
+  } finally {
+    upgraded.close();
+  }
+});
+
+test('v4 升级到 v5 时保留历史购车与现存车型的图鉴记录并回填 lastSeenAt', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const previous = openStore(dir);
+  try {
+    previous.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt) VALUES ('l_buy', 'p_a', 'BUY_CAR', -69800, 'm02', ?)", time);
+    previous.run('ALTER TABLE players DROP COLUMN lastSeenAt');
+    previous.run('ALTER TABLE players DROP COLUMN unlockedModels');
+    previous.run('DROP TABLE feed');
+    previous.run('PRAGMA user_version = 4');
+  } finally {
+    previous.close();
+  }
+
+  const upgraded = openStore(dir);
+  try {
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 5);
+    const playerA = upgraded.get("SELECT lastSeenAt, lastLoginAt, unlockedModels FROM players WHERE id = 'p_a'");
+    assert.equal(playerA.lastSeenAt, playerA.lastLoginAt);
+    assert.deepEqual(playerA.unlockedModels.split(',').sort(), ['m01', 'm02']);
   } finally {
     upgraded.close();
   }
