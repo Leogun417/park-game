@@ -968,8 +968,8 @@ function renderRank() {
   } else if (rankTab === 'todayReports') {
     const todayReps = rank.todayReports || [];
     const poolStr = rank.todayPool ? ' · 今日充公池 ' + fmtNum(rank.todayPool) : '';
-    bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已用 ' + (rank.myReportsToday ?? 0) + ' / ' +
-      (rank.reportDailyLimit ?? 5) + ' 次' + poolStr + '</span></h2><div class="card">';
+    bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已举报 ' + (rank.myReportsToday ?? 0) + ' 次（不限次数）' +
+      poolStr + '</span></h2><div class="card">';
     if (!todayReps.length) {
       bodyHtml += '<div class="empty-state">今日暂无人举报，停满 3 小时的外来车即可举报（6h+ 为大肥鱼）</div>';
     } else {
@@ -1812,13 +1812,13 @@ function openVehicleDetails(slot) {
       const estBase = car.ticketPenalty?.amount || 0;
       const estScaled = isBigFish ? estBase : Math.round(estBase * (ticketRule?.reportEarlyRate ?? 0.85));
       const estFee = Math.min(Math.floor(estScaled * 0.30), Math.round((bounty.lastPaidPrice || bounty.price) * 3));
-      itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 不占免费举报）</span>' +
+      itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 现场拿 30% 线人费）</span>' +
         '<button type="button" class="btn primary" id="use-bounty-btn">立即抓捕（预计线人费 +' + estFee.toLocaleString('zh-CN') + '）</button></div>';
     }
     actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions"><p>' + (ready
       ? (isBigFish
-        ? '🐟 大肥鱼！已停满 6 小时，举报将按 100%+ 罚金充公进入次日充公贡献奖池（每日 5 次）。'
-        : '已停满 3 小时，可举报赶走（3–6h 按 85% 罚金充公，满 6h 为全额大肥鱼；每日 5 次）。')
+        ? '🐟 大肥鱼！已停满 6 小时，举报将按 100%+ 罚金充公进入次日充公贡献奖池（不限次数）。'
+        : '已停满 3 小时，可举报赶走（3–6h 按 85% 罚金充公，满 6h 为全额大肥鱼；不限次数）。')
       : '该车停放未满 3 小时，满 3 小时后可举报（还差约 ' + leftMin + ' 分钟）。') + '</p>' +
       (ready ? '<button class="dialog-action danger" id="report-confirm">' + (isBigFish ? '举报大肥鱼' : '举报赶走') + '</button>' : '') + '</footer>';
   }
@@ -1874,8 +1874,8 @@ function openVehicleDetails(slot) {
     try {
       const d = await api('/api/report', { method: 'POST', body: { slotId: slot.id, carId: car.id } });
       toast(d.shielded
-        ? '对方亮出【你知道我爸是谁吗】平安溜了！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不扣举报次数）'
-        : '举报成功，车主罚款 ' + d.fine.toLocaleString('zh-CN') + ' 已充公；今日剩余举报次数 ' + d.creditsLeft);
+        ? '对方亮出【你知道我爸是谁吗】平安溜了！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN')
+        : '举报成功，车主罚款 ' + d.fine.toLocaleString('zh-CN') + ' 已充公入池（今日累计 ' + (d.todayCount ?? 1) + ' 次）');
       finishMovement(d.event);
     } catch (err) { toast(err.message, true); reportBtn.disabled = false; }
   };

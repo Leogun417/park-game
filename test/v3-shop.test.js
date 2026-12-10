@@ -177,7 +177,7 @@ test('你知道我爸是谁吗：贴条与举报双触发免罚回库、不扣�
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, carA.id);
   const repShield = await request('report', b.token, { slotId: cSlot0.id, carId: carA.id });
   assert.equal(repShield.shielded, true);
-  assert.equal(repShield.creditsLeft, 5); // 5 次免费举报未扣
+  assert.equal(repShield.todayCount, 0); // 触发金牌不计入举报次数
   assert.ok(repShield.consolation > 0);
 
   // 场景3：停超 8 小时后金牌自动失效（expiresAt = parkedAt + 8h），可正常超时举报
@@ -193,10 +193,10 @@ test('你知道我爸是谁吗：贴条与举报双触发免罚回库、不扣�
   const repOver = await request('report', b.token, { slotId: cSlot0.id, carId: carA.id });
   assert.equal(repOver.shielded, false);
   assert.ok(repOver.fine > 0);
-  assert.equal(repOver.creditsLeft, 4);
+  assert.equal(repOver.todayCount, 1);
 });
 
-test('随手拍加急单：满5h可用、不占5次免费举报、线人费30%封顶3x且总返还<=70%', async t => {
+test('随手拍加急单：满5h可用、线人费30%封顶3x且总返还<=70%', async t => {
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
   const buy = await request('shop/buy', c.token, { itemId: 'bounty' });
@@ -230,7 +230,7 @@ test('随手拍加急单：满5h可用、不占5次免费举报、线人费30%�
   const t35 = Date.now() - 3.5 * 3600000;
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t35, t35, carA.id);
   const freeRep = await request('report', c.token, { slotId: bSlot0.id, carId: carA.id });
-  assert.equal(freeRep.creditsLeft, 4);
+  assert.equal(freeRep.todayCount, 1);
 });
 
 test('路霸反光锥：好友空位锁定、单人单锥、24h防骚扰、1h免费踢飞与付费拆桩销毁', async t => {

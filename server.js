@@ -52,7 +52,7 @@ const HISTORY_MAX_ROWS = 2000;
 const REPORT_MIN_PARKED = 3 * 60 * 60 * 1000;   // 停满 3 小时可被举报
 const REPORT_BIG_FISH_MS = 6 * 60 * 60 * 1000;  // 停满 6 小时为大肥鱼（全额罚金）
 const REPORT_EARLY_FINE_RATE = 0.85;            // 3h–6h 路人举报按 85% 罚金折算
-const REPORT_DAILY_LIMIT = 5;                   // 每人每天计分举报上限
+const REPORT_STREAK_MILESTONE = 5;              // 每日满 5 次举报触发社区秩序五杀播报（不设次数上限）
 const REPORT_POOL_RETURN_RATE = 0.70;           // 昨日充公总额 70% 回流发奖，30% 永久销毁
 const REPORT_POOL_FLOOR = 10000;                // 昨日有举报但充公极低时的保底荣誉奖池
 const SELL_REFUND_RATE = 0.6;
@@ -73,7 +73,7 @@ const SHOP_ITEMS = [
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
-    summary: '专抓停满 5 小时以上的外来车，不占每日 5 次免费举报；当场截留 30% 罚金作线人费，剩余充公计入贡献榜。'
+    summary: '专抓停满 5 小时以上的外来车，当场立刻赚取 30% 罚金作线人费（最高 3× 购价），不等次日分红；剩余充公计入贡献榜。'
   },
   {
     id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,
@@ -1717,9 +1717,6 @@ async function handleApi(req, res, url) {
     const dayStart = new Date(time); dayStart.setHours(0, 0, 0, 0);
     const usedToday = db.get("SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ? AND id NOT LIKE 'rb_%'",
       player.id, dayStart.getTime()).c;
-    if (usedToday >= REPORT_DAILY_LIMIT) {
-      return fail(res, 429, '今日举报次数已达上限（' + REPORT_DAILY_LIMIT + ' 次）');
-    }
     const isBigFish = parkedMs >= REPORT_BIG_FISH_MS;
     const txRes = db.transaction(() => {
       const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
@@ -1737,9 +1734,9 @@ async function handleApi(req, res, url) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);
       }
-      if (usedToday + 1 === REPORT_DAILY_LIMIT) {
+      if (usedToday + 1 === REPORT_STREAK_MILESTONE) {
         pushFeed('REPORT_STREAK', player.id, player.username, null, null,
-          `${player.username} 今日已完成 ${REPORT_DAILY_LIMIT} 次举报，达成社区秩序五杀！`, time);
+          `${player.username} 今日已完成 ${REPORT_STREAK_MILESTONE} 次举报，达成社区秩序五杀！`, time);
       } else if (amount >= BIG_FINE_FEED_THRESHOLD) {
         pushFeed('BIG_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
           `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '超时 '}${modelOf(car).name}，${amount.toLocaleString('zh-CN')} 金币充公入池`, time);
@@ -1761,7 +1758,7 @@ async function handleApi(req, res, url) {
       sendSse({ type: 'feed' });
       return ok(res, {
         shielded: true, fine: 0, consolation: txRes.consolation, income: txRes.income,
-        isBigFish, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday
+        isBigFish, event, todayCount: usedToday, creditsLeft: null
       });
     }
     const { amount: fine, insured, income } = txRes;
@@ -1769,8 +1766,8 @@ async function handleApi(req, res, url) {
     sendSse(event);
     sendSse({ type: 'ticketed', by: player.username + '（举报）', fine, income,
       message: insured ? '违停保单生效帮你砍掉了 60% 罚单！' : '你的车被其他玩家举报赶走，罚款已充公进入次日奖池' }, car.playerId);
-    if (usedToday + 1 === REPORT_DAILY_LIMIT || fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
-    return ok(res, { shielded: false, insured, fine, income, isBigFish, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
+    if (usedToday + 1 === REPORT_STREAK_MILESTONE || fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
+    return ok(res, { shielded: false, insured, fine, income, isBigFish, event, todayCount: usedToday + 1, creditsLeft: null });
   }
 
   if (pathname === '/api/cars' && method === 'GET') {
@@ -1882,7 +1879,7 @@ async function handleApi(req, res, url) {
       player.id, todayStart).c;
     return ok(res, {
       cash, asset, reports, todayReports, todayPool,
-      myReportsToday, reportDailyLimit: REPORT_DAILY_LIMIT
+      myReportsToday, reportDailyLimit: null
     });
   }
 

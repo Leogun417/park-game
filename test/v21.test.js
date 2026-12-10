@@ -162,17 +162,24 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
       'r_pre_' + i, a.player.id, d.player.id, dSlots[0].ownerId, dSlots[0].id, now - 1000);
   }
   const rep = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });
-  assert.equal(rep.creditsLeft, 0);
+  assert.equal(rep.todayCount, 5);
+  assert.equal(rep.creditsLeft, null);
+  // 每日举报已放开不限次数：第 6 次仍可正常举报
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
+  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
+  const rep6 = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });
+  assert.equal(rep6.todayCount, 6);
   // 房主不可举报自家车位
   const aCar0 = (await request('cars', a.token)).cars[0];
   await request('park', a.token, { carId: aCar0.id, slotId: dSlots[0].id });
   await request('report', d.token, { slotId: dSlots[0].id, carId: aCar0.id }, 400);
 
   const board = await request('leaderboard', a.token);
-  assert.equal(board.myReportsToday, 5);
-  assert.equal(board.reportDailyLimit, 5);
+  assert.equal(board.myReportsToday, 6);
+  assert.equal(board.reportDailyLimit, null);
   assert.equal(board.todayReports[0].id, a.player.id);
-  assert.equal(board.todayReports[0].reports, 5);
+  assert.equal(board.todayReports[0].reports, 6);
 
   const feed = (await request('feed', a.token)).list;
   const types = feed.map(item => item.type);
