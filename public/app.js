@@ -13,6 +13,8 @@ let sellRefundRate = 0.6;
 let slot3Price = 120000;
 let cars = [];
 let slots = [];
+let hotspots = [];
+let topRival = null;
 let lotCooldowns = {};
 let rank = [];
 let ledger = [];
@@ -134,6 +136,8 @@ function localLogout() {
   pollTimer = 0;
   closeModal();
   activeLotOwnerId = '';
+  hotspots = [];
+  topRival = null;
   lotCooldowns = {};
   parkingHistory = [];
   shopState = { economyIndex: 18000, coneUnlockFee: 900, items: [] };
@@ -177,11 +181,13 @@ function startLightPoll() {
       const [meD, carsD, slotsD] = await Promise.all([api('/api/me'), api('/api/cars'), api('/api/slots')]);
       if (sessionToken !== token) return;
       me = meD.player;
+      topRival = meD.topRival || null;
       cars = carsD.cars;
       models = carsD.models;
       baseRate = carsD.baseRate || 20;
       if (revision === lotRevision) {
         slots = slotsD.slots;
+        hotspots = slotsD.hotspots || [];
         lotCooldowns = slotsD.lotCooldowns || {};
         ticketRule = slotsD.ticketRule;
         if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
@@ -220,6 +226,7 @@ async function loadAll() {
     if (sessionToken !== token) return;
     lastLoadAt = Date.now();
     me = meD.player;
+    topRival = meD.topRival || null;
     cars = carsD.cars;
     models = carsD.models;
     baseRate = carsD.baseRate || 20;
@@ -228,6 +235,7 @@ async function loadAll() {
     slot3Price = carsD.slot3Price || 120000;
     if (revision === lotRevision) {
       slots = slotsD.slots;
+      hotspots = slotsD.hotspots || [];
       lotCooldowns = slotsD.lotCooldowns || {};
       ticketRule = slotsD.ticketRule;
       if (vehicleDetail) updateVehicleDetail(slots.find(slot => slot.id === vehicleDetail.slotId));
@@ -521,7 +529,24 @@ function renderHistoryItems(list, limit) {
   }).join('');
 }
 
+function renderHotspotBanners() {
+  const html = hotspots.length
+    ? '<strong>🔥 今日黄金商圈（1.25× 收益）</strong>' + hotspots.map(h => {
+      const isMe = me && h.id === me.id;
+      const label = h.displayParkName + (isMe ? '（我家）' : '');
+      return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
+    }).join('')
+    : '';
+  for (const id of ['#hotspot-banner', '#friends-hotspot-banner']) {
+    const el = $(id);
+    if (!el) continue;
+    el.innerHTML = html;
+    el.classList.toggle('hidden', !html);
+  }
+}
+
 function renderParkingLot(friends) {
+  renderHotspotBanners();
   const activeIndex = friends.findIndex(friend => friend.id === activeLotOwnerId);
   const visited = friends[activeIndex];
   const isMine = !visited;
@@ -534,7 +559,8 @@ function renderParkingLot(friends) {
     homeBadge.classList.toggle('hidden', foreignCount === 0);
   }
   const myTitle = me.parkName ? me.parkName : '我的停车场';
-  $('#lot-title').textContent = isMine ? myTitle : visited.displayParkName;
+  const isLotHot = hotspots.some(h => h.id === activeLotOwnerId);
+  $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) + (isLotHot ? ' 🔥1.25×' : '');
   $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
   $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
   $('#lot-next-smart').disabled = !friends.length;
@@ -599,6 +625,18 @@ function centerActiveFriendThumbnail(behavior = 'instant') {
 }
 
 function renderFeed() {
+  const rivalEl = $('#rival-banner');
+  if (rivalEl) {
+    if (topRival) {
+      rivalEl.innerHTML = '<span>⚔️ 头号宿敌：<b>' + esc(topRival.username) + '</b>（贴你 ' + topRival.count + ' 次 / -' +
+        topRival.totalFine.toLocaleString('zh-CN') + '）</span>' +
+        '<button type="button" class="nick-link" data-visit-player="' + esc(topRival.id) + '">去报仇 ↗</button>';
+      rivalEl.classList.remove('hidden');
+    } else {
+      rivalEl.innerHTML = '';
+      rivalEl.classList.add('hidden');
+    }
+  }
   const box = $('#home-feed');
   if (!box) return;
   if (!feed.length) {
@@ -615,7 +653,9 @@ function renderFeed() {
       links.push('<button type="button" class="nick-link" data-visit-player="' + esc(item.targetId) + '">去 ' +
         esc(item.targetNickname) + ' 车场</button>');
     }
-    return '<div class="feed-item"><p>' + esc(item.text) + '</p><div class="feed-meta"><small>' +
+    const cls = 'feed-item' + (item.pinned ? ' is-pinned' : '') + (item.type === 'REVENGE_TICKET' ? ' is-revenge' : '');
+    const pinBadge = item.pinned ? '<span class="feed-pin-tag">📌 置顶</span>' : '';
+    return '<div class="' + cls + '"><p>' + pinBadge + esc(item.text) + '</p><div class="feed-meta"><small>' +
       fmt(item.createdAt) + '</small>' + (links.length ? '<span class="feed-links">' + links.join(' · ') + '</span>' : '') +
       '</div></div>';
   }).join('');
@@ -686,7 +726,9 @@ function friendLots() {
     const available = spots.filter(s => !s.car && !s.cone).length;
     const myParked = spots.filter(s => s.car?.playerId === me.id).length;
     const reportable = spots.filter(isSlotReportable).length;
-    return { id, name, parkName, displayParkName, initial, spots, available, myParked, reportable, isRevenge: revenge.has(name) };
+    const isHotspot = spots.some(s => s.isHotspot);
+    const isTopRival = Boolean(topRival && topRival.id === id);
+    return { id, name, parkName, displayParkName, initial, spots, available, myParked, reportable, isHotspot, isTopRival, isRevenge: revenge.has(name) };
   });
 }
 
@@ -721,13 +763,13 @@ function renderFriends(allFriends = friendLots()) {
   else if (friendsFilter === 'revenge') items = items.filter(f => f.isRevenge);
 
   if (friendsFilter === 'vacancy') {
-    items.sort((a, b) => b.available - a.available || b.reportable - a.reportable || a.name.localeCompare(b.name, 'zh'));
+    items.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot) || b.available - a.available || b.reportable - a.reportable || a.name.localeCompare(b.name, 'zh'));
   } else if (friendsFilter === 'reportable') {
     items.sort((a, b) => b.reportable - a.reportable || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
   } else if (friendsFilter === 'revenge') {
-    items.sort((a, b) => b.available - a.available || a.name.localeCompare(b.name, 'zh'));
+    items.sort((a, b) => Number(b.isTopRival) - Number(a.isTopRival) || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
   } else {
-    items.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+    items.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot) || a.name.localeCompare(b.name, 'zh'));
   }
 
   $('#friends-count').textContent = items.length + ' / ' + allFriends.length + ' 位朋友';
@@ -744,9 +786,11 @@ function renderFriends(allFriends = friendLots()) {
   list.innerHTML = items.map(f => {
     const initial = [...f.name][0] || '';
     const tags = [];
+    if (f.isHotspot) tags.push('<span class="badge hot">🔥 黄金商圈 1.25×</span>');
+    if (f.isTopRival) tags.push('<span class="badge rival">⚔️ 头号宿敌</span>');
     if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
     if (f.reportable) tags.push('<span class="badge warn">可举报 ' + f.reportable + '</span>');
-    if (f.isRevenge) tags.push('<span class="badge self">曾贴过我</span>');
+    if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
     const statuses = f.spots.map(s => {
       const canReport = isSlotReportable(s);
       return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
@@ -1326,6 +1370,7 @@ function openParkModal(carId, slotId) {
     emptySlots.sort((a, b) =>
       Number(a.ownerId === me.id) - Number(b.ownerId === me.id) ||
       Number(lotCooldownSeconds(a.ownerId) > 0) - Number(lotCooldownSeconds(b.ownerId) > 0) ||
+      Number(Boolean(b.isHotspot)) - Number(Boolean(a.isHotspot)) ||
       Number(revenge.has(b.ownerUsername || b.ownerNickname)) - Number(revenge.has(a.ownerUsername || a.ownerNickname)) ||
       (vacantByOwner.get(b.ownerId) || 0) - (vacantByOwner.get(a.ownerId) || 0) ||
       (a.ownerUsername || a.ownerNickname).localeCompare(b.ownerUsername || b.ownerNickname, 'zh') || a.index - b.index);
@@ -1335,6 +1380,7 @@ function openParkModal(carId, slotId) {
     const ownerName = s.ownerUsername || s.ownerNickname;
     if (s.ownerId === me.id) parts.push('自家 · 无收益');
     else {
+      if (s.isHotspot) parts.push('🔥1.25×');
       if (revenge.has(ownerName)) parts.push('曾贴过我');
       parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
     }
@@ -1394,7 +1440,8 @@ function openParkModal(carId, slotId) {
         ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
         : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
       : slot.ownerId === me.id ? '自家车位无收益（仍占用出车配额）'
-        : '8h 满产 ' + (car.model.inc8h || car.model.maxIncome).toLocaleString('zh-CN') + ' · 前 4h 稳产，4h 后进入黄金加速';
+        : (slot.isHotspot ? '🔥 黄金商圈 1.25×！预计 8h 满产 ' + Math.round((car.model.inc8h || car.model.maxIncome) * 1.25).toLocaleString('zh-CN')
+          : '8h 满产 ' + (car.model.inc8h || car.model.maxIncome).toLocaleString('zh-CN') + ' · 前 4h 稳产，4h 后进入黄金加速');
   }
   updateEstimate();
   form.onchange = updateEstimate;
@@ -1406,7 +1453,7 @@ function openParkModal(carId, slotId) {
     try {
       const message = slot.ownerId === me.id ? '' : ($('#park-msg')?.value || '');
       const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message } });
-      toast(d.self ? '已停入自家车位' : '停车成功，开始赚金币');
+      toast(d.self ? '已停入自家车位' : d.isHotspot ? '🔥 停入今日黄金商圈，享 1.25× 收益！' : '停车成功，开始赚金币');
       finishMovement(d.event);
     } catch (error) {
       button.disabled = false;
@@ -1714,7 +1761,7 @@ function openVehicleDetails(slot) {
         });
         toast(d.shielded
           ? '对方甩出【你知道我爸是谁吗】免罚溜了！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不扣今日贴条次数）'
-          : '贴条成功，到手 +' + (d.hostReward ?? d.fine).toLocaleString('zh-CN') + ' 金币（罚单 ' + d.fine.toLocaleString('zh-CN') + (d.insured ? '，对方用险砍了60%' : '') + '，今日 ' + d.dailyTicketCount + '/' + d.dailyTicketLimit + '）');
+          : (d.isRevenge ? '⚔️ 君子报仇！给头号宿敌贴了大条，到手 +' : '贴条成功，到手 +') + (d.hostReward ?? d.fine).toLocaleString('zh-CN') + ' 金币（罚单 ' + d.fine.toLocaleString('zh-CN') + (d.insured ? '，对方用险砍了60%' : '') + '，今日 ' + d.dailyTicketCount + '/' + d.dailyTicketLimit + '）');
         finishMovement(d.event);
       } catch (error) {
         button.disabled = false;

@@ -1,0 +1,166 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { createRequire } = require('node:module');
+const os = require('node:os');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+async function game(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-v3-social-'));
+  const entry = path.join(__dirname, '..', 'server.js');
+  const serverRequire = createRequire(entry);
+  let db, handler, ctx;
+  t.after(() => {
+    db?.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  ctx = vm.createContext({
+    require(name) {
+      if (name === 'http') {
+        return { createServer(callback) { handler = callback; return { listen() {} }; } };
+      }
+      if (name === './storage') {
+        return { openStore(dataDir) { db = serverRequire(name).openStore(dataDir); return db; } };
+      }
+      return serverRequire(name);
+    },
+    __dirname: path.dirname(entry), URL, Buffer,
+    process: { env: { DATA_DIR: dir, ADMIN_PIN: 'test-admin-pin' } },
+    console: { log() {}, error() {} },
+    setInterval: () => ({ unref() {} })
+  });
+  vm.runInContext(fs.readFileSync(entry, 'utf8'), ctx, { filename: entry });
+
+  async function request(route, token, body, expected = 200) {
+    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+    req.method = body === undefined ? 'GET' : 'POST';
+    req.url = '/api/' + route;
+    req.headers = token ? { authorization: 'Bearer ' + token } : {};
+    const res = {
+      writeHead(status) { this.status = status; },
+      end(raw) { this.body = JSON.parse(raw); }
+    };
+    await handler(req, res);
+    assert.equal(res.status, expected, JSON.stringify(res.body));
+    return res.body;
+  }
+
+  const { token: adminToken } = await request('admin/login', null, { pin: 'test-admin-pin' });
+  const { codes } = await request('admin/invites', adminToken, { count: 4 });
+  const players = [];
+  for (const [i, inviteCode] of codes.entries()) {
+    players.push(await request('auth/register', null, { inviteCode, username: '社' + i, pin: '1234' }));
+  }
+  return { request, players, db, adminToken, ctx };
+}
+
+test('每日热门商圈：抽取 2 位活跃好友车场，停入锁定 1.25x 收益倍率', async t => {
+  const { request, players, db } = await game(t);
+  const viewer = players[0];
+  const slotsRes = await request('slots', viewer.token);
+  assert.equal(slotsRes.hotspots.length, 2);
+  assert.equal(slotsRes.hotspotMultiplier, 1.25);
+
+  const hotspotIds = new Set(slotsRes.hotspots.map(h => h.id));
+  // 找一个非热门好友车位和一个热门好友车位，由不在该车场内的玩家停入对比收益
+  const hotOwnerId = [...hotspotIds][0];
+  const coldOwnerId = players.find(p => !hotspotIds.has(p.player.id)).player.id;
+  const driver = players.find(p => p.player.id !== hotOwnerId && p.player.id !== coldOwnerId);
+
+  const dCar = (await request('cars', driver.token)).cars[0];
+  const dSlots = (await request('slots', driver.token)).slots;
+  const hotSlot = dSlots.find(s => s.ownerId === hotOwnerId && s.index === 0);
+  const coldSlot = dSlots.find(s => s.ownerId === coldOwnerId && s.index === 0);
+  assert.equal(hotSlot.isHotspot, true);
+  assert.equal(coldSlot.isHotspot, false);
+
+  // 停入热门商圈
+  const parkHot = await request('park', driver.token, { carId: dCar.id, slotId: hotSlot.id });
+  assert.equal(parkHot.isHotspot, true);
+  assert.equal(parkHot.factor, 12500);
+
+  // 模拟停满 8 小时回库：m01 基础 18000 × 1.25 = 22500
+  const t8h = Date.now() - 8 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, dCar.id);
+  const unparkHot = await request('unpark', driver.token, { carId: dCar.id });
+  assert.equal(unparkHot.income, 22500);
+
+  // 停入普通车场满 8 小时回库：18000
+  const parkCold = await request('park', driver.token, { carId: dCar.id, slotId: coldSlot.id });
+  assert.equal(parkCold.isHotspot, false);
+  assert.equal(parkCold.factor, 10000);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, dCar.id);
+  const unparkCold = await request('unpark', driver.token, { carId: dCar.id });
+  assert.equal(unparkCold.income, 18000);
+});
+
+test('宿敌统计与复仇专属全服播报', async t => {
+  const { request, players: [a, b], db } = await game(t);
+  const carA = (await request('cars', a.token)).cars[0];
+  const carB = (await request('cars', b.token)).cars[0];
+  const slots = (await request('slots', a.token)).slots;
+  const aSlot0 = slots.find(s => s.ownerId === a.player.id && s.index === 0);
+  const bSlot0 = slots.find(s => s.ownerId === b.player.id && s.index === 0);
+
+  // 先让 B 贴 A 一张条，建立 A 的头号宿敌 = B
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  const t6h = Date.now() - 6 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t6h, t6h, carA.id);
+  const firstTick = await request('ticket', b.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.ok(firstTick.fine > 0);
+
+  const meA = await request('me', a.token);
+  assert.equal(meA.topRival.id, b.player.id);
+  assert.equal(meA.topRival.count, 1);
+  assert.equal(meA.topRival.totalFine, firstTick.fine);
+
+  // 再让 B 停在 A 家 7 小时，A 反手给头号宿敌贴大条（>= 5000）触发 REVENGE_TICKET
+  await request('park', b.token, { carId: carB.id, slotId: aSlot0.id });
+  const t7h = Date.now() - 7 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t7h, t7h, carB.id);
+  const revengeTick = await request('ticket', a.token, { slotId: aSlot0.id, carId: carB.id });
+  assert.equal(revengeTick.isRevenge, true);
+
+  const feedRes = await request('feed', a.token);
+  const revFeed = feedRes.list.find(f => f.type === 'REVENGE_TICKET');
+  assert.ok(revFeed);
+  assert.ok(revFeed.text.includes('君子报仇'));
+  assert.ok(revFeed.text.includes(b.player.username));
+});
+
+test('每周一朋友局小报自动生成并在 48 小时内置顶展示', async t => {
+  const { request, players: [a, b, c], db, ctx } = await game(t);
+  const now = Date.now();
+  const d = new Date(now);
+  const dayOffset = (d.getDay() + 6) % 7;
+  const thisMon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayOffset).getTime();
+  const lastWeekTs = thisMon - 2 * 24 * 3600 * 1000; // 上周六
+
+  // 清除启动时已写的周报 key，模拟周一跨周结算
+  db.run("DELETE FROM meta WHERE key = 'weeklyReportKey'");
+  db.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname) VALUES ('lw1', ?, 'PARK_INCOME', 88000, 'c1', ?, '社1')", a.player.id, lastWeekTs);
+  db.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname) VALUES ('lw2', ?, 'TICKET_FINE', 12000, 'c2', ?, '社2')", b.player.id, lastWeekTs);
+  db.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname) VALUES ('lw3', ?, 'TICKET_FINE', -15000, 'c2', ?, '社1')", c.player.id, lastWeekTs);
+
+  const reportText = ctx.settleWeeklyReport(now);
+  assert.ok(reportText && reportText.includes('本周朋友局小报'));
+  assert.ok(reportText.includes('社0(+88,000)'));
+  assert.ok(reportText.includes('社1(1单/+12,000)'));
+  assert.ok(reportText.includes('社2(-15,000)'));
+
+  // 同一周重复触发应幂等返回 null
+  assert.equal(ctx.settleWeeklyReport(now + 60000), null);
+
+  // 后续再插入一条普通动态，GET /api/feed 依然将 48h 内的周报置顶到第 0 条
+  db.run("INSERT INTO feed (id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt) VALUES ('f_later', 'BIG_TICKET', ?, '社0', NULL, NULL, '后来的一条动态', ?)",
+    a.player.id, now + 5000);
+  const feedRes = await request('feed', a.token);
+  assert.equal(feedRes.list[0].type, 'WEEKLY_REPORT');
+  assert.equal(feedRes.list[0].pinned, true);
+  assert.equal(feedRes.list[1].id, 'f_later');
+  assert.equal(feedRes.list[1].pinned, false);
+});

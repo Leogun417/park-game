@@ -50,6 +50,10 @@ const REPORT_POOL_RETURN_RATE = 0.70;           // 昨日充公总额 70% 回流
 const REPORT_POOL_FLOOR = 10000;                // 昨日有举报但充公极低时的保底荣誉奖池
 const SELL_REFUND_RATE = 0.6;
 const BIG_FINE_FEED_THRESHOLD = 5000;
+const HOTSPOT_COUNT = 2;
+const HOTSPOT_MULTIPLIER = 1.25;
+const HOTSPOT_REFRESH_HOUR = 8;
+const WEEKLY_REPORT_PIN_MS = 48 * 3600 * 1000;
 
 const SHOP_ITEMS = [
   {
@@ -233,7 +237,11 @@ function triggerShieldEscape(slot, car, actor, time, actorKind) {
 
 const db = openStore(DATA_DIR);
 try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
-setInterval(() => { try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); } }, 60 * 1000);
+try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
+setInterval(() => {
+  try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
+  try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
+}, 60 * 1000).unref();
 
 function uid(prefix) {
   return prefix + '_' + crypto.randomBytes(12).toString('hex');
@@ -443,8 +451,68 @@ function ticketPenalty(car, time) {
   return { amount, refreshInMs, inSafeWindow: false, safeLeftMs: 0, isOvertime: minutes > CAP_MINUTES };
 }
 
-function allSlots(viewerId = null) {
+function hotspotDayKey(time) {
+  return localDayKey(time - HOTSPOT_REFRESH_HOUR * 3600 * 1000);
+}
+
+function getDailyHotspots(now = Date.now()) {
+  const dayKey = hotspotDayKey(now);
+  const allActive = db.all("SELECT id, username, parkName, createdAt, lastLoginAt, lastSeenAt FROM players WHERE status = 'active'");
+  if (!allActive.length) return [];
+  const activeMap = new Map(allActive.map(p => [p.id, p]));
+  const storedDay = db.get("SELECT value FROM meta WHERE key = 'hotspotDay'")?.value;
+  const storedRaw = db.get("SELECT value FROM meta WHERE key = 'hotspotIds'")?.value;
+  let pickedIds = [];
+  if (storedDay === dayKey && storedRaw) {
+    try {
+      const parsed = JSON.parse(storedRaw);
+      if (Array.isArray(parsed)) pickedIds = parsed.filter(id => activeMap.has(id));
+    } catch { /* ignore */ }
+  }
+  const targetCount = Math.min(HOTSPOT_COUNT, allActive.length);
+  if (pickedIds.length < targetCount) {
+    const cutoff = now - 7 * 24 * 3600 * 1000;
+    const recent = allActive.filter(p => Math.max(p.lastSeenAt || 0, p.lastLoginAt || 0, p.createdAt || 0) >= cutoff);
+    const pool = recent.length >= targetCount ? recent : allActive;
+    const ranked = [...pool].sort((a, b) => {
+      const ha = crypto.createHash('sha256').update(dayKey + ':' + a.id).digest('hex');
+      const hb = crypto.createHash('sha256').update(dayKey + ':' + b.id).digest('hex');
+      return ha.localeCompare(hb);
+    });
+    pickedIds = ranked.slice(0, targetCount).map(p => p.id);
+    db.transaction(() => {
+      db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotDay', ?)", dayKey);
+      db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotIds', ?)", JSON.stringify(pickedIds));
+    });
+  }
+  return pickedIds.map(id => {
+    const p = activeMap.get(id);
+    return {
+      id: p.id, username: p.username, parkName: p.parkName || '',
+      displayParkName: displayParkName(p.username, p.parkName)
+    };
+  });
+}
+
+function getTopRival(playerId) {
+  const row = db.get(`SELECT counterpartyNickname AS username, count(*) AS count, sum(-amount) AS totalFine
+    FROM ledger
+    WHERE playerId = ? AND type = 'TICKET_FINE' AND amount < 0 AND counterpartyNickname IS NOT NULL
+    GROUP BY counterpartyNickname
+    ORDER BY totalFine DESC, count DESC LIMIT 1`, playerId);
+  if (!row) return null;
+  const rival = db.get("SELECT id, username, parkName FROM players WHERE username = ? AND status = 'active'", row.username);
+  if (!rival) return null;
+  return {
+    id: rival.id, username: rival.username, parkName: rival.parkName || '',
+    displayParkName: displayParkName(rival.username, rival.parkName),
+    count: row.count, totalFine: row.totalFine
+  };
+}
+
+function allSlots(viewerId = null, hotspotSet = null) {
   const time = Date.now();
+  const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
   const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
     .map(car => [car.parkedSlotId, carView(car)]));
   const cones = new Map();
@@ -474,6 +542,7 @@ function allSlots(viewerId = null) {
         ...slot,
         ownerNickname: slot.ownerUsername,
         ownerDisplayParkName: displayParkName(slot.ownerUsername, slot.ownerParkName),
+        isHotspot: hSet.has(slot.ownerId),
         cone: cones.get(slot.id) || null,
         car
       };
@@ -607,6 +676,45 @@ function settleReportRewards(now) {
     sendSse({ type: 'report-reward', list: rewarded });
     sendSse({ type: 'feed' });
   }
+}
+
+// 每周一 00:00 自动写入一条置顶「本周朋友局小报」
+function settleWeeklyReport(now) {
+  const weekKey = localWeekKey(now);
+  const last = db.get("SELECT value FROM meta WHERE key = 'weeklyReportKey'")?.value;
+  if (last === weekKey) return null;
+  const d = new Date(now);
+  const dayOffset = (d.getDay() + 6) % 7; // Monday = 0
+  const thisMon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayOffset).getTime();
+  const prevMon = thisMon - 7 * 24 * 3600 * 1000;
+
+  const topEarner = db.get(`SELECT p.id, p.username, sum(l.amount) AS total
+    FROM ledger l JOIN players p ON p.id = l.playerId
+    WHERE l.type = 'PARK_INCOME' AND l.amount > 0 AND l.createdAt >= ? AND l.createdAt < ? AND p.status = 'active'
+    GROUP BY l.playerId ORDER BY total DESC LIMIT 1`, prevMon, thisMon);
+  const topTicketer = db.get(`SELECT p.id, p.username, count(*) AS cnt, sum(l.amount) AS total
+    FROM ledger l JOIN players p ON p.id = l.playerId
+    WHERE l.type = 'TICKET_FINE' AND l.amount > 0 AND l.createdAt >= ? AND l.createdAt < ? AND p.status = 'active'
+    GROUP BY l.playerId ORDER BY total DESC, cnt DESC LIMIT 1`, prevMon, thisMon);
+  const topVictim = db.get(`SELECT p.id, p.username, sum(-l.amount) AS total
+    FROM ledger l JOIN players p ON p.id = l.playerId
+    WHERE l.type IN ('TICKET_FINE', 'REPORT_FINE') AND l.amount < 0 AND l.createdAt >= ? AND l.createdAt < ? AND p.status = 'active'
+    GROUP BY l.playerId ORDER BY total DESC LIMIT 1`, prevMon, thisMon);
+
+  let text = null;
+  db.transaction(() => {
+    db.run("INSERT OR REPLACE INTO meta VALUES ('weeklyReportKey', ?)", weekKey);
+    if (topEarner || topTicketer || topVictim) {
+      const earnerStr = topEarner ? `${topEarner.username}(+${topEarner.total.toLocaleString('zh-CN')})` : '暂无';
+      const ticketerStr = topTicketer ? `${topTicketer.username}(${topTicketer.cnt}单/+${topTicketer.total.toLocaleString('zh-CN')})` : '暂无';
+      const victimStr = topVictim ? `${topVictim.username}(-${topVictim.total.toLocaleString('zh-CN')})` : '暂无';
+      text = `📰【本周朋友局小报】收益王：${earnerStr} ｜ 贴条狂魔：${ticketerStr} ｜ 最大冤种：${victimStr}`;
+      pushFeed('WEEKLY_REPORT', topEarner?.id || null, topEarner?.username || '社区小报',
+        topVictim?.id || null, topVictim?.username || null, text, now);
+    }
+  });
+  if (text) sendSse({ type: 'feed' });
+  return text;
 }
 
 setInterval(() => {
@@ -908,7 +1016,7 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/me' && method === 'GET') {
     const player = requireUser(req, url, res);
-    if (player) return ok(res, { player: publicPlayer(player) });
+    if (player) return ok(res, { player: publicPlayer(player), topRival: getTopRival(player.id) });
     return;
   }
 
@@ -1030,13 +1138,15 @@ async function handleApi(req, res, url) {
     const player = requireUser(req, url, res);
     if (!player) return;
     const time = Date.now();
-    const slots = allSlots(player.id).sort((a, b) =>
+    const hotspots = getDailyHotspots(time);
+    const hotspotSet = new Set(hotspots.map(h => h.id));
+    const slots = allSlots(player.id, hotspotSet).sort((a, b) =>
       Number(b.ownerId === player.id) - Number(a.ownerId === player.id) ||
       a.ownerUsername.localeCompare(b.ownerUsername, 'zh') || a.index - b.index);
     const cooldownRows = db.all('SELECT hostId, untilAt FROM lot_cooldowns WHERE playerId = ? AND untilAt > ?', player.id, time);
     const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
     return ok(res, {
-      slots, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      slots, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
       ticketRule: {
         safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,
         hostShare: TICKET_HOST_SHARE, extraShare: TICKET_EXTRA_SHARE,
@@ -1325,7 +1435,8 @@ async function handleApi(req, res, url) {
       return fail(res, 400, '同一车位 60 秒冷却中');
     }
     const bonusPct = pokedexBonusPct(parseUnlocked(player.unlockedModels).length);
-    const factor = self ? 0 : Math.round(10000 * (1 + bonusPct / 100));
+    const isHotspot = !self && getDailyHotspots(time).some(h => h.id === slot.playerId);
+    const factor = self ? 0 : Math.round(10000 * (1 + bonusPct / 100) * (isHotspot ? HOTSPOT_MULTIPLIER : 1));
     const msg = String(b.message || '').trim().slice(0, 40);
     db.transaction(() => {
       db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
@@ -1339,7 +1450,7 @@ async function handleApi(req, res, url) {
     });
     const event = { ...movement(slot, car, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
-    return ok(res, { self, event });
+    return ok(res, { self, isHotspot, factor, event });
   }
 
   if (pathname === '/api/unpark' && method === 'POST') {
@@ -1428,7 +1539,12 @@ async function handleApi(req, res, url) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
         trimHistory('messages', MESSAGES_MAX_ROWS);
       }
-      if (amount >= BIG_FINE_FEED_THRESHOLD) {
+      const topRival = getTopRival(player.id);
+      const isRevenge = Boolean(topRival && topRival.id === car.playerId && amount >= BIG_FINE_FEED_THRESHOLD);
+      if (isRevenge) {
+        pushFeed('REVENGE_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
+          `⚔️ 君子报仇！${player.username} 反手给头号宿敌 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）！`, time);
+      } else if (amount >= BIG_FINE_FEED_THRESHOLD) {
         pushFeed('BIG_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
           `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）`, time);
       }
@@ -1437,7 +1553,7 @@ async function handleApi(req, res, url) {
       releaseCar(car.id);
       db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
       trimHistory('ledger', LEDGER_MAX_ROWS);
-      return { shielded: false, amount, hostReward, taxBurned, insured, income };
+      return { shielded: false, amount, hostReward, taxBurned, insured, isRevenge, income };
     });
     if (txRes.shielded) {
       const event = { ...movement(slot, car, 'out', 'shield'), by: player.username };
@@ -1450,14 +1566,14 @@ async function handleApi(req, res, url) {
         income: txRes.income, event, dailyTicketCount: prevTicketCount, dailyTicketLimit: TICKET_DAILY_FULL_LIMIT
       });
     }
-    const { amount: fine, hostReward, taxBurned, insured, income } = txRes;
+    const { amount: fine, hostReward, taxBurned, insured, isRevenge, income } = txRes;
     const event = { ...movement(slot, car, 'out', 'ticket'), by: player.username };
     sendSse(event);
     sendSse({ type: 'ticketed', reason: 'ticket', by: player.username, modelName: event.model.name,
       fine, income, message: (insured ? '【违停险减免60%】' : '') + msg }, car.playerId);
     if (fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
     return ok(res, {
-      shielded: false, insured, fine, hostReward, taxBurned, income, event,
+      shielded: false, insured, isRevenge, fine, hostReward, taxBurned, income, event,
       dailyTicketCount: prevTicketCount + 1, dailyTicketLimit: TICKET_DAILY_FULL_LIMIT
     });
   }
@@ -1650,8 +1766,17 @@ async function handleApi(req, res, url) {
 
   if (pathname === '/api/feed' && method === 'GET') {
     if (!requireUser(req, url, res)) return;
-    const list = db.all(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
+    const now = Date.now();
+    const pinnedRow = db.get(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
+      FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS);
+    const rows = db.all(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
       FROM feed ORDER BY rowid DESC LIMIT 30`);
+    const list = [];
+    if (pinnedRow) list.push({ ...pinnedRow, pinned: true });
+    for (const r of rows) {
+      if (pinnedRow && r.id === pinnedRow.id) continue;
+      list.push({ ...r, pinned: false });
+    }
     return ok(res, { list });
   }
 

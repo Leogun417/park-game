@@ -1207,6 +1207,67 @@ td .btn { padding: 4px 9px; }
   color: var(--muted);
 }
 .inline-input.wide { width: min(260px, 100%); }
+.hotspot-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #f59e0b80;
+  background: linear-gradient(90deg, #fff8e1, #ffedd5);
+  color: #92400e;
+  font-size: 13px;
+}
+.hotspot-banner strong { font-weight: 750; }
+.hotspot-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #d97706;
+  background: #fff;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hotspot-chip:hover { background: #fef3c7; }
+.badge.hot { background: #fef3c7; color: #b45309; border: 1px solid #f59e0b80; }
+.badge.rival { background: #fee2e2; color: #b91c1c; border: 1px solid #ef444466; }
+.rival-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  font-size: 12px;
+  color: #991b1b;
+}
+.feed-item.is-pinned {
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fffbeb, #fef3c7);
+  border: 1px solid #f59e0b80;
+}
+.feed-item.is-revenge {
+  padding-left: 8px;
+  border-left: 3px solid #dc2626;
+}
+.feed-pin-tag {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #d97706;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
 
 @media (max-width: 800px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
