@@ -109,17 +109,39 @@ jobs:
             -i "$ssh_dir/key"
             -o BatchMode=yes
             -o IdentitiesOnly=yes
-            -o ConnectTimeout=10
+            -o ConnectTimeout=20
+            -o ServerAliveInterval=15
+            -o ServerAliveCountMax=4
             -o StrictHostKeyChecking=yes
             -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+            -o ControlMaster=auto
+            -o ControlPersist=120
+            -o "ControlPath=$ssh_dir/ctrl.sock"
           )
           ssh_options=(-p "$port" "${ssh_common[@]}")
           scp_options=(-P "$port" "${ssh_common[@]}")
           target="$DEPLOY_USER@$DEPLOY_HOST"
 
+          retry() {
+            local n=1
+            until "$@"; do
+              if [ "$n" -ge 3 ]; then
+                return 1
+              fi
+              echo "Attempt $n failed; retrying in 5s..." >&2
+              n=$((n + 1))
+              sleep 5
+            done
+          }
+
+          cleanup_ssh() {
+            ssh -p "$port" -o "ControlPath=$ssh_dir/ctrl.sock" -O exit "$target" >/dev/null 2>&1 || true
+          }
+          trap cleanup_ssh EXIT
+
           if [ "$DEPLOY_MODE" = "check-ssh" ]; then
             echo "Verifying SSH connectivity to $target (port $port)..."
-            ssh "${ssh_options[@]}" "$target" true
+            retry ssh "${ssh_options[@]}" "$target" true
             echo "SSH connection verified."
             exit 0
           fi
@@ -128,10 +150,10 @@ jobs:
           deploy_script="${DEPLOY_SCRIPT:-/usr/local/bin/deploy-park-game}"
 
           echo "Ensuring remote incoming directory exists..."
-          ssh "${ssh_options[@]}" "$target" "mkdir -p incoming"
+          retry ssh "${ssh_options[@]}" "$target" "mkdir -p incoming"
 
           echo "Uploading release/$package..."
-          scp "${scp_options[@]}" "release/$package" "${target}:incoming/${package}"
+          retry scp "${scp_options[@]}" "release/$package" "${target}:incoming/${package}"
 
           echo "Executing remote deploy script: $deploy_script incoming/$package"
           ssh "${ssh_options[@]}" "$target" "$deploy_script" "incoming/$package"
