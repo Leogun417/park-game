@@ -112,7 +112,7 @@ test('新增车型奔驰大G与管理员限时赠送体验车：不可卖出、�
   assert.equal(gClass.price, 2380000);
   assert.equal(gClass.tier, 6);
   assert.equal(gClass.style, 'A');
-  assert.equal(gClass.image, '/art/cars/m26.webp');
+  assert.ok(gClass.image.startsWith('/art/cars/m26.webp'));
 
   const assetBefore = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id).asset;
   const shopBefore = await request('shop', a.token);

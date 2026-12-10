@@ -96,8 +96,8 @@ const CAR_STYLES = {
 };
 
 // 全公式驱动 25 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T7/T8+ 只需往后加行）
-const car = (id, name, tier, style, price) => ({
-  id, name, tier, style, styleInfo: CAR_STYLES[style], price, image: '/art/cars/' + id + '.webp'
+const car = (id, name, tier, style, price, imgVer = '') => ({
+  id, name, tier, style, styleInfo: CAR_STYLES[style], price, image: '/art/cars/' + id + '.webp' + (imgVer ? '?v=' + imgVer : '')
 });
 const MODELS = [
   car('m01', '五菱宏光 MINIEV', 1, 'B', 32800),
@@ -123,7 +123,7 @@ const MODELS = [
   car('m24', '路虎卫士', 5, 'B', 1050000),
   car('m23', '奔驰 S 级', 5, 'S', 1400000),
   car('m14', '保时捷 911', 5, 'A', 1880000),
-  car('m26', '奔驰大G', 6, 'A', 2380000),
+  car('m26', '奔驰大G', 6, 'A', 2380000, '2'),
   car('m25', '宾利飞驰', 6, 'S', 3800000),
   car('m15', '劳斯莱斯幻影', 6, 'B', 10000000)
 ];
