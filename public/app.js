@@ -1,4 +1,6 @@
 import { ParkingScene, escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
+import { renderLedgerEntries } from './ledger.js';
+import { renderHistoryItems, renderHistoryTable } from './parking-history.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -17,8 +19,10 @@ let hotspots = [];
 let topRival = null;
 let lotCooldowns = {};
 let rank = [];
+/** @type {import('../src/ledger.js').LedgerEntry[]} */
 let ledger = [];
 let messages = [];
+/** @type {import('../src/parking-history.js').ParkingHistoryEntry[]} */
 let parkingHistory = [];
 let shopState = { economyIndex: 16000, coneUnlockFee: 800, items: [] };
 let feed = [];
@@ -509,34 +513,6 @@ function openParkingLot(ownerId) {
   centerActiveFriendThumbnail(animateThumbnail ? 'smooth' : 'instant');
 }
 
-const EXIT_REASON_TEXT = {
-  unpark: '主动开走',
-  ticket: '被你贴条',
-  report: '被路人举报',
-  shield: '金牌逃生',
-  admin: '系统清理'
-};
-
-function renderHistoryItems(list, limit) {
-  if (!list.length) return '<p class="lot-empty">还没有外来车辆来访记录</p>';
-  return list.slice(0, limit).map(h => {
-    const dur = h.durationMin >= 60
-      ? Math.floor(h.durationMin / 60) + ' 小时 ' + (h.durationMin % 60 ? (h.durationMin % 60) + ' 分' : '')
-      : Math.max(1, h.durationMin) + ' 分钟';
-    const reasonBadge = h.exitReason === 'ticket'
-      ? '<span class="badge parked">被贴 +' + h.fineAmount.toLocaleString('zh-CN') + '</span>'
-      : h.exitReason === 'report'
-        ? '<span class="badge warn">被举报</span>'
-        : h.exitReason === 'shield'
-          ? '<span class="badge self">金牌逃生</span>'
-          : '<span class="badge">' + esc(EXIT_REASON_TEXT[h.exitReason] || h.exitReason) + '</span>';
-    return '<div class="history-item"><div class="history-head"><b>' + nickAction(h.visitorId, h.visitorUsername) + '</b>' + reasonBadge + '</div>' +
-      '<p>' + esc(h.modelName) + ' · ' + (h.slotIndex + 1) + ' 号位 · 停了 ' + dur +
-      (h.earnedCoin ? ' · 赚走 ' + h.earnedCoin.toLocaleString('zh-CN') : '') + '</p>' +
-      '<small>' + fmt(h.leftAt) + '</small></div>';
-  }).join('');
-}
-
 function renderHotspotBanners() {
   const html = hotspots.length
     ? '<strong>🔥 今日黄金商圈（1.25× 收益）</strong>' + hotspots.map(h => {
@@ -588,7 +564,7 @@ function renderParkingLot(friends) {
     ? messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + nickAction(m.fromId, m.from) + '</b><p>' +
       esc(m.text) + '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
     : '<p class="lot-empty">还没有留言</p>';
-  $('#home-history').innerHTML = renderHistoryItems(parkingHistory, 8);
+  $('#home-history').innerHTML = renderHistoryItems(parkingHistory, 8, fmt, nickAction);
 }
 
 function renderFriendLotNavigation(friends, activeIndex) {
@@ -1004,60 +980,15 @@ function renderRank() {
   $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
 }
 
-const LEDGER_NAME = {
-  PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
-  BUY_CAR: '买车', SELL_CAR: '二手卖车', ADMIN_ADJUST: '管理员调整', MIGRATION_REFUND: '版本升级原价退车',
-  EXPAND_FLEET: '解锁出车名额', BUY_ITEM: '购买道具', ITEM_REFUND: '道具安抚金', BOUNTY_REWARD: '悬赏线人费',
-  CONE_UNLOCK: '拆除反光锥'
-};
-
-function ledgerSource(entry) {
-  const name = entry.counterpartyNickname;
-  if (entry.type === 'PARK_INCOME') return name ? '来自「' + nickAction('', name) + '」的停车场' : '车场未记录';
-  if (entry.type === 'TICKET_FINE') {
-    if (entry.amount > 0) return name ? '来自「' + nickAction('', name) + '」的车辆' : '车主未记录';
-    return name ? '由「' + nickAction('', name) + '」贴条' : '贴条人未记录';
-  }
-  if (entry.type === 'REPORT_FINE') return name ? '由「' + nickAction('', name) + '」举报' : '举报人未记录';
-  return '';
-}
-
 function renderLedger() {
   const tabsHtml = '<div class="sub-tabs" role="tablist" aria-label="记录切换">' +
     '<button type="button" class="sub-tab' + (ledgerTab === 'ledger' ? ' active' : '') + '" data-ledger-tab="ledger" role="tab" aria-selected="' + String(ledgerTab === 'ledger') + '">📜 金币流水</button>' +
     '<button type="button" class="sub-tab' + (ledgerTab === 'history' ? ' active' : '') + '" data-ledger-tab="history" role="tab" aria-selected="' + String(ledgerTab === 'history') + '">🚗 停我家记录 (' + parkingHistory.length + ')</button>' +
     '</div>';
-  if (ledgerTab === 'history') {
-    let html = tabsHtml + '<h2>停我家车位的历史记录 <span class="hint">最近 50 条外来车来访</span></h2>';
-    if (!parkingHistory.length) return $('#tab-ledger').innerHTML = html + '<div class="empty-state">还没有外来车辆来访记录</div>';
-    html += '<div class="card"><table><thead><tr><th>离场时间</th><th>访客与车辆</th><th>时长 / 赚走</th><th>离场方式</th></tr></thead><tbody>';
-    parkingHistory.forEach(h => {
-      const dur = h.durationMin >= 60
-        ? Math.floor(h.durationMin / 60) + 'h' + (h.durationMin % 60 ? (h.durationMin % 60) + 'm' : '')
-        : Math.max(1, h.durationMin) + 'm';
-      html += '<tr><td>' + fmt(h.leftAt) + '</td><td>' + nickAction(h.visitorId, h.visitorUsername) +
-        '<small class="ledger-source">' + esc(h.modelName) + ' · ' + (h.slotIndex + 1) + ' 号位</small></td>' +
-        '<td>' + dur + '<small class="ledger-source">赚走 ' + h.earnedCoin.toLocaleString('zh-CN') + '</small></td>' +
-        '<td>' + esc(EXIT_REASON_TEXT[h.exitReason] || h.exitReason) +
-        (h.fineAmount ? '<small class="ledger-source">罚金 ' + h.fineAmount.toLocaleString('zh-CN') + '</small>' : '') + '</td></tr>';
-    });
-    html += '</tbody></table></div>';
-    $('#tab-ledger').innerHTML = html;
-    return;
-  }
-  let html = tabsHtml + '<h2>金币流水 <span class="hint">最近 100 条</span></h2>';
-  if (!ledger.length) return $('#tab-ledger').innerHTML = html + '<div class="empty-state">暂无流水</div>';
-  html += '<div class="card"><table><thead><tr><th>时间</th><th>类型</th><th>金额</th></tr></thead><tbody>';
-  ledger.forEach(l => {
-    const positive = l.amount > 0;
-    const source = ledgerSource(l);
-    html += '<tr><td>' + fmt(l.createdAt) + '</td><td>' + esc(LEDGER_NAME[l.type] || l.type) +
-      (source ? '<small class="ledger-source">' + source + '</small>' : '') + '</td>' +
-      '<td class="ledger-amount" style="color:' + (positive ? 'var(--green)' : 'var(--red)') + '">' +
-      (positive ? '+' : '') + l.amount.toLocaleString('zh-CN') + '</td></tr>';
-  });
-  html += '</tbody></table></div>';
-  $('#tab-ledger').innerHTML = html;
+  const content = ledgerTab === 'history'
+    ? renderHistoryTable(parkingHistory, fmt, nickAction)
+    : renderLedgerEntries(ledger, fmt, nickAction);
+  $('#tab-ledger').innerHTML = tabsHtml + content;
 }
 
 function renderSettings() {
