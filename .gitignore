@@ -10,3 +10,7 @@ logs/
 node_modules/
 .DS_Store
 Thumbs.db
+
+# 从 TypeScript 构建的运行产物
+/public/generated/
+/runtime/

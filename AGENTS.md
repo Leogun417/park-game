@@ -14,7 +14,7 @@
      ```bash
      npm run typecheck
      npm run build
-     npm test
+     node --test
      ```
    - Windows PowerShell（如遇 `npm.ps1` 策略拦截）：
      ```powershell
@@ -22,7 +22,7 @@
      npm.cmd run build
      node --test
      ```
-   - **关键要求**：修改 `src/parking-scene.ts` 后，**必须运行 `build` 并将生成的 `public/parking-scene.js` 一并提交**。
+   - **构建产物**：TypeScript 源码位于 `src/`。运行 `npm ci` 安装开发依赖后，用 `npm start` 自动构建并启动本地服务。`public/generated/` 和 `runtime/` 由构建生成，Git 只跟踪源码与构建配置。CI 编译后测试并验证发布包。
 3. **推送分支并提 PR 到 `main`**：
    ```bash
    git push -u origin feat/<功能名>
@@ -47,8 +47,8 @@
 - **零运行时依赖**：禁止添加运行时 `npm` 依赖（`package.json` 仅保留 `devDependencies` 中的 `typescript`），继续使用 Node 22 内置 `node:sqlite`。
 - **禁止提交敏感数据**：绝不提交 `data/` 存档、`backup/`、任何口令、Token 或私钥。
 - **新增根目录运行期 `.js` 文件必须同步打包清单**：如果 `server.js` 新 `require` 了根目录下的 `.js` 模块，**必须同步加进**：
-  1. `.github/workflows/park-game.yml` 的 `tar -czf` 打包命令与 `node --check` 校验；
+  1. `.github/workflows/park-game.yml` 的发布包清单与校验；
   2. `scripts/deploy-park-game.sh` 的必需文件校验、备份快照、回滚与替换列表。
-  （遗漏会导致线上启动报 `Cannot find module` 并触发自动回滚）
+  （`public/` 与后端生成目录按目录整体发布，新模块随构建进入发布包。）
 - **数据库 Schema 变更必须无损迁移**：改动表结构时须在 `storage.js` 递增 `PRAGMA user_version`，在 `BEGIN IMMEDIATE` 单事务内完成老库平滑升级，并在 `test/storage.test.js` 补充迁移回归测试。
 - **版本更新公告复用**：若本次更新包含玩家需要感知的新规则/新玩法，在 `releases.js` 的 `RELEASES` 数组第 0 位新增一条更高版本号（如 `3.1.0`）的公告对象；上线后所有玩家首次进入会自动弹出一次公告，并可随时点击顶部 `📢` 按钮回看。

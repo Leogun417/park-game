@@ -46,11 +46,13 @@ jobs:
           node --check releases.js
           node --check backup.js
           node --check public/app.js
-          npm test
+          node --test
 
-      - name: Package
-        if: github.ref == 'refs/heads/main'
-        run: tar -czf "park-game-${GITHUB_SHA}.tar.gz" server.js storage.js releases.js backup.js public/
+      - name: Package and smoke test
+        run: |
+          package="park-game-${GITHUB_SHA}.tar.gz"
+          tar -czf "$package" server.js storage.js releases.js backup.js public/ scripts/deploy-park-game.sh
+          node scripts/check-release.js "$package"
 
       - name: Upload artifact
         if: github.ref == 'refs/heads/main'
@@ -147,7 +149,6 @@ jobs:
           fi
 
           package="park-game-${GITHUB_SHA}.tar.gz"
-          deploy_script="${DEPLOY_SCRIPT:-/usr/local/bin/deploy-park-game}"
 
           echo "Ensuring remote incoming directory exists..."
           retry ssh "${ssh_options[@]}" "$target" "mkdir -p incoming"
@@ -155,5 +156,9 @@ jobs:
           echo "Uploading release/$package..."
           retry scp "${scp_options[@]}" "release/$package" "${target}:incoming/${package}"
 
-          echo "Executing remote deploy script: $deploy_script incoming/$package"
-          ssh "${ssh_options[@]}" "$target" "$deploy_script" "incoming/$package"
+          if [ -n "${DEPLOY_SCRIPT:-}" ] && [ "$DEPLOY_SCRIPT" != "/usr/local/bin/deploy-park-game" ]; then
+            ssh "${ssh_options[@]}" "$target" "$DEPLOY_SCRIPT" "incoming/$package"
+          else
+            echo "Deploying with the script from the verified release package..."
+            ssh "${ssh_options[@]}" "$target"               "bash -o pipefail -c 'tar -xOzf incoming/$package scripts/deploy-park-game.sh | bash -s -- incoming/$package'"
+          fi

@@ -18,10 +18,11 @@
 
 ## 本地启动
 
-需要 Node.js 22.16+，推荐 Node.js 24 LTS。仓库已包含编译后的前端脚本，直接启动无需安装 npm 依赖：
+需要 Node.js 22.16+，推荐 Node.js 24 LTS。本地从源码启动时先安装开发依赖，再构建并启动：
 
 ```bash
-node server.js
+npm ci
+npm start
 ```
 
 启动后访问 `http://localhost:8080`。空库首次启动时，控制台会输出 8 个初始邀请码和随机生成的管理员口令。
@@ -41,7 +42,7 @@ node server.js
 - `storage.js`：基于 `node:sqlite` 的同步事务数据库封装、15 张 STRICT 表定义、schema 自动升级（当前 v6，含老存档超 2 辆车原价回收平滑迁移）与旧版 `data.json` 迁移
 - `backup.js`：基于 `node:sqlite` 的运行期在线热备份脚本
 - `src/parking-scene.ts`：停车场可视化场景组件源码（TypeScript），负责院落渲染、反光锥施工锁、保护/可贴/举报/肥鱼/满 8h 角标、弧线进出场动画与进出库音效
-- `public/`：原生前端页面（`index.html`、`app.js`、`style.css`）、编译产物 `parking-scene.js`，以及 `art/`（院落底图与 25 款 WebP 车型贴图）和 `audio/`（进出场音效）
+- `public/`：原生前端页面（`index.html`、`app.js`、`style.css`）、构建生成的 `generated/`，以及 `art/`（院落底图与 25 款 WebP 车型贴图）和 `audio/`（进出场音效）
 - `test/`：基于 `node:test` 的单元测试，含 `storage.test.js`、`admin.test.js`、`v21.test.js`、`v3-economy.test.js`、`v3-shop.test.js` 与 `v3-social.test.js`
 - `docs/`：项目文档，含 [v3 重构与功能开发总方案](docs/v3-重构与功能开发总方案.md)、[需求文档](docs/抢车位-需求文档.md) 与 [部署说明](docs/部署到服务器.md)
 
@@ -56,7 +57,7 @@ npm run build
 node --test
 ```
 
-修改 `src/parking-scene.ts` 后，需运行 `npm run build` 编译到 `public/parking-scene.js`，并将源码与编译产物一并提交，服务端直接托管 `public/` 下的静态文件。
+TypeScript 源码由 `npm run build` 编译，浏览器从 `public/generated/` 加载生成模块。Git 跟踪源码和构建配置。GitHub Actions 在干净的工作目录构建、测试并打包，生产服务器从发布包运行 `node server.js`。
 
 ## 存档、升级与备份
 

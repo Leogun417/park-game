@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # 抢车位 · 朋友局 生产服务器发布脚本（同时兼容 Docker node:22-alpine 与宿主机 Node 22+）
-# 安装位置建议：/usr/local/bin/deploy-park-game（chmod 755）
-# 调用方式：/usr/local/bin/deploy-park-game incoming/park-game-<sha>.tar.gz
+# 自动发布从发布包读取此脚本。
+# 调用方式：bash deploy-park-game.sh incoming/park-game-<sha>.tar.gz
 
 APP_DIR="${APP_DIR:-/opt/park-game}"
 SERVICE_NAME="${SERVICE_NAME:-parkgame}"
@@ -63,7 +63,7 @@ trap cleanup EXIT
 echo "[1/6] Unpacking and verifying archive..."
 tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
 
-for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/parking-scene.js; do
+for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js; do
   if [ ! -f "$STAGE_DIR/$req" ]; then
     echo "Error: missing required file in package: $req" >&2
     exit 1

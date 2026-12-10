@@ -2,8 +2,8 @@
 
 仓库已内置完整的 CI/CD 工作流 [.github/workflows/park-game.yml](../.github/workflows/park-game.yml) 与服务器发布脚本 [scripts/deploy-park-game.sh](../scripts/deploy-park-game.sh)，支持：
 
-- **提 PR 到 `main`**：自动运行类型检查、TypeScript 编译、JS 语法校验与全部 `node --test` 单元测试，红灯拦截合入。
-- **合并到 `main`**：自动打包运行文件（`server.js`、`storage.js`、`releases.js`、`backup.js`、`public/`，**绝不包含线上 `data/` 存档**）并上传 Artifact。
+- **提 PR 到 `main`**：自动运行类型检查、TypeScript 编译、JS 语法校验、全部 `node --test` 单元测试与发布包启动检查，红灯拦截合入。
+- **合并到 `main`**：把运行文件、构建产物和同一提交的部署脚本组成发布包并上传 Artifact。线上存档留在服务器的 `data/`。
 - **平滑接入自动发布**：无需反复改 YAML，按下面 4 步即可从「验证 SSH → 手动发布 → 合入 `main` 全自动发布」。
 
 ---
@@ -28,9 +28,9 @@ EOF
 sudo chmod 440 /etc/sudoers.d/parkdeploy
 sudo visudo -cf /etc/sudoers.d/parkdeploy
 
-# 4. 安装发布脚本（从仓库 scripts/deploy-park-game.sh 复制到 /usr/local/bin/deploy-park-game）
-sudo install -m 755 scripts/deploy-park-game.sh /usr/local/bin/deploy-park-game
 ```
+
+工作流默认在服务器上从发布包读取同一提交的部署脚本。若设置了自定义 `DEPLOY_SCRIPT`，该脚本须兼容当前发布包和回滚清单。
 
 > 若服务器 `systemctl` 路径是 `/bin/systemctl`（可用 `command -v systemctl` 确认），请同步调整 `/etc/sudoers.d/parkdeploy` 中的路径。
 

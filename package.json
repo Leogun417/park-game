@@ -8,7 +8,9 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "prestart": "npm run build",
+    "pretest": "npm run build"
   },
   "devDependencies": {
     "typescript": "5.9.3"

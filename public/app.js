@@ -1,11 +1,11 @@
-import { ParkingScene, escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
-import { renderLedgerEntries } from './ledger.js';
-import { renderHistoryItems, renderHistoryTable } from './parking-history.js';
-import { renderGarageView, renderSellConfirmation, tempCarBadge } from './garage.js';
-import { renderMarketCars } from './car-market.js';
-import { renderItemShop } from './item-shop.js';
-import { createGameApi } from './game-api.js';
-import { createGameSync } from './game-sync.js';
+import { ParkingScene, escapeMarkup as esc, vehicleImage as carImg } from './generated/parking-scene.js';
+import { renderLedgerEntries } from './generated/ledger.js';
+import { renderHistoryItems, renderHistoryTable } from './generated/parking-history.js';
+import { renderGarageView, renderSellConfirmation, tempCarBadge } from './generated/garage.js';
+import { renderMarketCars } from './generated/car-market.js';
+import { renderItemShop } from './generated/item-shop.js';
+import { createGameApi } from './generated/game-api.js';
+import { createGameSync } from './generated/game-sync.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
