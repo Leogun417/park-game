@@ -65,15 +65,15 @@ async function game(t) {
 test('批量送车统一检查同款上限，成功时直接入库且不扣金币', async t => {
   const { request, players: [a, b], batch } = await game(t);
   await request('admin/players/batch', a.token, { action: 'gift', playerIds: [a.player.id], modelId: 'm02' }, 403);
-  await batch('gift', [a], { modelId: 'm02', quantity: 2 });
+  await batch('gift', [a], { modelId: 'm02', quantity: 1 });
   await batch('gift', [a, b], { modelId: 'm02', quantity: 2 }, 409);
   const modelCount = async player => (await request('cars', player.token)).cars.filter(car => car.modelId === 'm02').length;
-  assert.equal(await modelCount(a), 2);
+  assert.equal(await modelCount(a), 1);
   assert.equal(await modelCount(b), 0);
   const sent = await batch('gift', [a, b, b], { modelId: 'm02', quantity: 1 });
   assert.equal(sent.count, 2);
   assert.equal(sent.giftedCount, 2);
-  assert.equal(await modelCount(a), 3);
+  assert.equal(await modelCount(a), 2);
   assert.equal(await modelCount(b), 1);
   for (const player of [a, b]) assert.equal((await request('me', player.token)).player.coins, 0);
 });

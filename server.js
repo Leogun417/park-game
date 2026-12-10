@@ -19,65 +19,105 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const BASE_RATE = 20;
+const BASE_PRICE_ANCHOR = 32800;
+const BASE_INC8H_ANCHOR = 18000;
+const INCOME_ALPHA = 0.44;
 const CAP_MINUTES = 480;
-const TICKET_PRICE_K = 22;   // 贴条罚款 = 22×√车价×停放时长比例（8h 封顶）：严格随车档与时长单调递增
+const OVERTIME_CAP_MINUTES = 720;
+const SAFE_PARK_MINUTES = 10;
 const SLOT_PER_PLAYER = 3;
-const MAX_PER_MODEL = 3;
+const MAX_PER_MODEL = 2;
+const MAX_ACTIVE_CARS_LIMIT = 3;
+const SLOT3_PRICE = 120000;
 const TOKEN_TTL = 30 * 24 * 3600 * 1000;
 const NICKNAME_COOLDOWN = 30 * 60 * 1000;
 const PARK_COOLDOWN = 60 * 1000;
 const EXIT_LOT_COOLDOWN_MS = 5 * 60 * 1000;
 const PARK_NAME_COOLDOWN = 5 * 1000;
-const TICKET_COOLDOWN = 30 * 1000;
+const TICKET_COOLDOWN = 2 * 60 * 1000;
+const TICKET_DAILY_FULL_LIMIT = 6;
+const TICKET_HOST_SHARE = 0.85;
+const TICKET_EXTRA_SHARE = 0.15;
 const LEDGER_MAX_ROWS = 5000;
 const MESSAGES_MAX_ROWS = 500;
 const FEED_MAX_ROWS = 200;
 const HISTORY_MAX_ROWS = 2000;
-const REPORT_MIN_PARKED = 2 * 60 * 60 * 1000;   // 停满 2 小时可被举报
+const REPORT_MIN_PARKED = 3 * 60 * 60 * 1000;   // 停满 3 小时可被举报
+const REPORT_BIG_FISH_MS = 6 * 60 * 60 * 1000;  // 停满 6 小时为大肥鱼（全额罚金）
+const REPORT_EARLY_FINE_RATE = 0.85;            // 3h–6h 路人举报按 85% 罚金折算
 const REPORT_DAILY_LIMIT = 5;                   // 每人每天计分举报上限
-const REPORT_REWARD_RATES = [0.03, 0.024, 0.018, 0.012, 0.006];  // 前5名按现金比例，依次递减
-const SELL_REFUND_RATE = 0.5;
+const REPORT_POOL_RETURN_RATE = 0.70;           // 昨日充公总额 70% 回流发奖，30% 永久销毁
+const REPORT_POOL_FLOOR = 10000;                // 昨日有举报但充公极低时的保底荣誉奖池
+const SELL_REFUND_RATE = 0.6;
 const BIG_FINE_FEED_THRESHOLD = 5000;
 
-// 车型：按真实落地价梯度排列。收益系数由车价和难度曲线自动推导：
-// 车价越高，8 小时收益占车价的比例越低（85% → 6.5%），形成“先易后难”。
-const INCOME_RATIO_START = 0.85;
-const INCOME_EXPONENT = 0.45;
-const car = (id, name, price) => ({ id, name, price, image: '/art/cars/' + id + '.webp' });
+const CAR_STYLES = {
+  S: { code: 'S', label: '稳健', badge: '🛡️ 稳健', inc: 0.93, risk: 0.68 },
+  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡', inc: 1.00, risk: 1.00 },
+  A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.12, risk: 1.32 }
+};
+
+// 全公式驱动 25 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T7/T8+ 只需往后加行）
+const car = (id, name, tier, style, price) => ({
+  id, name, tier, style, styleInfo: CAR_STYLES[style], price, image: '/art/cars/' + id + '.webp'
+});
 const MODELS = [
-  car('m01', '五菱宏光 MINIEV', 32800),
-  car('m02', '比亚迪海鸥', 69800),
-  car('m16', '哈弗 H6', 98000),
-  car('m03', '比亚迪秦 PLUS', 99800),
-  car('m17', '比亚迪海豚', 115800),
-  car('m18', '大众朗逸', 129900),
-  car('m19', '丰田卡罗拉', 135800),
-  car('m20', '本田思域', 149900),
-  car('m06', '比亚迪汉 EV', 209800),
-  car('m05', '小米 SU7', 215900),
-  car('m04', '特斯拉 Model 3', 231900),
-  car('m08', '理想 L6', 249800),
-  car('m21', '特斯拉 Model Y', 263500),
-  car('m07', '极氪 001', 269800),
-  car('m09', '问界 M7', 289800),
-  car('m10', '蔚来 ET5', 298000),
-  car('m12', '奔驰 C 级', 332000),
-  car('m11', '宝马 3 系', 359900),
-  car('m13', '奥迪 A6L', 429000),
-  car('m22', '宝马 5 系', 449900),
-  car('m24', '路虎卫士', 688000),
-  car('m23', '奔驰 S 级', 928000),
-  car('m14', '保时捷 911', 1298000),
-  car('m25', '宾利飞驰', 2580000),
-  car('m15', '劳斯莱斯幻影', 10000000)
+  car('m01', '五菱宏光 MINIEV', 1, 'B', 32800),
+  car('m02', '比亚迪海鸥', 1, 'S', 69800),
+  car('m16', '哈弗 H6', 2, 'B', 98000),
+  car('m03', '比亚迪秦 PLUS', 2, 'S', 108000),
+  car('m17', '比亚迪海豚', 2, 'A', 118000),
+  car('m18', '大众朗逸', 2, 'S', 136000),
+  car('m19', '丰田卡罗拉', 2, 'B', 148000),
+  car('m20', '本田思域', 2, 'A', 162000),
+  car('m06', '比亚迪汉 EV', 3, 'B', 218000),
+  car('m05', '小米 SU7', 3, 'A', 230000),
+  car('m04', '特斯拉 Model 3', 3, 'B', 250000),
+  car('m08', '理想 L6', 3, 'S', 272000),
+  car('m21', '特斯拉 Model Y', 3, 'B', 292000),
+  car('m07', '极氪 001', 3, 'A', 308000),
+  car('m09', '问界 M7', 3, 'S', 330000),
+  car('m10', '蔚来 ET5', 3, 'A', 355000),
+  car('m12', '奔驰 C 级', 4, 'S', 460000),
+  car('m11', '宝马 3 系', 4, 'A', 500000),
+  car('m13', '奥迪 A6L', 4, 'B', 600000),
+  car('m22', '宝马 5 系', 4, 'A', 680000),
+  car('m24', '路虎卫士', 5, 'B', 1050000),
+  car('m23', '奔驰 S 级', 5, 'S', 1400000),
+  car('m14', '保时捷 911', 5, 'A', 1880000),
+  car('m25', '宾利飞驰', 6, 'S', 3800000),
+  car('m15', '劳斯莱斯幻影', 6, 'B', 10000000)
 ];
 
+function baseFineRatioForPrice(price) {
+  const octaves = Math.max(0, Math.log2(price / BASE_PRICE_ANCHOR));
+  return 0.54 + 0.24 * (1 - Math.exp(-0.18 * octaves));
+}
+
 MODELS.forEach(m => {
-  const ratio = INCOME_RATIO_START * Math.pow(m.price / MODELS[0].price, -INCOME_EXPONENT);
-  const factor = Math.round((m.price * ratio / (CAP_MINUTES * BASE_RATE)) * 100);
-  m.multiplier = factor / 100;
-  m.maxIncome = Math.floor(CAP_MINUTES * BASE_RATE * factor / 100);
+  const st = CAR_STYLES[m.style];
+  const baseInc = BASE_INC8H_ANCHOR * Math.pow(m.price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
+  m.inc8h = Math.round((baseInc * st.inc) / 100) * 100;
+  m.maxIncome = m.inc8h;
+  m.fine8h = Math.round((m.inc8h * baseFineRatioForPrice(m.price) * st.risk) / 10) * 10;
+  m.multiplier = Number((m.inc8h / (CAP_MINUTES * BASE_RATE)).toFixed(2));
+  m.sellRefund = Math.floor(m.price * SELL_REFUND_RATE);
 });
+
+function curveIncome(inc8h, minutes) {
+  const m = Math.max(0, Math.min(CAP_MINUTES, Math.floor(minutes)));
+  if (m <= 240) return Math.floor(inc8h * 0.45 * (m / 240));
+  return Math.floor(inc8h * (0.45 + 0.55 * ((m - 240) / 240)));
+}
+
+function pokedexBonusPct(unlockedCount) {
+  return Math.min(5, Math.floor((unlockedCount / MODELS.length) * 5));
+}
+
+function localDayKey(time) {
+  const d = new Date(time);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 
 // ---------------- 存储层 ----------------
 
@@ -226,12 +266,19 @@ function displayParkName(username, parkName) {
 }
 
 function publicPlayer(p) {
+  const unlockedModels = parseUnlocked(p.unlockedModels);
+  const today = localDayKey(Date.now());
   return {
     id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
     displayParkName: displayParkName(p.username, p.parkName),
     coins: p.coins, maxActiveCars: p.maxActiveCars || 2,
+    maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
+    slot3Price: SLOT3_PRICE,
+    dailyTicketCount: p.dailyTicketDay === today ? (p.dailyTicketCount || 0) : 0,
+    dailyTicketLimit: TICKET_DAILY_FULL_LIMIT,
+    pokedexBonusPct: pokedexBonusPct(unlockedModels.length),
     createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt,
-    unlockedModels: parseUnlocked(p.unlockedModels),
+    unlockedModels,
     lastSeenAt: p.lastSeenAt || 0
   };
 }
@@ -264,11 +311,26 @@ function carView(car) {
 }
 
 function ticketPenalty(car, time) {
+  const model = modelOf(car);
   const parkedMs = Math.max(0, time - car.parkedAt);
-  const minutes = Math.min(CAP_MINUTES, Math.floor(parkedMs / 60000));
-  const amount = Math.round(TICKET_PRICE_K * Math.sqrt(modelOf(car).price) * (minutes / CAP_MINUTES));
-  const refreshInMs = minutes < CAP_MINUTES ? 60000 - parkedMs % 60000 : null;
-  return { amount, refreshInMs };
+  const minutes = Math.floor(parkedMs / 60000);
+  if (minutes < SAFE_PARK_MINUTES) {
+    const safeLeftMs = SAFE_PARK_MINUTES * 60000 - parkedMs;
+    return { amount: 0, refreshInMs: safeLeftMs, inSafeWindow: true, safeLeftMs, isOvertime: false };
+  }
+  let amount;
+  let refreshInMs;
+  if (minutes <= CAP_MINUTES) {
+    const u = (minutes - SAFE_PARK_MINUTES) / (CAP_MINUTES - SAFE_PARK_MINUTES);
+    amount = Math.round(model.fine8h * (0.18 * u + 0.82 * Math.pow(u, 2.4)));
+    refreshInMs = minutes < CAP_MINUTES ? 60000 - parkedMs % 60000 : 60000 - parkedMs % 60000;
+  } else {
+    const otRange = OVERTIME_CAP_MINUTES - CAP_MINUTES;
+    const ot = Math.min(otRange, minutes - CAP_MINUTES);
+    amount = Math.round(model.fine8h * (1 + 0.35 * (ot / otRange)));
+    refreshInMs = minutes < OVERTIME_CAP_MINUTES ? 60000 - parkedMs % 60000 : null;
+  }
+  return { amount, refreshInMs, inSafeWindow: false, safeLeftMs: 0, isOvertime: minutes > CAP_MINUTES };
 }
 
 function allSlots() {
@@ -366,38 +428,49 @@ function closeStream(token) {
   }
 }
 
-// 昨日举报榜奖励：前5名按现金百分比递减发放（Phase 2 将升级为充公贡献分红池）
+// 昨日举报榜奖励：昨日全服充公总额 70% 按 Top 5 贡献充公额加权分红，30% 永久销毁（零印钞）
 function settleReportRewards(now) {
   const y = new Date(now - 24 * 60 * 60 * 1000);
-  const yKey = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+  const yKey = localDayKey(y.getTime());
   const last = db.get("SELECT value FROM meta WHERE key = 'reportRewardDay'")?.value;
   if (last === yKey) return;
   const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
-  const rows = db.all(`SELECT r.reporterId, count(*) AS c FROM reports r
-    JOIN players p ON p.id = r.reporterId
-    WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY r.reporterId
-    ORDER BY c DESC, min(r.createdAt) ASC LIMIT 5`, yStart, yStart + 24 * 60 * 60 * 1000);
+  const yEnd = yStart + 24 * 60 * 60 * 1000;
+  const rows = db.all(`SELECT r.reporterId, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine
+    FROM reports r JOIN players p ON p.id = r.reporterId
+    WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active'
+    GROUP BY r.reporterId
+    ORDER BY totalFine DESC, c DESC, min(r.createdAt) ASC LIMIT 5`, yStart, yEnd);
   if (!rows.length) {
     db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
     return;
   }
+  const totalConfiscated = db.get(`SELECT coalesce(sum(fineAmount), 0) AS s FROM reports
+    WHERE createdAt >= ? AND createdAt < ?`, yStart, yEnd).s;
+  const top5FineSum = rows.reduce((s, r) => s + r.totalFine, 0);
+  const top5CountSum = rows.reduce((s, r) => s + r.c, 0);
+  const useFineWeight = totalConfiscated > 0 && top5FineSum > 0;
+  const distributable = useFineWeight
+    ? Math.max(REPORT_POOL_FLOOR, Math.floor(totalConfiscated * REPORT_POOL_RETURN_RATE))
+    : REPORT_POOL_FLOOR;
+
   const rewarded = [];
   db.transaction(() => {
     rows.forEach((row, i) => {
-      const rate = REPORT_REWARD_RATES[i] || 0;
-      const p = db.get("SELECT id, username, coins FROM players WHERE id = ? AND status = 'active'", row.reporterId);
-      if (!p || rate <= 0) return;
-      const reward = Math.floor(p.coins * rate);
+      const p = db.get("SELECT id, username FROM players WHERE id = ? AND status = 'active'", row.reporterId);
+      if (!p) return;
+      const weight = useFineWeight ? (row.totalFine / top5FineSum) : (row.c / top5CountSum);
+      const reward = Math.floor(distributable * weight);
       if (reward <= 0) return;
       db.run('UPDATE players SET coins = coins + ? WHERE id = ?', reward, p.id);
       pushLedger(p.id, 'REPORT_REWARD', reward, 'daily-' + yKey, now);
-      rewarded.push({ rank: i + 1, username: p.username, nickname: p.username, reports: row.c, reward });
+      rewarded.push({ rank: i + 1, username: p.username, nickname: p.username, reports: row.c, totalFine: row.totalFine, reward });
     });
     db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
     if (rewarded.length) {
       const top = rewarded[0];
       pushFeed('REPORT_REWARD', null, top.username, null, null,
-        `昨日举报榜揭晓：${top.username} 领跑榜单获奖 ${top.reward.toLocaleString('zh-CN')} 金币（共 ${rewarded.length} 人获奖）`, now);
+        `昨日举报榜揭晓：${top.username} 领跑充公贡献榜获奖 ${top.reward.toLocaleString('zh-CN')} 金币（奖池 ${distributable.toLocaleString('zh-CN')}，共 ${rewarded.length} 人分红）`, now);
     }
     trimHistory('ledger', LEDGER_MAX_ROWS);
   });
@@ -427,9 +500,9 @@ function settleCar(car, time) {
 
   const totalMinutes = car.settledMinutes + minutes;
   const boost = (car.factor || 0) / 10000;
-  const mult = modelOf(car).multiplier;
-  // Subtract cumulative totals so grouping minutes never changes the amount earned.
-  const totalIncome = n => Math.floor(n * BASE_RATE * mult * boost);
+  const inc8h = modelOf(car).inc8h;
+  // 两段曲线累计差值入账：任意结算间隔与老车升级过渡均严格单调正向
+  const totalIncome = n => Math.floor(curveIncome(inc8h, n) * boost);
   const income = totalIncome(totalMinutes) - totalIncome(car.settledMinutes);
   db.run(`UPDATE cars SET settledMinutes = ?, accruedCoin = accruedCoin + ?,
     lastSettleAt = lastSettleAt + ? WHERE id = ?`,
@@ -802,6 +875,28 @@ async function handleApi(req, res, url) {
     return ok(res, { lastSeenAt });
   }
 
+  if (pathname === '/api/me/expand-fleet' && method === 'POST') {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    if ((player.maxActiveCars || 2) >= MAX_ACTIVE_CARS_LIMIT) {
+      return fail(res, 400, '已解锁最高同时出车配额（' + MAX_ACTIVE_CARS_LIMIT + ' 辆）');
+    }
+    if (player.coins < SLOT3_PRICE) {
+      return fail(res, 400, '金币不足，解锁第 3 出车位需要 ' + SLOT3_PRICE.toLocaleString('zh-CN') + ' 金币');
+    }
+    const time = Date.now();
+    const coins = player.coins - SLOT3_PRICE;
+    db.transaction(() => {
+      db.run('UPDATE players SET coins = ?, maxActiveCars = ? WHERE id = ?', coins, MAX_ACTIVE_CARS_LIMIT, player.id);
+      pushLedger(player.id, 'EXPAND_FLEET', -SLOT3_PRICE, 'slot3', time);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      pushFeed('EXPAND_FLEET', player.id, player.username, null, null,
+        `${player.username} 花费 ${SLOT3_PRICE.toLocaleString('zh-CN')} 金币解锁了第 3 出车位，正式三车齐发！`, time);
+    });
+    sendSse({ type: 'feed' });
+    return ok(res, { coins, maxActiveCars: MAX_ACTIVE_CARS_LIMIT });
+  }
+
   if (pathname === '/api/slots' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
@@ -813,7 +908,14 @@ async function handleApi(req, res, url) {
     const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
     return ok(res, {
       slots, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
-      ticketRule: { priceFactor: TICKET_PRICE_K, capMinutes: CAP_MINUTES }
+      ticketRule: {
+        safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,
+        hostShare: TICKET_HOST_SHARE, extraShare: TICKET_EXTRA_SHARE,
+        dailyFullLimit: TICKET_DAILY_FULL_LIMIT, cooldownSec: Math.round(TICKET_COOLDOWN / 1000),
+        reportMinMinutes: Math.round(REPORT_MIN_PARKED / 60000),
+        reportBigFishMinutes: Math.round(REPORT_BIG_FISH_MS / 60000),
+        reportEarlyRate: REPORT_EARLY_FINE_RATE
+      }
     });
   }
 
@@ -838,6 +940,11 @@ async function handleApi(req, res, url) {
     if (!slot) return fail(res, 400, '车位不存在');
     if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) return fail(res, 409, '车位已被占用');
     const time = Date.now();
+    const activeCount = db.get('SELECT count(*) AS c FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id).c;
+    const maxActive = player.maxActiveCars || 2;
+    if (activeCount >= maxActive) {
+      return fail(res, 409, '同时最多停放 ' + maxActive + ' 辆车' + (maxActive < MAX_ACTIVE_CARS_LIMIT ? '（可在车库解锁第 3 出车位）' : ''));
+    }
     const self = slot.playerId === player.id;
     if (!self) {
       const cd = db.get('SELECT untilAt FROM lot_cooldowns WHERE playerId = ? AND hostId = ?', player.id, slot.playerId);
@@ -851,7 +958,8 @@ async function handleApi(req, res, url) {
     } else if (car.lastSlotId === slot.id && time - car.lastParkAt < PARK_COOLDOWN) {
       return fail(res, 400, '同一车位 60 秒冷却中');
     }
-    const factor = self ? 0 : 10000;
+    const bonusPct = pokedexBonusPct(parseUnlocked(player.unlockedModels).length);
+    const factor = self ? 0 : Math.round(10000 * (1 + bonusPct / 100));
     const msg = String(b.message || '').trim().slice(0, 40);
     db.transaction(() => {
       db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
@@ -915,44 +1023,61 @@ async function handleApi(req, res, url) {
     if (!car || (b.carId && b.carId !== car.id)) return fail(res, 409, '车位上的车辆已变化');
     if (car.playerId === player.id) return fail(res, 400, '自己的车可以直接取回');
     const time = Date.now();
+    if (time - car.parkedAt < SAFE_PARK_MINUTES * 60000) {
+      const left = Math.ceil((SAFE_PARK_MINUTES * 60000 - (time - car.parkedAt)) / 60000);
+      return fail(res, 400, '落位保护期内（10 分钟）不可贴条，还差 ' + left + ' 分钟');
+    }
     if (slot.lastTicketAt && time - slot.lastTicketAt < TICKET_COOLDOWN) {
-      return fail(res, 400, '贴条冷却中（30 秒）');
+      const leftSec = Math.ceil((TICKET_COOLDOWN - (time - slot.lastTicketAt)) / 1000);
+      return fail(res, 400, '贴条冷却中（还剩 ' + leftSec + ' 秒）');
     }
     const msg = String(b.message || '').trim().slice(0, 80);
-    const { amount: fine, income } = db.transaction(() => {
-      const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
+    const todayKey = localDayKey(time);
+    const prevTicketCount = player.dailyTicketDay === todayKey ? (player.dailyTicketCount || 0) : 0;
+    const shareRate = prevTicketCount < TICKET_DAILY_FULL_LIMIT ? TICKET_HOST_SHARE : TICKET_EXTRA_SHARE;
+    const { amount: fine, hostReward, taxBurned, income } = db.transaction(() => {
+      const income = settleToWallet(car, time);
       const { amount } = ticketPenalty(car, time);
+      const hostReward = Math.floor(amount * shareRate);
+      const taxBurned = Math.max(0, amount - hostReward);
       const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
-        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, player.id);
         pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time, player.username);
-        pushLedger(player.id, 'TICKET_FINE', amount, car.id, time, carOwner.username);
       }
+      if (hostReward > 0) {
+        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostReward, player.id);
+        pushLedger(player.id, 'TICKET_FINE', hostReward, car.id, time, carOwner.username);
+      }
+      db.run('UPDATE players SET dailyTicketCount = ?, dailyTicketDay = ? WHERE id = ?',
+        prevTicketCount + 1, todayKey, player.id);
       if (msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
         trimHistory('messages', MESSAGES_MAX_ROWS);
       }
       if (amount >= BIG_FINE_FEED_THRESHOLD) {
         pushFeed('BIG_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
-          `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条，赚取 ${amount.toLocaleString('zh-CN')} 金币`, time);
+          `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）`, time);
       }
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'ticket');
       releaseCar(car.id);
       db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
       trimHistory('ledger', LEDGER_MAX_ROWS);
-      return { amount, income };
+      return { amount, hostReward, taxBurned, income };
     });
     const event = { ...movement(slot, car, 'out', 'ticket'), by: player.username };
     sendSse(event);
     sendSse({ type: 'ticketed', reason: 'ticket', by: player.username, modelName: event.model.name,
       fine, income, message: msg }, car.playerId);
     if (fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
-    return ok(res, { fine, income, event });
+    return ok(res, {
+      fine, hostReward, taxBurned, income, event,
+      dailyTicketCount: prevTicketCount + 1, dailyTicketLimit: TICKET_DAILY_FULL_LIMIT
+    });
   }
 
-  // 举报：效果等同车位主贴条（车主按贴条罚款），但车位主本应得的收益充公
+  // 举报：满 3 小时可举报（3–6h 按 85% 罚金，6h+ 大肥鱼全额/超时罚金），罚金充公并计入次日充公贡献分红池
   if (pathname === '/api/report' && method === 'POST') {
     const player = requireUser(req, url, res);
     if (!player) return;
@@ -964,9 +1089,10 @@ async function handleApi(req, res, url) {
     if (!car || (b.carId && b.carId !== car.id)) return fail(res, 409, '车位上的车辆已变化');
     if (car.playerId === player.id) return fail(res, 400, '不能举报自己的车');
     const time = Date.now();
-    if (time - car.parkedAt < REPORT_MIN_PARKED) {
-      const left = Math.ceil((REPORT_MIN_PARKED - (time - car.parkedAt)) / 60000);
-      return fail(res, 400, '该车停放未满 2 小时（还差 ' + left + ' 分钟）');
+    const parkedMs = time - car.parkedAt;
+    if (parkedMs < REPORT_MIN_PARKED) {
+      const left = Math.ceil((REPORT_MIN_PARKED - parkedMs) / 60000);
+      return fail(res, 400, '该车停放未满 3 小时（还差 ' + left + ' 分钟）');
     }
     const dayStart = new Date(time); dayStart.setHours(0, 0, 0, 0);
     const usedToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
@@ -974,21 +1100,22 @@ async function handleApi(req, res, url) {
     if (usedToday >= REPORT_DAILY_LIMIT) {
       return fail(res, 429, '今日举报次数已达上限（' + REPORT_DAILY_LIMIT + ' 次）');
     }
+    const isBigFish = parkedMs >= REPORT_BIG_FISH_MS;
     const { amount: fine, income } = db.transaction(() => {
-      const income = settleToWallet(car, time);   // 回库清算：挂账收益先入车主钱包
-      const { amount } = ticketPenalty(car, time);
+      const income = settleToWallet(car, time);
+      const base = ticketPenalty(car, time).amount;
+      const amount = isBigFish ? base : Math.round(base * REPORT_EARLY_FINE_RATE);
       const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);
-        // 车位主本应得的罚款收益充公：不转账、不记账，谁都得不到
       }
       if (usedToday + 1 === REPORT_DAILY_LIMIT) {
         pushFeed('REPORT_STREAK', player.id, player.username, null, null,
           `${player.username} 今日已完成 ${REPORT_DAILY_LIMIT} 次举报，达成社区秩序五杀！`, time);
       } else if (amount >= BIG_FINE_FEED_THRESHOLD) {
         pushFeed('BIG_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
-          `${player.username} 举报了 ${carOwner?.username || '好友'} 的超时 ${modelOf(car).name}，${amount.toLocaleString('zh-CN')} 金币罚金充公`, time);
+          `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '超时 '}${modelOf(car).name}，${amount.toLocaleString('zh-CN')} 金币充公入池`, time);
       }
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'report');
@@ -1001,16 +1128,20 @@ async function handleApi(req, res, url) {
     });
     const event = { ...movement(slot, car, 'out', 'report'), by: player.username };
     sendSse(event);
-    sendSse({ type: 'ticketed', by: player.username + '（举报）', fine, income, message: '你的车被其他玩家举报赶走，罚款已充公' }, car.playerId);
+    sendSse({ type: 'ticketed', by: player.username + '（举报）', fine, income, message: '你的车被其他玩家举报赶走，罚款已充公进入次日奖池' }, car.playerId);
     if (usedToday + 1 === REPORT_DAILY_LIMIT || fine >= BIG_FINE_FEED_THRESHOLD) sendSse({ type: 'feed' });
-    return ok(res, { fine, income, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
+    return ok(res, { fine, income, isBigFish, event, creditsLeft: REPORT_DAILY_LIMIT - usedToday - 1 });
   }
 
   if (pathname === '/api/cars' && method === 'GET') {
     const player = requireUser(req, url, res);
     if (!player) return;
     const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(carView);
-    return ok(res, { cars, models: MODELS, baseRate: BASE_RATE });
+    return ok(res, {
+      cars, models: MODELS, baseRate: BASE_RATE,
+      maxPerModel: MAX_PER_MODEL, sellRefundRate: SELL_REFUND_RATE,
+      slot3Price: SLOT3_PRICE, maxActiveCars: player.maxActiveCars || 2
+    });
   }
 
   if (pathname === '/api/cars/buy' && method === 'POST') {
@@ -1067,7 +1198,8 @@ async function handleApi(req, res, url) {
     if (!player) return;
     const players = db.all("SELECT id, username, parkName, coins, maxActiveCars, createdAt FROM players WHERE status = 'active'");
     const withAsset = players.map(p => {
-      const asset = p.coins + db.all('SELECT modelId FROM cars WHERE playerId = ?', p.id)
+      const fleetAsset = (p.maxActiveCars || 2) >= MAX_ACTIVE_CARS_LIMIT ? SLOT3_PRICE : 0;
+      const asset = p.coins + fleetAsset + db.all('SELECT modelId FROM cars WHERE playerId = ?', p.id)
         .reduce((sum, c) => sum + modelOf(c).price, 0);
       const models = db.all('SELECT DISTINCT modelId FROM cars WHERE playerId = ?', p.id).map(modelOf);
       const best = models.sort((x, y) => y.price - x.price)[0] || MODELS[0];
@@ -1083,11 +1215,11 @@ async function handleApi(req, res, url) {
     const now = new Date();
     const y = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
-    const yKey = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+    const yKey = localDayKey(y.getTime());
     const topReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine FROM reports r
       JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY r.reporterId
-      ORDER BY c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
+      ORDER BY totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
     const rewardRows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
     const rewardMap = Object.fromEntries(rewardRows.map(row => [row.playerId, row.amount]));
     const reports = topReports.map((row, i) => ({
@@ -1098,14 +1230,16 @@ async function handleApi(req, res, url) {
     const todayReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine FROM reports r
       JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND p.status = 'active' GROUP BY r.reporterId
-      ORDER BY c DESC, min(r.createdAt) LIMIT 10`, todayStart).map((row, i) => ({
+      ORDER BY totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, todayStart).map((row, i) => ({
       id: row.id, username: row.username, nickname: row.username, rank: i + 1,
       reports: row.c, totalFine: row.totalFine
     }));
+    const todayPool = db.get('SELECT coalesce(sum(fineAmount), 0) AS s FROM reports WHERE createdAt >= ?', todayStart).s;
     const myReportsToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
       player.id, todayStart).c;
     return ok(res, {
-      cash, asset, reports, todayReports, myReportsToday, reportDailyLimit: REPORT_DAILY_LIMIT
+      cash, asset, reports, todayReports, todayPool,
+      myReportsToday, reportDailyLimit: REPORT_DAILY_LIMIT
     });
   }
 

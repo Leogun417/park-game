@@ -8,6 +8,9 @@ let adminToken = localStorage.getItem('q_admin_token') || '';
 let me = null;
 let models = [];
 let baseRate = 20;
+let maxPerModel = 2;
+let sellRefundRate = 0.6;
+let slot3Price = 120000;
 let cars = [];
 let slots = [];
 let lotCooldowns = {};
@@ -216,6 +219,9 @@ async function loadAll() {
     cars = carsD.cars;
     models = carsD.models;
     baseRate = carsD.baseRate || 20;
+    maxPerModel = carsD.maxPerModel || 2;
+    sellRefundRate = carsD.sellRefundRate || 0.6;
+    slot3Price = carsD.slot3Price || 120000;
     if (revision === lotRevision) {
       slots = slotsD.slots;
       lotCooldowns = slotsD.lotCooldowns || {};
@@ -419,8 +425,15 @@ function isCarFull(car) {
 }
 
 function isSlotReportable(slot) {
+  const minMs = (ticketRule?.reportMinMinutes ?? 180) * 60000;
   return Boolean(slot?.car && slot.ownerId !== me?.id && slot.car.playerId !== me?.id &&
-    slot.car.parkedAt && Date.now() - slot.car.parkedAt >= 2 * 60 * 60 * 1000);
+    slot.car.parkedAt && Date.now() - slot.car.parkedAt >= minMs);
+}
+
+function modelStyleBadge(m) {
+  const code = m.style || 'B';
+  const label = m.styleInfo?.badge || (code === 'S' ? '🛡️ 稳健' : code === 'A' ? '⚡ 激进' : '⚖️ 均衡');
+  return '<span class="badge style-' + esc(code) + '">T' + (m.tier || 1) + ' · ' + esc(label) + '</span>';
 }
 
 function revengeNicknames() {
@@ -711,7 +724,7 @@ function renderFriends(allFriends = friendLots()) {
   $('#friends-count').textContent = items.length + ' / ' + allFriends.length + ' 位朋友';
   if (!items.length) {
     const msg = friendsFilter === 'reportable'
-      ? '暂无可举报车辆的好友（需停满 2 小时）'
+      ? '暂无可举报车辆的好友（需停满 3 小时）'
       : friendsFilter === 'revenge'
         ? '近期流水中没有贴过你或举报过你的好友'
         : '暂无符合条件的朋友';
@@ -747,26 +760,40 @@ function renderGarage() {
   for (const c of cars) unlocked.add(c.modelId);
   const totalModels = models.length || 25;
   const pct = Math.min(100, Math.round((unlocked.size / totalModels) * 100));
+  const bonusPct = me.pokedexBonusPct ?? Math.min(5, Math.floor((unlocked.size / totalModels) * 5));
+  const activeCount = cars.filter(c => c.status === 'PARKED').length;
+  const maxActive = me.maxActiveCars || 2;
+  const canExpand = maxActive < (me.maxActiveCarsLimit || 3);
+  const canAffordExpand = me.coins >= slot3Price;
   const canSell = cars.length > 1;
-  let html = '<h2>我的车库 <span class="hint">买车后自动入库，空闲车辆支持按 50% 二手回收</span></h2>' +
+  let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
+    '<div class="card fleet-quota-card"><div><strong>同时出车配额：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
+    '<div class="sub">' + (canExpand
+      ? '当前最多同时在外停放 ' + maxActive + ' 辆车，可解锁第 3 出车位（封顶 3 辆，12 万计入总资产）'
+      : '已解锁最高 3 辆同时出车配额，三车齐发！') + '</div></div>' +
+    (canExpand
+      ? '<button type="button" class="btn primary" id="btn-expand-fleet"' + (canAffordExpand ? '' : ' disabled') + '>' +
+        (canAffordExpand ? '解锁第 3 出车位 (' + slot3Price.toLocaleString('zh-CN') + ')' : '需 ' + slot3Price.toLocaleString('zh-CN') + ' 金币') + '</button>'
+      : '<span class="badge idle">已满额</span>') + '</div>' +
     '<div class="card pokedex-card"><div class="pokedex-head"><strong>车型图鉴</strong>' +
-    '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款（' + pct + '%）</span></div>' +
+    '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款（' + pct + '% · 停车收益加成 <b>+' + bonusPct + '%</b>）</span></div>' +
     '<div class="pokedex-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
     '<div class="grid cols-2">';
   cars.forEach(c => {
     const full = c.status === 'PARKED' && isCarFull(c);
-    const refund = Math.floor(c.model.price * 0.5);
+    const refund = Math.floor(c.model.price * sellRefundRate);
     const sellBtn = c.status === 'IDLE'
       ? '<button type="button" class="btn danger" data-sell-car="' + esc(c.id) + '"' +
         (canSell ? '' : ' disabled title="至少保留 1 辆车"') + '>' +
         (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
       : '';
     html += '<div class="card"><div class="title">' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
+      modelStyleBadge(c.model) +
       (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
       '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
       (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
-      '<div class="stat-line"><span>系数 <b>×' + c.model.multiplier + '</b></span>' +
-      '<span>已入库 <b>' + fmt(c.createdAt) + '</b></span></div>' +
+      '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
+      '<span>8h 罚金 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
       '<div class="actions"><button class="btn" ' +
       (c.status === 'IDLE' ? 'data-park-car' : 'data-car-details') + '="' + esc(c.id) + '">' +
       (c.status === 'IDLE' ? '去停车' : '查看详情') + '</button>' + sellBtn + '</div></div>';
@@ -782,7 +809,7 @@ function renderMarket() {
   const cards = [];
   for (const m of models) {
     const owned = cars.filter(c => c.modelId === m.id).length;
-    const limit = owned >= 3;
+    const limit = owned >= maxPerModel;
     const shortfall = Math.max(0, m.price - me.coins);
     const canBuy = !limit && shortfall === 0;
     if (marketFilter === 'available' && !canBuy) continue;
@@ -795,12 +822,12 @@ function renderMarket() {
       ? '<button type="button" class="btn primary" data-buy="' + esc(m.id) + '">购买</button>'
       : '<span class="market-unavailable">' + reasons.join(' · ') + '</span>';
     cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
-      '<div class="title"><span class="car-name">' + esc(m.name) + '</span></div>' +
+      '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
-      '<span>系数 <b>×' + m.multiplier + '</b></span></div>' +
-      '<div class="sub">预计 ' + (baseRate * m.multiplier).toFixed(1) + ' 金币/分钟 · 8 小时封顶 ' +
-      m.maxIncome.toLocaleString('zh-CN') + '</div>' +
-      '<div class="actions"><span class="badge">已拥有 ' + owned + '/3</span>' +
+      '<span>8h 满产 <b>' + (m.inc8h || m.maxIncome).toLocaleString('zh-CN') + '</b></span></div>' +
+      '<div class="sub">8h 贴条罚金上限 ' + (m.fine8h || 0).toLocaleString('zh-CN') + '（' + Math.round(((m.fine8h || 0) / (m.inc8h || 1)) * 100) + '%） · 回收 ' +
+      Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
+      '<div class="actions"><span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +
       action + '</div></div>');
   }
   $('#market-count').textContent = '共 ' + cards.length + ' 款';
@@ -837,39 +864,40 @@ function renderRank() {
     bodyHtml = board('现金排行榜', '现金', rank.cash, 'coins');
   } else if (rankTab === 'todayReports') {
     const todayReps = rank.todayReports || [];
+    const poolStr = rank.todayPool ? ' · 今日充公池 ' + fmtNum(rank.todayPool) : '';
     bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已用 ' + (rank.myReportsToday ?? 0) + ' / ' +
-      (rank.reportDailyLimit ?? 5) + ' 次</span></h2><div class="card">';
+      (rank.reportDailyLimit ?? 5) + ' 次' + poolStr + '</span></h2><div class="card">';
     if (!todayReps.length) {
-      bodyHtml += '<div class="empty-state">今日暂无人举报，停满超时门槛的外来车即可举报</div>';
+      bodyHtml += '<div class="empty-state">今日暂无人举报，停满 3 小时的外来车即可举报（6h+ 为大肥鱼）</div>';
     } else {
-      bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>今日举报</th></tr></thead><tbody>';
+      bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>举报次数</th><th>贡献充公额</th></tr></thead><tbody>';
       todayReps.forEach(r => {
         const uname = r.username || r.nickname;
         bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
           '<td>' + nickAction(r.id, uname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-          '<td><b>' + r.reports + ' 次</b></td></tr>';
+          '<td>' + r.reports + ' 次</td><td><b>' + fmtNum(r.totalFine || 0) + '</b></td></tr>';
       });
       bodyHtml += '</tbody></table>';
     }
     bodyHtml += '</div>';
   } else {
     const reps = rank.reports || [];
-    bodyHtml = '<h2>昨日举报榜</h2><div class="card">';
+    bodyHtml = '<h2>昨日举报奖</h2><div class="card">';
     if (!reps.length) {
-      bodyHtml += '<div class="empty-state">昨日无人举报，快去巡逻抓超时外来车吧</div>';
+      bodyHtml += '<div class="empty-state">昨日无人举报，快去巡逻抓停满 3 小时以上的外来车吧</div>';
     } else {
-      bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>举报次数</th><th>昨日奖励</th></tr></thead><tbody>';
+      bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>贡献充公</th><th>昨日分红</th></tr></thead><tbody>';
       reps.forEach(r => {
         const uname = r.username || r.nickname;
         bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
           '<td>' + nickAction(r.id, uname) + (r.id === me.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-          '<td>' + r.reports + ' 次</td><td><b>' + fmtNum(r.reward) + '</b></td></tr>';
+          '<td>' + fmtNum(r.totalFine || 0) + ' (' + r.reports + '次)</td><td><b>' + fmtNum(r.reward) + '</b></td></tr>';
       });
       bodyHtml += '</tbody></table>';
     }
     bodyHtml += '</div>';
   }
-  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值。举报超时的外来车可得积分（每日计 5 次），每日凌晨结算昨日举报奖励。</p>';
+  const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值 + 第 3 出车位执照（12万）。停满 3 小时可举报（6h+ 为大肥鱼），每日凌晨将昨日充公总额的 70% 按 Top 5 贡献充公额加权分红。</p>';
   $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
 }
 
@@ -1183,12 +1211,12 @@ function openSellModal(carId) {
   const car = cars.find(c => c.id === carId && c.status === 'IDLE');
   if (!car) return toast('只能卖出空闲车辆', true);
   if (cars.length <= 1) return toast('至少保留 1 辆车，无法卖出', true);
-  const refund = Math.floor(car.model.price * 0.5);
+  const refund = Math.floor(car.model.price * sellRefundRate);
   openModal('确认二手卖出',
     '<section class="vehicle-hero">' + carImg(car.model, 'vehicle-hero-art', true) +
     '<div><h3>' + esc(car.model.name) + '</h3>' +
     '<p>新车价格：' + car.model.price.toLocaleString('zh-CN') + ' 金币</p>' +
-    '<p>50% 回收可得：<b>+' + refund.toLocaleString('zh-CN') + ' 金币</b></p></div></section>' +
+    '<p>' + Math.round(sellRefundRate * 100) + '% 回收可得：<b>+' + refund.toLocaleString('zh-CN') + ' 金币</b></p></div></section>' +
     '<p class="vehicle-status-note">卖出后该车型图鉴仍保持点亮状态，操作不可撤销。</p>' +
     '<footer class="parking-dialog-footer"><p>出售前请确认车内无挂账收益</p>' +
     '<button type="button" class="dialog-action danger" id="sell-confirm">确认卖出</button></footer>');
@@ -1238,7 +1266,10 @@ const TICKET_PHRASES = ['交保护费了！', '车位费结一下~', '停太久�
 
 function openParkModal(carId, slotId) {
   const idleCars = cars.filter(c => c.status === 'IDLE')
-    .sort((a, b) => b.model.multiplier - a.model.multiplier || a.createdAt - b.createdAt);
+    .sort((a, b) => (b.model.inc8h || b.model.maxIncome) - (a.model.inc8h || a.model.maxIncome) || a.createdAt - b.createdAt);
+  const activeCount = cars.filter(c => c.status === 'PARKED').length;
+  const maxActive = me.maxActiveCars || 2;
+  if (activeCount >= maxActive) return toast('同时最多停放 ' + maxActive + ' 辆车' + (maxActive < 3 ? '（可在车库解锁第 3 出车位）' : ''), true);
   const emptySlots = slots.filter(s => !s.car);
   if (!idleCars.length) return toast('没有空闲车辆，先去车库买一辆', true);
   if (!emptySlots.length) return toast('暂时没有空车位', true);
@@ -1277,7 +1308,7 @@ function openParkModal(carId, slotId) {
     '<label class="pick-option"><input type="radio" name="park-car" value="' + esc(c.id) + '"' +
     (c.id === selectedCar.id ? ' checked' : '') + '><span class="pick-card">' +
     carImg(c.model, 'pick-car-art', true) + '<strong>' + esc(c.model.name) + '</strong>' +
-    '<small>收益系数 ×' + c.model.multiplier + '</small></span></label>').join('');
+    '<small>' + esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</small></span></label>').join('');
   const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
     '<label class="dialog-field">借停留言（可选，发给车位主）<input id="park-msg" maxlength="40" placeholder="顺路借停一会~"></label>' +
     '<div class="quick-phrases">' + PARK_PHRASES.map(p =>
@@ -1310,8 +1341,8 @@ function openParkModal(carId, slotId) {
       ? (slot.ownerId === me.id
         ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
         : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
-      : slot.ownerId === me.id ? '自家车位无收益'
-        : minuteRate.toLocaleString('zh-CN', { maximumFractionDigits: 1 }) + ' 金币 / 分钟 · 最多 8 小时';
+      : slot.ownerId === me.id ? '自家车位无收益（仍占用出车配额）'
+        : '8h 满产 ' + (car.model.inc8h || car.model.maxIncome).toLocaleString('zh-CN') + ' · 前 4h 稳产，4h 后进入黄金加速';
   }
   updateEstimate();
   form.onchange = updateEstimate;
@@ -1351,34 +1382,54 @@ function updateVehicleDetail(slot) {
   }
   const quote = $('#ticket-quote-amount');
   if (quote && car.ticketPenalty) {
-    const amount = car.ticketPenalty.amount.toLocaleString('zh-CN') + ' 金币';
-    if (quote.textContent !== amount) quote.textContent = amount;
+    const isHostView = slot.ownerId === me.id && car.playerId !== me.id;
+    let text;
+    if (car.ticketPenalty.inSafeWindow) {
+      const leftMin = Math.ceil((car.ticketPenalty.safeLeftMs || 60000) / 60000);
+      text = '落位保护中（还差 ' + leftMin + ' 分钟）';
+    } else if (isHostView) {
+      const share = (me.dailyTicketCount || 0) < (me.dailyTicketLimit || 6) ? (ticketRule?.hostShare ?? 0.85) : (ticketRule?.extraShare ?? 0.15);
+      const hostGain = Math.floor(car.ticketPenalty.amount * share);
+      text = hostGain.toLocaleString('zh-CN') + ' 金币（罚单 ' + car.ticketPenalty.amount.toLocaleString('zh-CN') + '）';
+    } else {
+      text = car.ticketPenalty.amount.toLocaleString('zh-CN') + ' 金币';
+    }
+    if (quote.textContent !== text) quote.textContent = text;
+    const ticketBtn = $('#ticket-confirm');
+    if (ticketBtn) ticketBtn.disabled = Boolean(car.ticketPenalty.inSafeWindow);
   }
   const rule = $('#ticket-rule-text');
   if (rule && ticketRule) {
-    rule.textContent = '罚金 = ' + ticketRule.priceFactor + ' × √车价 ×（已停整分钟数 ÷ ' +
-      ticketRule.capMinutes + '），四舍五入。停车满 ' + ticketRule.capMinutes / 60 +
-      ' 小时后封顶。贴条时，罚金从车主金币扣除，转给车位主人。';
+    rule.textContent = '停入前 ' + (ticketRule.safeMinutes ?? 10) + ' 分钟落位保护不可贴条；之后罚金随停放时长与车型性格陡增，满 8 小时后超时至 12 小时最高涨至 1.35×。每日前 ' +
+      (ticketRule.dailyFullLimit ?? 6) + ' 次贴条车位主得 85%（15% 市政税销毁），第 7 次起得 15%。';
   }
-  const rate = (baseRate * car.factor).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+  const rate = Math.round((car.model.inc8h || car.model.maxIncome) / 8 * ((car.boostBps || 10000) / 10000)).toLocaleString('zh-CN');
   const time = car.parkedAt ? fmt(car.parkedAt) : '正在同步';
   const full = isCarFull(car);
   const now = Date.now();
   const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : (car.settledMinutes ?? 0) * 60000;
+  const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * 60000;
+  const bigFishMs = (ticketRule?.reportBigFishMinutes ?? 360) * 60000;
   const notes = [];
   if (car.factor > 0) {
-    notes.push(full
-      ? '已满 8 小时封顶，收益不再增长，建议开回车库'
-      : '距 8 小时封顶还剩约 ' + fmtDuration(Math.max(0, 480 * 60000 - parkedMs)));
+    if (full) notes.push('已满 8 小时封顶，收益不再增长，超时滞留罚金持续上涨！');
+    else if (parkedMs >= 240 * 60000) notes.push('黄金加速期（1.10×）· 距 8h 封顶还剩约 ' + fmtDuration(480 * 60000 - parkedMs));
+    else notes.push('稳产期（0.90×）· 满 4h 进入黄金加速');
   }
   if (slot.ownerId !== car.playerId) {
-    notes.push(parkedMs >= 2 * 60 * 60 * 1000
-      ? '已停满 2 小时，可被其他玩家举报'
-      : '距可被举报还剩约 ' + Math.ceil((2 * 60 * 60 * 1000 - parkedMs) / 60000) + ' 分钟');
+    if (parkedMs < (ticketRule?.safeMinutes ?? 10) * 60000) {
+      notes.push('10 分钟落位保护中');
+    } else if (parkedMs >= bigFishMs) {
+      notes.push('已满 6 小时大肥鱼，可被全额举报');
+    } else if (parkedMs >= reportMinMs) {
+      notes.push('已满 3 小时，可被路人举报（85% 罚金）');
+    } else {
+      notes.push('距可被举报（3h）还剩约 ' + Math.ceil((reportMinMs - parkedMs) / 60000) + ' 分钟');
+    }
   }
   $('#vehicle-detail-stats').innerHTML = '<dl class="vehicle-metrics">' +
     '<div class="metric-earned"><dt>当前挂账收益</dt><dd>' + car.accruedCoin.toLocaleString('zh-CN') + ' <small>金币（回库入账）</small></dd></div>' +
-    '<div><dt>每分钟收益</dt><dd>' + rate + ' <small>金币</small></dd></div>' +
+    '<div><dt>均时薪</dt><dd>' + (car.factor > 0 ? rate : '0') + ' <small>金币/时</small></dd></div>' +
     '<div class="' + (full ? 'metric-warn' : '') + '"><dt>已停放</dt><dd>' + ((car.settledMinutes ?? 0) / 60).toFixed(1) + ' <small>/ 8 小时</small></dd></div></dl>' +
     '<p class="vehicle-parked-at">停入时间 <time>' + time + '</time></p>' +
     (notes.length ? '<p class="vehicle-status-note">' + esc(notes.join(' · ')) + '</p>' : '');
@@ -1428,12 +1479,17 @@ function openVehicleDetails(slot) {
       '<button class="dialog-action danger" id="ticket-confirm">贴条赶走</button></footer></form>';
   } else {
     const parkedMs = Date.now() - (car.parkedAt || 0);
-    const ready = parkedMs >= 2 * 60 * 60 * 1000;
-    const leftMin = Math.ceil((2 * 60 * 60 * 1000 - parkedMs) / 60000);
+    const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * 60000;
+    const bigFishMs = (ticketRule?.reportBigFishMinutes ?? 360) * 60000;
+    const ready = parkedMs >= reportMinMs;
+    const isBigFish = parkedMs >= bigFishMs;
+    const leftMin = Math.ceil((reportMinMs - parkedMs) / 60000);
     actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions"><p>' + (ready
-      ? '该车已停放超过 2 小时。举报等同贴条：车主按贴条规则支付罚金，但车位主收益充公，你获得 1 次举报积分（每日计 5 次）。'
-      : '该车停放未满 2 小时，满 2 小时后可举报（还差约 ' + leftMin + ' 分钟）。') + '</p>' +
-      (ready ? '<button class="dialog-action danger" id="report-confirm">举报赶走</button>' : '') + '</footer>';
+      ? (isBigFish
+        ? '🐟 大肥鱼！已停满 6 小时，举报将按 100%+ 罚金充公进入次日充公贡献奖池（每日 5 次）。'
+        : '已停满 3 小时，可举报赶走（3–6h 按 85% 罚金充公，满 6h 为全额大肥鱼；每日 5 次）。')
+      : '该车停放未满 3 小时，满 3 小时后可举报（还差约 ' + leftMin + ' 分钟）。') + '</p>' +
+      (ready ? '<button class="dialog-action danger" id="report-confirm">' + (isBigFish ? '举报大肥鱼' : '举报赶走') + '</button>' : '') + '</footer>';
   }
 
   openModal('车辆详情',
@@ -1478,7 +1534,7 @@ function openVehicleDetails(slot) {
         const d = await api('/api/ticket', {
           method: 'POST', body: { slotId: slot.id, carId: car.id, message: $('#ticket-msg').value }
         });
-        toast('贴条成功，罚金 +' + d.fine);
+        toast('贴条成功，到手 +' + (d.hostReward ?? d.fine).toLocaleString('zh-CN') + ' 金币（罚单 ' + d.fine.toLocaleString('zh-CN') + '，今日 ' + d.dailyTicketCount + '/' + d.dailyTicketLimit + '）');
         finishMovement(d.event);
       } catch (error) {
         button.disabled = false;
@@ -1689,6 +1745,7 @@ function bind() {
     const settleBtn = t.closest('#adm-settle');
     const openAdmin = t.closest('#btn-open-admin');
     const parkNameBtn = t.closest('#btn-park-name');
+    const expandFleetBtn = t.closest('#btn-expand-fleet');
 
     if (visitPlayer) {
       closeModal();
@@ -1747,6 +1804,16 @@ function bind() {
         toast('全员结算完成');
         await refreshAdminView();
       } catch (err) { toast(err.message, true); }
+    } else if (expandFleetBtn) {
+      expandFleetBtn.disabled = true;
+      try {
+        await api('/api/me/expand-fleet', { method: 'POST', body: {} });
+        toast('已解锁第 3 出车位，现在可同时停放 3 辆车！');
+        await loadAll();
+      } catch (err) {
+        expandFleetBtn.disabled = false;
+        toast(err.message, true);
+      }
     } else if (parkNameBtn) {
       try {
         const d = await api('/api/me/park-name', { method: 'POST', body: { parkName: $('#new-park-name').value } });

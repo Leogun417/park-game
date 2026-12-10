@@ -113,15 +113,20 @@ export class ParkingScene {
             const car = slot.car;
             if (!car)
                 return null;
-            const canTicket = Boolean(currentUserId && slot.ownerId === currentUserId && car.playerId !== currentUserId);
-            if (canTicket)
+            const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : 0;
+            const isForeign = Boolean(currentUserId && slot.ownerId === currentUserId && car.playerId !== currentUserId);
+            if (isForeign && parkedMs < 10 * 60 * 1000)
+                return { text: '落位保护', short: '保护', kind: 'safe' };
+            if (isForeign)
                 return { text: '可贴条', short: '可贴', kind: 'alert' };
-            const canReport = Boolean(currentUserId && slot.ownerId !== currentUserId &&
-                car.playerId !== currentUserId && car.parkedAt && now - car.parkedAt >= 2 * 60 * 60 * 1000);
-            if (canReport)
+            const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
+                car.playerId !== currentUserId && car.parkedAt);
+            if (isOtherForeign && parkedMs >= 6 * 60 * 60 * 1000)
+                return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
+            if (isOtherForeign && parkedMs >= 3 * 60 * 60 * 1000)
                 return { text: '可举报', short: '举报', kind: 'alert' };
             const isFull = Boolean(car.factor > 0 &&
-                ((car.settledMinutes ?? 0) >= 480 || (car.parkedAt && now - car.parkedAt >= 480 * 60000)));
+                ((car.settledMinutes ?? 0) >= 480 || (car.parkedAt && parkedMs >= 480 * 60000)));
             if (isFull)
                 return { text: '已满 8h', short: '满8h', kind: 'warn' };
             return null;

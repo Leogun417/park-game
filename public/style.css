@@ -1076,6 +1076,7 @@ td .btn { padding: 4px 9px; }
 }
 .bay-status.is-alert { background: var(--red); }
 .bay-status.is-warn { background: #d96b27; }
+.bay-status.is-safe { background: #3b7ddd; }
 .slot-tag {
   display: inline-block;
   margin-left: 4px;
@@ -1087,6 +1088,18 @@ td .btn { padding: 4px 9px; }
 }
 .slot-tag.is-alert { background: #fdecea; color: var(--red); }
 .slot-tag.is-warn { background: #fff0e0; color: #b84c14; }
+.slot-tag.is-safe { background: #eef3ff; color: var(--blue); }
+.badge.style-S { background: #eaf7f0; color: var(--green); }
+.badge.style-B { background: #eef3ff; color: var(--blue); }
+.badge.style-A { background: #fdecea; color: var(--red); }
+.fleet-quota-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
 .friend-tags {
   display: flex;
   flex-wrap: wrap;

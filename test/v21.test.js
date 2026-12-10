@@ -74,7 +74,7 @@ test('自助修改 PIN 校验原口令与错误锁定，修改后新 PIN 可正�
   await request('me/pin', relogin.token, { oldPin: '5678', newPin: '1111' }, 429);
 });
 
-test('二手 50% 卖车守卫唯一车与停放状态，卖出后保留图鉴点亮', async t => {
+test('二手 60% 卖车守卫唯一车与停放状态，卖出后保留图鉴点亮', async t => {
   const { request, players: [a, b], adminToken } = await game(t);
   const firstCar = (await request('cars', a.token)).cars[0];
   await request('cars/sell', a.token, { carId: firstCar.id }, 400);
@@ -91,12 +91,12 @@ test('二手 50% 卖车守卫唯一车与停放状态，卖出后保留图鉴点
 
   await request('unpark', a.token, { carId: gull.id, slotId: bSlot.id });
   const sold = await request('cars/sell', a.token, { carId: gull.id });
-  assert.equal(sold.refund, 34900);
+  assert.equal(sold.refund, 41880);
   const meAfter = (await request('me', a.token)).player;
   assert.ok(meAfter.unlockedModels.includes('m02'));
   const ledger = (await request('ledger', a.token)).list;
   assert.equal(ledger[0].type, 'SELL_CAR');
-  assert.equal(ledger[0].amount, 34900);
+  assert.equal(ledger[0].amount, 41880);
 });
 
 test('借停留言、离线简报汇总及标记已读清空流程', async t => {
