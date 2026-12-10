@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # 抢车位 · 朋友局 生产服务器发布脚本（同时兼容 Docker node:22-alpine 与宿主机 Node 22+）
-# 安装位置建议：/usr/local/bin/deploy-park-game（chmod 755）
-# 调用方式：/usr/local/bin/deploy-park-game incoming/park-game-<sha>.tar.gz
+# 自动发布从发布包读取此脚本。
+# 调用方式：bash deploy-park-game.sh incoming/park-game-<sha>.tar.gz
 
 APP_DIR="${APP_DIR:-/opt/park-game}"
 SERVICE_NAME="${SERVICE_NAME:-parkgame}"
@@ -63,7 +63,8 @@ trap cleanup EXIT
 echo "[1/6] Unpacking and verifying archive..."
 tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
 
-for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/parking-scene.js; do
+runtime_modules=(runtime/shared/economy.js runtime/server/parking.js)
+for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js "${runtime_modules[@]}"; do
   if [ ! -f "$STAGE_DIR/$req" ]; then
     echo "Error: missing required file in package: $req" >&2
     exit 1
@@ -76,12 +77,15 @@ if [ "$HOST_NODE_MAJOR" -ge 22 ]; then
   "$NODE_BIN" --check "$STAGE_DIR/releases.js"
   "$NODE_BIN" --check "$STAGE_DIR/backup.js"
   "$NODE_BIN" --check "$STAGE_DIR/public/app.js"
+  for module in "${runtime_modules[@]}"; do
+    "$NODE_BIN" --check "$STAGE_DIR/$module"
+  done
 else
   echo "Host Node major=$HOST_NODE_MAJOR (<22); skipping host --check (verified in CI on Node 22)"
 fi
 
 echo "[2/6] Creating pre-deploy SQLite hot backup..."
-BACKUP_NAME="pre-deploy-$(date +%F-%H%M%S).sqlite"
+BACKUP_NAME="pre-deploy-$(date +%F-%H%M%S)-$$.sqlite"
 mkdir -p "$BACKUP_DIR"
 if [ "$HOST_NODE_MAJOR" -ge 22 ] && [ -f "$APP_DIR/data/park.sqlite" ] && [ -f "$APP_DIR/backup.js" ]; then
   (cd "$APP_DIR" && "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_DIR/$BACKUP_NAME")
@@ -100,9 +104,11 @@ for f in server.js storage.js releases.js backup.js; do
     cp -a "$APP_DIR/$f" "$ROLLBACK_DIR/$f"
   fi
 done
-if [ -d "$APP_DIR/public" ]; then
-  cp -a "$APP_DIR/public" "$ROLLBACK_DIR/public"
-fi
+for dir in public runtime; do
+  if [ -d "$APP_DIR/$dir" ]; then
+    cp -a "$APP_DIR/$dir" "$ROLLBACK_DIR/$dir"
+  fi
+done
 
 rollback() {
   echo "!!! Health check failed — rolling back to previous code..." >&2
@@ -113,12 +119,16 @@ rollback() {
       rm -f "$APP_DIR/$f"
     fi
   done
-  if [ -d "$ROLLBACK_DIR/public" ]; then
-    rm -rf "$APP_DIR/public.failed"
-    [ -d "$APP_DIR/public" ] && mv "$APP_DIR/public" "$APP_DIR/public.failed"
-    cp -a "$ROLLBACK_DIR/public" "$APP_DIR/public"
-    rm -rf "$APP_DIR/public.failed"
-  fi
+  for dir in public runtime; do
+    rm -rf "$APP_DIR/$dir.failed"
+    if [ -d "$APP_DIR/$dir" ]; then
+      mv "$APP_DIR/$dir" "$APP_DIR/$dir.failed"
+    fi
+    if [ -d "$ROLLBACK_DIR/$dir" ]; then
+      cp -a "$ROLLBACK_DIR/$dir" "$APP_DIR/$dir"
+    fi
+    rm -rf "$APP_DIR/$dir.failed"
+  done
   sudo -n /usr/bin/systemctl restart "$SERVICE_NAME" || true
   echo "Rollback completed. Recent service logs:" >&2
   sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
@@ -129,13 +139,15 @@ for f in server.js storage.js releases.js backup.js; do
   install -m 644 "$STAGE_DIR/$f" "$APP_DIR/$f"
 done
 
-rm -rf "$APP_DIR/public.new" "$APP_DIR/public.old"
-cp -a "$STAGE_DIR/public" "$APP_DIR/public.new"
-if [ -d "$APP_DIR/public" ]; then
-  mv "$APP_DIR/public" "$APP_DIR/public.old"
-fi
-mv "$APP_DIR/public.new" "$APP_DIR/public"
-rm -rf "$APP_DIR/public.old"
+for dir in public runtime; do
+  rm -rf "$APP_DIR/$dir.new" "$APP_DIR/$dir.old"
+  cp -a "$STAGE_DIR/$dir" "$APP_DIR/$dir.new"
+  if [ -d "$APP_DIR/$dir" ]; then
+    mv "$APP_DIR/$dir" "$APP_DIR/$dir.old"
+  fi
+  mv "$APP_DIR/$dir.new" "$APP_DIR/$dir"
+  rm -rf "$APP_DIR/$dir.old"
+done
 
 echo "[5/6] Restarting systemd service: $SERVICE_NAME..."
 if ! sudo -n /usr/bin/systemctl restart "$SERVICE_NAME"; then

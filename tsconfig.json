@@ -4,8 +4,9 @@
     "target": "ES2022",
     "module": "ES2022",
     "rootDir": "src",
-    "outDir": "public",
+    "outDir": "public/generated",
     "noEmitOnError": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/server"]
 }

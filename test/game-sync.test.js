@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
 test('旧车位快照被丢弃，并补拉离场后的状态', async t => {
-  const { createGameSync } = await import('../public/game-sync.js');
+  const { createGameSync } = await import('../public/generated/game-sync.js');
   const stale = Promise.withResolvers();
   const fresh = Promise.withResolvers();
   const updated = [];
@@ -31,7 +31,7 @@ test('旧车位快照被丢弃，并补拉离场后的状态', async t => {
 });
 
 test('退出后返回的旧会话数据不会覆盖新会话', async t => {
-  const { createGameSync } = await import('../public/game-sync.js');
+  const { createGameSync } = await import('../public/generated/game-sync.js');
   const original = Promise.withResolvers();
   const updated = [];
   let token = 'old-session';
