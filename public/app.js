@@ -387,30 +387,24 @@ function openParkingLot(ownerId) {
   centerActiveFriendThumbnail(animateThumbnail ? 'smooth' : 'instant');
 }
 
-function renderParkingLot() {
-  const shown = lotSlots(activeLotOwnerId || me.id);
-  const owner = shown[0];
-  const isMine = !owner || owner.ownerId === me.id;
-  const foreignCount = slots.filter(s => s.ownerId === me.id && s.car && s.car.playerId !== me.id).length;
-  const homeBadge = $('#tab-home-badge');
-  if (homeBadge) {
-    homeBadge.textContent = String(foreignCount);
-    homeBadge.classList.toggle('hidden', foreignCount === 0);
-  }
-  $('#lot-title').textContent = isMine ? '我的停车场' : owner.ownerNickname + '的停车场';
 function renderParkingLot(friends) {
   const activeIndex = friends.findIndex(friend => friend.id === activeLotOwnerId);
   const visited = friends[activeIndex];
   const isMine = !visited;
   activeLotOwnerId = visited?.id ?? me.id;
   const shown = lotSlots(activeLotOwnerId);
+  const foreignCount = slots.filter(s => s.ownerId === me.id && s.car && s.car.playerId !== me.id).length;
+  const homeBadge = $('#tab-home-badge');
+  if (homeBadge) {
+    homeBadge.textContent = String(foreignCount);
+    homeBadge.classList.toggle('hidden', foreignCount === 0);
+  }
   $('#lot-title').textContent = isMine ? '我的停车场' : visited.name + '的停车场';
   $('#lot-count').textContent = lotCount(shown);
   $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
-  $('#lot-next').disabled = !slots.some(s => s.ownerId !== me.id);
+  $('#lot-next-smart').disabled = !friends.length;
   $('#lot-messages').classList.toggle('hidden', !isMine);
-  parkingScene.show(owner?.ownerId || me.id, shown, me.id);
-  parkingScene.show(activeLotOwnerId, shown);
+  parkingScene.show(activeLotOwnerId, shown, me.id);
   renderFriendLotNavigation(friends, activeIndex);
 
   $('#home-messages').innerHTML = messages.length
@@ -532,48 +526,26 @@ async function unparkAll() {
 }
 
 function friendLots() {
-  const friends = new Map();
-function friendEntries() {
   const grouped = new Map();
   for (const slot of slots) {
     if (slot.ownerId === me.id) continue;
     if (!grouped.has(slot.ownerId)) grouped.set(slot.ownerId, []);
     grouped.get(slot.ownerId).push(slot);
   }
-  return Array.from(friends, ([id, spots]) => {
-    const name = spots[0].ownerNickname;
-    const initial = [...name][0] || '';
-    const available = spots.filter(s => !s.car).length;
-    return { id, spots, name, initial, available };
-  });
-}
-
-function renderFriends(friends) {
-  $('#friends-count').textContent = friends.length ? friends.length + ' 位朋友' : '';
-  const list = $('#friends-list');
-  if (!friends.length) {
-    list.innerHTML = '<p class="friends-empty">还没有朋友加入。朋友注册后会出现在这里。</p>';
-    return;
-  }
-
-  list.innerHTML = friends.map(({ id, spots, name, initial, available }) => {
-    const statuses = spots.map(s => '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + '">' +
-      '<small>' + (s.index + 1) + ' 号位</small>' +
-      '<strong>' + (s.car ? esc(s.car.model.name) : '空位') + '</strong></span>').join('');
-    return '<button type="button" class="friend-card" data-friend-id="' + esc(id) + '">' +
   const revenge = revengeNicknames();
   return Array.from(grouped, ([id, spots]) => {
     spots.sort((a, b) => a.index - b.index);
     const name = spots[0].ownerNickname;
+    const initial = [...name][0] || '';
     const available = spots.filter(s => !s.car).length;
     const myParked = spots.filter(s => s.car?.playerId === me.id).length;
     const reportable = spots.filter(isSlotReportable).length;
-    return { id, name, spots, available, myParked, reportable, isRevenge: revenge.has(name) };
+    return { id, name, initial, spots, available, myParked, reportable, isRevenge: revenge.has(name) };
   });
 }
 
 function visitNextFriend() {
-  const entries = friendEntries();
+  const entries = [...friendLots()];
   if (!entries.length) return toast('还没有其他朋友加入', true);
   entries.sort((a, b) =>
     Number(b.available > 0) - Number(a.available > 0) ||
@@ -587,11 +559,10 @@ function visitNextFriend() {
   scheduleRefresh();
 }
 
-function renderFriends() {
+function renderFriends(allFriends = friendLots()) {
   $$('[data-friends-filter]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.friendsFilter === friendsFilter));
   });
-  const allFriends = friendEntries();
   const list = $('#friends-list');
   if (!allFriends.length) {
     $('#friends-count').textContent = '';
@@ -599,7 +570,7 @@ function renderFriends() {
     return;
   }
 
-  let items = allFriends;
+  let items = [...allFriends];
   if (friendsFilter === 'reportable') items = items.filter(f => f.reportable > 0);
   else if (friendsFilter === 'revenge') items = items.filter(f => f.isRevenge);
 
@@ -1345,7 +1316,7 @@ function bind() {
     syncMuteUi();
     toast(muted ? '已开启静音模式' : '已开启音效');
   };
-  $('#lot-next').onclick = visitNextFriend;
+  $('#lot-next-smart').onclick = visitNextFriend;
   let carouselWidth = 0;
   new ResizeObserver(([entry]) => {
     const width = entry.contentRect.width;
