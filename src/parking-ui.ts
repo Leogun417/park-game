@@ -462,7 +462,7 @@ export function createParkingUi({
           '<p><b>预计 8h 满产</b>：<code>' + baseInc8h.toLocaleString('zh-CN') + ' × ' + boost.toFixed(2) + ' = ' + est8h.toLocaleString('zh-CN') + '</code>（倍率含图鉴、1 号旺位与商圈加成）。</p>' +
           '<p><b>连续递增收益曲线（8h 封顶）</b>：<code>满产 × (' + INCOME_CURVE.linear.toFixed(2) + 't + ' + INCOME_CURVE.quadratic.toFixed(2) + 't²)</code>（<code>t = 分钟 / 480</code>），实时时薪从起步 <b>' + rateStart.toLocaleString('zh-CN') + '/时</b> 线性涨至第 8 小时 <b>' + rateEnd.toLocaleString('zh-CN') + '/时</b>（每多一分钟都在加速）。</p>' +
           '<p><b>贴条罚金</b>：前 10 分钟 0 罚金；10m–8h 按 <code>' + (car.model.fine8h || 0).toLocaleString('zh-CN') + ' × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ')</code> 递增；超 8h 最高 ' + (1 + FINE_CURVE.overtime) + '×。</p>' +
-          '<p><b>路人养鱼举报</b>：满 3h 可报（车主停车收益照常落袋，只扣罚金；成功冷却 <b>' + (ticketRule?.reportCooldownMinutes ?? REPORT_COOLDOWN_MINUTES) + ' 分钟</b>，早报翻车短冷却 <b>5 分钟</b>）。3–6h 早报成功率由 <b>55% 线性升至 100%</b>（每多养 1 小时 +15%）、罚金折算 <b>50%→100%</b>、立得 <b>15%→35% 赏金</b>；6h–8h+ 大肥鱼 <b>100% 必成</b>、现场赏金涨至 <b>35%→45%</b>，剩余至 70% 进次日全员分红池！</p>';
+          '<p><b>路人养鱼举报</b>：满 3h 可报（车主停车收益照常落袋，只扣罚金；成功冷却 <b>' + (ticketRule?.reportCooldownMinutes ?? REPORT_COOLDOWN_MINUTES) + ' 分钟</b>，早报翻车短冷却 <b>5 分钟</b>）。3–6h 早报成功率按分钟连续上涨（<b>55% → 100%</b>，每分钟 +0.25%）、罚金折算 <b>50%→100%</b>、立得 <b>15%→35% 赏金</b>；6h–8h+ 大肥鱼 <b>100% 必成</b>、现场赏金涨至 <b>35%→45%</b>，剩余至 70% 进次日全员分红池！</p>';
       } else {
         formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
       }
@@ -634,7 +634,7 @@ export function createParkingUi({
           ? '免费举报冷却中（还剩约 ' + repCdLeftMin + ' 分钟）；可用「📸 随手拍加急单」100% 必成无视冷却出击！'
           : isBigFish
             ? '🐟 大肥鱼（100% 必成）！按 100% 罚金扣罚（约 ' + quote.fine.toLocaleString('zh-CN') + '，车主收益照常落袋），你当场立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '），剩余按 ' + quote.creditMultiplier.toFixed(2) + '× 权重进次日全员分红池！'
-            : '早报成功率 ' + succPct + '%（每多养 1 小时 +15%，满 6h 必成；翻车仅 5 分钟短冷却）· 成功按 ' + Math.round(quote.fineRate * 100) + '% 罚金扣罚，立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '）！';
+            : '早报成功率 ' + succPct + '%（按分钟连续上涨 +0.25%/分，满 6h 必成；翻车仅 5 分钟短冷却）· 成功按 ' + Math.round(quote.fineRate * 100) + '% 罚金扣罚，立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '）！';
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions"><p>' + repDesc + '</p>' +
         (ready ? '<button class="dialog-action danger" id="report-confirm"' + (repCdLeftMin > 0 ? ' disabled' : '') + '>' +
           (repCdLeftMin > 0 ? '冷却中 (' + repCdLeftMin + 'm)' : isBigFish ? '必成收割 (+' + quote.instantReward.toLocaleString('zh-CN') + ')' : '尝试举报 (' + succPct + '% · +' + quote.instantReward.toLocaleString('zh-CN') + ')') + '</button>' : '') + '</footer>';
