@@ -1,4 +1,5 @@
 import { escapeMarkup as esc, vehicleImage as carImg, type VehicleModel } from './parking-scene.js';
+import { pokedexProgress } from './shared/economy.js';
 
 export interface CarModel extends VehicleModel {
   id: string;
@@ -32,6 +33,7 @@ export interface FleetPlayer {
   coins: number;
   unlockedModels?: readonly string[];
   pokedexBonusPct?: number;
+  pokedexClaimed?: readonly number[];
   maxActiveCars?: number;
   maxActiveCarsLimit?: number;
   nextExpansion?: FleetExpansion | null;
@@ -65,8 +67,10 @@ export function renderGarageView({
   const unlocked = new Set(me.unlockedModels || []);
   for (const c of cars) if (!c.expiresAt) unlocked.add(c.modelId);
   const totalModels = modelCount || 26;
-  const pct = Math.min(100, Math.round((unlocked.size / totalModels) * 100));
-  const bonusPct = me.pokedexBonusPct ?? Math.min(5, Math.floor((unlocked.size / totalModels) * 5));
+  const pokedex = pokedexProgress(unlocked.size, totalModels, me.pokedexClaimed || []);
+  const bonusPct = me.pokedexBonusPct ?? pokedex.bonusPct;
+  const barTarget = pokedex.next ? pokedex.next.count : Math.max(1, totalModels);
+  const pct = Math.min(100, Math.round((unlocked.size / barTarget) * 100));
   const activeCount = cars.filter(c => c.status === 'PARKED').length;
   const maxActive = me.maxActiveCars || 2;
   const maxLimit = me.maxActiveCarsLimit || 4;
@@ -74,6 +78,21 @@ export function renderGarageView({
   const canExpand = nextExp && maxActive < maxLimit;
   const canAffordExpand = Boolean(nextExp && me.coins >= nextExp.price);
   const canSell = cars.filter(car => !car.expiresAt).length > 1;
+  const nextHint = pokedex.next
+    ? '再点亮 <b>' + (pokedex.next.count - unlocked.size) + '</b> 款达成「' + esc(pokedex.next.title) + '」（永久 +' + pokedex.next.bonusPct + '% · 领 ' + pokedex.next.coinReward.toLocaleString('zh-CN') + ' 金币）'
+    : '已达成当前最高档「' + esc(pokedex.current?.title || '传奇收藏家') + '」，后续出新车将自动开放更高档位！';
+  const claimAllBtn = pokedex.claimableCount > 0
+    ? '<button type="button" class="btn primary" data-claim-pokedex="all">🎁 领取阶段奖励 (+' + pokedex.claimableCoins.toLocaleString('zh-CN') + ')</button>'
+    : '';
+  const tiersHtml = pokedex.tiers.map(t => {
+    const cls = 'pokedex-tier' + (t.claimable ? ' is-claimable' : t.claimed ? ' is-claimed' : t.unlocked ? ' is-unlocked' : '');
+    const rewardPart = t.claimable
+      ? '<button type="button" class="pokedex-claim-chip" data-claim-pokedex="' + t.count + '">领 +' + t.coinReward.toLocaleString('zh-CN') + '</button>'
+      : t.claimed
+        ? '<small class="pokedex-tier-status">✓ 已领</small>'
+        : '<small class="pokedex-tier-status">奖 ' + t.coinReward.toLocaleString('zh-CN') + '</small>';
+    return '<div class="' + cls + '"><b>' + t.count + ' 款 · +' + t.bonusPct + '%</b><span>' + esc(t.title) + '</span>' + rewardPart + '</div>';
+  }).join('');
   let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
     '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
     '<div class="sub">' + (canExpand
@@ -83,9 +102,13 @@ export function renderGarageView({
       ? '<button type="button" class="btn primary" id="btn-expand-fleet"' + (canAffordExpand ? '' : ' disabled') + '>' +
         (canAffordExpand ? '解锁第 ' + nextExp.next + ' 辆出车名额 (' + nextExp.price.toLocaleString('zh-CN') + ')' : '需 ' + nextExp.price.toLocaleString('zh-CN') + ' 金币') + '</button>'
       : '<span class="badge idle">已满额</span>') + '</div>' +
-    '<div class="card pokedex-card"><div class="pokedex-head"><strong>车型图鉴</strong>' +
-    '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款（' + pct + '% · 停车收益加成 <b>+' + bonusPct + '%</b>）</span></div>' +
-    '<div class="pokedex-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
+    '<div class="card pokedex-card"><div class="pokedex-head"><div><strong>车型图鉴</strong>' +
+    (pokedex.current ? ' <span class="badge parked">🏅 ' + esc(pokedex.current.title) + '</span>' : '') + '</div>' +
+    '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款 · 停车收益加成 <b>+' + bonusPct + '%</b></span></div>' +
+    '<div class="pokedex-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
+    '<div class="pokedex-sub"><span>' + nextHint + '</span>' + claimAllBtn + '</div>' +
+    '<div class="pokedex-tiers">' + tiersHtml + '</div>' +
+    '<div class="sub" style="margin-top:8px">按累计解锁车型数永久生效，未来出新车不会让已得加成倒退，并自动开放更高阶奖励（加成最高 +12%）。</div></div>' +
     '<div class="grid cols-2">';
   cars.forEach(c => {
     const full = c.status === 'PARKED' && isCarFull(c);

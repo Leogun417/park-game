@@ -84,6 +84,7 @@ interface ParkingDependencies {
   movement(slot: SlotRow, car: CarRow, direction: Movement['direction'], reason: Movement['reason']): Movement;
   sendSse(event: ParkingEvent, playerId?: string): void;
   localDayKey(time: number): string;
+  beijingDayStartMs(time: number): number;
   triggerShieldEscape(slot: SlotRow, car: CarRow, actor: PlayerRow, time: number, action: 'ticket' | 'report'):
     { income: number; consolation: number; shieldActive: boolean; shieldExpiresAt: number } | null;
   getActiveCarEffect(carId: string, time: number): CarEffect;
@@ -102,7 +103,7 @@ function reject(status: number, message: string): never {
 export function createParkingActions({
   db, limits, uid, purgeExpiredCars, getActiveSlotCone, nextFleetExpansion, playerPokedexBonus, isHotspotHost,
   settleToWallet, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
-  localDayKey, triggerShieldEscape, getActiveCarEffect, ticketPenalty, applyInsuranceDiscount, modelOf,
+  localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, ticketPenalty, applyInsuranceDiscount, modelOf,
   getTopRival, pushLedger, pushFeed
 }: ParkingDependencies) {
   function unparkCar(car: CarRow, time: number, username: string) {
@@ -315,10 +316,9 @@ export function createParkingActions({
       const leftMin = Math.max(1, Math.ceil((limits.reportCooldownMs - (time - lastReportAt)) / MINUTE_MS));
       reject(429, '免费举报冷却中（还剩 ' + leftMin + ' 分钟），可用「随手拍加急单」无视冷却出击');
     }
-    const dayStart = new Date(time);
-    dayStart.setHours(0, 0, 0, 0);
+    const dayStartMs = beijingDayStartMs(time);
     const usedToday = db.get<{ c: number }>("SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ? AND id NOT LIKE 'rb_%'",
-      player.id, dayStart.getTime())?.c ?? 0;
+      player.id, dayStartMs)?.c ?? 0;
     const isBigFish = parkedMs >= limits.reportBigFishMs;
     const txRes = db.transaction(() => {
       const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');

@@ -205,6 +205,7 @@ const routes = new Map([
   ['GET /api/cars', fleet.cars],
   ['POST /api/cars/buy', fleet.carsBuy],
   ['POST /api/cars/sell', fleet.carsSell],
+  ['POST /api/pokedex/claim', fleet.pokedexClaim],
   ['GET /api/leaderboard', community.leaderboard],
   ['GET /api/feed', community.feed],
   ['GET /api/ledger', community.ledger],

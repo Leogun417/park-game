@@ -22,34 +22,77 @@ export function createParkingViews(services: Pick<GameServices,
     return localDayKey(time - HOTSPOT_REFRESH_HOUR * 3600 * 1000);
   }
 
+  function parseJsonIdList(raw: string | undefined): string[] {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // 每日北京时间 08:00 选举黄金商圈：全员随机轮庄（本轮未轮到过者优先）+ 跨轮强制回避昨日连任
   function getDailyHotspots(now = Date.now()) {
     const dayKey = hotspotDayKey(now);
     const allActive = db.all("SELECT id, username, parkName, createdAt, lastLoginAt, lastSeenAt FROM players WHERE status = 'active'");
     if (!allActive.length) return [];
     const activeMap = new Map(allActive.map(p => [p.id, p]));
     const storedDay = db.get("SELECT value FROM meta WHERE key = 'hotspotDay'")?.value;
-    const storedRaw = db.get("SELECT value FROM meta WHERE key = 'hotspotIds'")?.value;
-    let pickedIds: string[] = [];
-    if (storedDay === dayKey && storedRaw) {
-      try {
-        const parsed = JSON.parse(storedRaw);
-        if (Array.isArray(parsed)) pickedIds = parsed.filter(id => activeMap.has(id));
-      } catch { /* ignore */ }
-    }
+    const storedIds = parseJsonIdList(db.get("SELECT value FROM meta WHERE key = 'hotspotIds'")?.value);
+    const isNewDay = storedDay !== dayKey;
+    let pickedIds: string[] = !isNewDay ? storedIds.filter(id => activeMap.has(id)) : [];
     const targetCount = Math.min(HOTSPOT_COUNT, allActive.length);
     if (pickedIds.length < targetCount) {
       const cutoff = now - 7 * 24 * 3600 * 1000;
       const recent = allActive.filter(p => Math.max(p.lastSeenAt || 0, p.lastLoginAt || 0, p.createdAt || 0) >= cutoff);
       const pool = recent.length >= targetCount ? recent : allActive;
-      const ranked = [...pool].sort((a, b) => {
+      const poolIdSet = new Set(pool.map(p => p.id));
+
+      const prevIds = isNewDay
+        ? storedIds
+        : parseJsonIdList(db.get("SELECT value FROM meta WHERE key = 'hotspotPrevIds'")?.value);
+      const prevSet = new Set(prevIds);
+      let usedInRound = new Set(parseJsonIdList(db.get("SELECT value FROM meta WHERE key = 'hotspotRoundUsed'")?.value)
+        .filter(id => poolIdSet.has(id)));
+
+      const hashSort = (list: typeof pool) => [...list].sort((a, b) => {
         const ha = crypto.createHash('sha256').update(dayKey + ':' + a.id).digest('hex');
         const hb = crypto.createHash('sha256').update(dayKey + ':' + b.id).digest('hex');
         return ha.localeCompare(hb);
       });
-      pickedIds = ranked.slice(0, targetCount).map(p => p.id);
+
+      const alreadyPicked = new Set(pickedIds);
+      const takeFrom = (candidates: typeof pool) => {
+        for (const p of hashSort(candidates)) {
+          if (pickedIds.length >= targetCount) break;
+          if (alreadyPicked.has(p.id)) continue;
+          pickedIds.push(p.id);
+          alreadyPicked.add(p.id);
+        }
+      };
+
+      // 第 1 梯队：本轮未当选过 且 昨日未连任
+      takeFrom(pool.filter(p => !usedInRound.has(p.id) && !prevSet.has(p.id) && !alreadyPicked.has(p.id)));
+      // 本轮剩余未选者不足时开启新一轮轮庄，仍强制回避昨日 2 人（彻底杜绝跨轮连任）
+      if (pickedIds.length < targetCount) {
+        usedInRound = new Set(pickedIds);
+        takeFrom(pool.filter(p => !prevSet.has(p.id) && !alreadyPicked.has(p.id)));
+      }
+      // 极小人数（<= 3 人）兜底
+      if (pickedIds.length < targetCount) {
+        takeFrom(pool.filter(p => !alreadyPicked.has(p.id)));
+      }
+
+      for (const id of pickedIds) usedInRound.add(id);
+      const nextRoundUsed = usedInRound.size >= pool.length ? [] : [...usedInRound];
       db.transaction(() => {
+        if (isNewDay && storedIds.length) {
+          db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotPrevIds', ?)", JSON.stringify(storedIds));
+        }
         db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotDay', ?)", dayKey);
         db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotIds', ?)", JSON.stringify(pickedIds));
+        db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotRoundUsed', ?)", JSON.stringify(nextRoundUsed));
       });
     }
     return pickedIds.map(id => {

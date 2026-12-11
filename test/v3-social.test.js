@@ -216,3 +216,48 @@ test('版本更新公告：首次上线提示、已读后不再弹出、发新�
   assert.equal(upgradedA.shouldShow, true);
   assert.equal(upgradedA.seenVersion, '2.9.0');
 });
+
+test('北京时间（UTC+8）切日/切周与黄金商圈 08:00 刷新及全员轮庄防连任', async t => {
+  const viewsHelper = require('../runtime/server/vehicle-views');
+  // 2026-12-10 15:59:59 UTC = 北京时间 2026-12-10 23:59:59
+  assert.equal(viewsHelper.localDayKey(Date.UTC(2026, 11, 10, 15, 59, 59)), '2026-12-10');
+  // 2026-12-10 16:00:00 UTC = 北京时间 2026-12-11 00:00:00（跨日！）
+  assert.equal(viewsHelper.localDayKey(Date.UTC(2026, 11, 10, 16, 0, 0)), '2026-12-11');
+  assert.equal(viewsHelper.beijingDayStartMs(Date.UTC(2026, 11, 10, 16, 30, 0)), Date.UTC(2026, 11, 10, 16, 0, 0));
+  // 2026-12-13 16:00:00 UTC = 北京时间 2026-12-14（周一）00:00:00（跨周！）
+  assert.equal(viewsHelper.localWeekKey(Date.UTC(2026, 11, 13, 15, 59, 59)), '2026-12-07');
+  assert.equal(viewsHelper.localWeekKey(Date.UTC(2026, 11, 13, 16, 0, 0)), '2026-12-14');
+
+  const { request, players, adminToken, ctx } = await game(t);
+  // 再补 2 位活跃玩家，总共 6 位玩家（每轮 3 天刚好全员轮完一次）
+  const { codes } = await request('admin/invites', adminToken, { count: 2 });
+  for (const [i, inviteCode] of codes.entries()) {
+    players.push(await request('auth/register', null, { inviteCode, username: '轮' + i, pin: '1234' }));
+  }
+  const views = vm.runInContext('views', ctx);
+
+  // 北京时间 07:59:59 仍属前一天商圈，08:00:00（即 UTC 00:00:00）切到当天商圈
+  assert.equal(views.hotspotDayKey(Date.UTC(2026, 11, 10, 23, 59, 59)), '2026-12-10');
+  assert.equal(views.hotspotDayKey(Date.UTC(2026, 11, 11, 0, 0, 0)), '2026-12-11');
+
+  // 连续模拟 12 天（每天北京时间 08:05 刷新）：任意相邻两天零连任，且每 3 天完整轮完 6 位活跃玩家！
+  let prevIds = new Set();
+  for (let cycle = 0; cycle < 4; cycle++) {
+    const cycleSeen = new Set();
+    for (let dayOffset = 0; dayOffset < 3; dayOffset++) {
+      const dayNum = cycle * 3 + dayOffset;
+      // 2026-12-12 00:05 UTC = 北京时间 08:05
+      const ts = Date.UTC(2026, 11, 12 + dayNum, 0, 5, 0);
+      const picked = views.getDailyHotspots(ts);
+      assert.equal(picked.length, 2);
+      const todayIds = picked.map(h => h.id);
+      assert.notEqual(todayIds[0], todayIds[1]);
+      for (const id of todayIds) {
+        assert.equal(prevIds.has(id), false, `第 ${dayNum + 1} 天出现连任: ${id}`);
+        cycleSeen.add(id);
+      }
+      prevIds = new Set(todayIds);
+    }
+    assert.equal(cycleSeen.size, 6, `第 ${cycle + 1} 轮未完整轮完全部 6 位玩家`);
+  }
+});

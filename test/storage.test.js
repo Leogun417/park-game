@@ -102,6 +102,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
     previous.run('ALTER TABLE reports DROP COLUMN fineAmount');
     previous.run('ALTER TABLE cars DROP COLUMN expiresAt');
+    previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
     previous.run('ALTER TABLE players DROP COLUMN pinSalt');
     previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
     previous.run('ALTER TABLE players DROP COLUMN parkName');
@@ -120,7 +121,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 9);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
@@ -154,6 +155,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
     previous.run('ALTER TABLE reports DROP COLUMN fineAmount');
     previous.run('ALTER TABLE cars DROP COLUMN expiresAt');
+    previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
     previous.run('ALTER TABLE players DROP COLUMN pinSalt');
     previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
     previous.run('ALTER TABLE players DROP COLUMN parkName');
@@ -176,7 +178,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 9);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
     const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -204,6 +206,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
   save(legacyData(time));
   const previous = openStore(dir);
   try {
+    previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
     previous.run('ALTER TABLE players DROP COLUMN pinSalt');
     previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
     previous.run('ALTER TABLE cars DROP COLUMN expiresAt');
@@ -215,7 +218,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 9);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
     const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -231,6 +234,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
   save(legacyData(time));
   const previous = openStore(dir);
   try {
+    previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
     previous.run('ALTER TABLE cars DROP COLUMN expiresAt');
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
     previous.run('PRAGMA user_version = 7');
@@ -240,7 +244,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 9);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
     const car = upgraded.get("SELECT id, expiresAt FROM cars WHERE id = 'car_a'");
     assert.equal(car.expiresAt, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
@@ -249,11 +253,12 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
   }
 });
 
-test('v8 升级到 v9：无损补齐 reports.poolCredit 并按历史 fineAmount 回填', t => {
+test('v8 升级到 v10：无损补齐 reports.poolCredit 与 players.pokedexClaimed', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
   try {
+    previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
     previous.run(`INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount)
       VALUES ('r_old', 'p_a', 'p_b', 'p_b', 'slot_b', ?, 4321)`, time);
@@ -264,10 +269,12 @@ test('v8 升级到 v9：无损补齐 reports.poolCredit 并按历史 fineAmount 
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 9);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
     const rep = upgraded.get("SELECT fineAmount, poolCredit FROM reports WHERE id = 'r_old'");
     assert.equal(rep.fineAmount, 4321);
     assert.equal(rep.poolCredit, 4321);
+    const pA = upgraded.get("SELECT pokedexClaimed FROM players WHERE id = 'p_a'");
+    assert.equal(pA.pokedexClaimed, '');
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
   } finally {
     upgraded.close();

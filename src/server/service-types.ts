@@ -58,6 +58,7 @@ export interface PlayerRow {
   dailyTicketDay: string;
   dailyTicketCount: number;
   unlockedModels: string;
+  pokedexClaimed?: string;
 }
 
 export interface CarModel {
@@ -178,6 +179,8 @@ export interface GameServices {
   itemPriceForPlayer(item: ShopItem, value: number): number;
   localDayKey(time: number): string;
   localWeekKey(time: number): string;
+  beijingDayStartMs(time: number): number;
+  beijingWeekStartMs(time: number): number;
   modelOf(car: Pick<CarRow, 'modelId'>): CarModel;
   movement(slot: SlotRow, car: CarRow, direction: Movement['direction'], reason: string): Movement;
   nextFleetExpansion(cap: number): Expansion | null;

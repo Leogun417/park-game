@@ -2,21 +2,22 @@ import type { GameServices, Request, Response } from './service-types';
 
 export function createCommunity(services: Pick<GameServices,
   'LEDGER_MAX_ROWS' | 'MODELS' | 'REPORT_POOL_FLOOR' | 'REPORT_POOL_RETURN_RATE' | 'WEEKLY_REPORT_PIN_MS'
-  | 'db' | 'fleetLicenseAssetValue' | 'localDayKey' | 'localWeekKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
-  | 'pushFeed' | 'pushLedger' | 'requireUser' | 'sendSse' | 'trimHistory'
+  | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'db' | 'fleetLicenseAssetValue' | 'localDayKey'
+  | 'localWeekKey' | 'modelOf' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'requireUser'
+  | 'sendSse' | 'trimHistory'
 >) {
   const {
-    LEDGER_MAX_ROWS, MODELS, REPORT_POOL_FLOOR, REPORT_POOL_RETURN_RATE, WEEKLY_REPORT_PIN_MS, db,
-    fleetLicenseAssetValue, localDayKey, localWeekKey, modelOf, ok, purgeExpiredCars, pushFeed, pushLedger,
-    requireUser, sendSse, trimHistory
+    LEDGER_MAX_ROWS, MODELS, REPORT_POOL_FLOOR, REPORT_POOL_RETURN_RATE, WEEKLY_REPORT_PIN_MS,
+    beijingDayStartMs, beijingWeekStartMs, db, fleetLicenseAssetValue, localDayKey, localWeekKey,
+    modelOf, ok, purgeExpiredCars, pushFeed, pushLedger, requireUser, sendSse, trimHistory
   } = services;
 
   function settleReportRewards(now: number) {
-    const y = new Date(now - 24 * 60 * 60 * 1000);
-    const yKey = localDayKey(y.getTime());
+    const yTime = now - 24 * 60 * 60 * 1000;
+    const yKey = localDayKey(yTime);
     const last = db.get("SELECT value FROM meta WHERE key = 'reportRewardDay'")?.value;
     if (last === yKey) return;
-    const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
+    const yStart = beijingDayStartMs(yTime);
     const yEnd = yStart + 24 * 60 * 60 * 1000;
     const rows = db.all(`SELECT r.reporterId, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
       coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit
@@ -67,9 +68,7 @@ export function createCommunity(services: Pick<GameServices,
     const weekKey = localWeekKey(now);
     const last = db.get("SELECT value FROM meta WHERE key = 'weeklyReportKey'")?.value;
     if (last === weekKey) return null;
-    const d = new Date(now);
-    const dayOffset = (d.getDay() + 6) % 7; // Monday = 0
-    const thisMon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayOffset).getTime();
+    const thisMon = beijingWeekStartMs(now);
     const prevMon = thisMon - 7 * 24 * 3600 * 1000;
 
     const topEarner = db.get(`SELECT p.id, p.username, sum(l.amount) AS total
@@ -121,10 +120,10 @@ export function createCommunity(services: Pick<GameServices,
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
     const asset = [...withAsset].sort((a, b) => b.asset - a.asset || a.createdAt - b.createdAt)
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
-    const now = new Date();
-    const y = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
-    const yKey = localDayKey(y.getTime());
+    const nowMs = Date.now();
+    const yTime = nowMs - 24 * 60 * 60 * 1000;
+    const yStart = beijingDayStartMs(yTime);
+    const yKey = localDayKey(yTime);
     const topReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
       coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit FROM reports r
       JOIN players p ON p.id = r.reporterId
@@ -136,7 +135,7 @@ export function createCommunity(services: Pick<GameServices,
       id: row.id, username: row.username, nickname: row.username, rank: i + 1,
       reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit, reward: rewardMap[row.id] || 0
     }));
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const todayStart = beijingDayStartMs(nowMs);
     const todayReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
       coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit FROM reports r
       JOIN players p ON p.id = r.reporterId

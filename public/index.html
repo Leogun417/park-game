@@ -51,7 +51,7 @@
   <nav class="tabs">
     <button data-tab="home" class="active">停车场 <span id="tab-home-badge" class="tab-badge hidden"></span></button>
     <button data-tab="friends">朋友列表</button>
-    <button data-tab="garage">车库</button>
+    <button data-tab="garage">车库 <span id="tab-garage-badge" class="tab-badge hidden"></span></button>
     <button data-tab="market">商店</button>
     <button data-tab="rank">排行榜</button>
     <button data-tab="ledger">流水</button>
@@ -136,7 +136,7 @@
         <details class="formula-box">
           <summary>📐 连续收益曲线、罚金与举报养鱼规则说明</summary>
           <div class="formula-lines">
-            <p><b>① 车型 8h 基础满产</b>：<code>16,000 × (车价 / 32,800)^0.40 × 性格系数</code>（🛡️稳健 0.93× / ⚖️均衡 1.00× / ⚡激进 1.12×）；停入后叠加图鉴(+1%–5%)、1 号旺位(1.15×)与黄金商圈(1.25×)。</p>
+            <p><b>① 车型 8h 基础满产</b>：<code>16,000 × (车价 / 32,800)^0.40 × 性格系数</code>（🛡️稳健 0.93× / ⚖️均衡 1.00× / ⚡激进 1.12×）；停入后叠加图鉴阶段加成(+1%–9%，随新车扩展最高 +12%)、1 号旺位(1.15×)与黄金商圈(1.25×)。</p>
             <p><b>② 连续递增收益曲线（8h 封顶）</b>：<code>累计收益 = 满产 × (0.70t + 0.30t²)</code>（<code>t = 已停分钟 / 480</code>），实时时薪从起步 <b>0.70×</b> 线性涨至第 8 小时 <b>1.30×</b>（每多停 1 小时时薪涨 +7.5%，末段是起步的 <b>1.86 倍</b>，每多一分钟都有风险溢价！）。</p>
             <p><b>③ 凸曲线罚金与养鱼举报</b>：前 10 分钟保护期 0 罚金；10m–8h 按 <code>8h罚金 × (0.18u + 0.82u^2.4)</code> 递增，超 8h 至 12h 最高 1.35×。路人停满 3h 可举报（车主停车收益照常落袋，只扣罚金；免费举报 <b>30 分钟冷却</b>）：3–6h 按 <b>50%→100% 罚金</b>扣罚、举报人立得 <b>15%→35% 现场赏金</b>，6h–8h+ 按 <b>100% 罚金</b>扣罚且现场赏金涨至 <b>35%→45%</b>，剩余至 70% 进入次日全员分红池（人人有份）！</p>
           </div>

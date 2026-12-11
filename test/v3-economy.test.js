@@ -283,3 +283,38 @@ test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返�
     assert.equal((await request('me', p.token)).player.coins - beforeMap.get(p.player.id), 5250);
   }
 });
+
+test('图鉴阶段奖励：3/6款阶梯加成实时生效、手动领取与防重复领取', async t => {
+  const { request, players: [a], adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 2000000 });
+
+  // 初始仅 1 款车：0% 加成，无法领取
+  assert.equal((await request('me', a.token)).player.pokedexBonusPct, 0);
+  await request('pokedex/claim', a.token, {}, 400);
+
+  // 再买 2 款新车（累计 3 款）→ 自动达成 Lv.1（+1%），可领 5,000 金币
+  await request('cars/buy', a.token, { modelId: 'm02' });
+  await request('cars/buy', a.token, { modelId: 'm16' });
+  const me3 = (await request('me', a.token)).player;
+  assert.equal(me3.pokedexBonusPct, 1);
+  const coinsBefore3 = me3.coins;
+  const claim3 = await request('pokedex/claim', a.token, { count: 3 });
+  assert.equal(claim3.reward, 5000);
+  assert.deepEqual(claim3.pokedexClaimed, [3]);
+  assert.equal((await request('me', a.token)).player.coins, coinsBefore3 + 5000);
+  // 不可重复领取
+  await request('pokedex/claim', a.token, { count: 3 }, 400);
+
+  // 再买 3 款新车（累计 6 款）→ 达成 Lv.2（+2%），一键领取 15,000 金币并记入流水与动态
+  await request('cars/buy', a.token, { modelId: 'm03' });
+  await request('cars/buy', a.token, { modelId: 'm17' });
+  await request('cars/buy', a.token, { modelId: 'm18' });
+  const me6 = (await request('me', a.token)).player;
+  assert.equal(me6.pokedexBonusPct, 2);
+  const claim6 = await request('pokedex/claim', a.token, {});
+  assert.equal(claim6.reward, 15000);
+  assert.deepEqual(claim6.pokedexClaimed, [3, 6]);
+  const ledger = (await request('ledger', a.token)).list;
+  assert.equal(ledger[0].type, 'POKEDEX_REWARD');
+  assert.equal(ledger[0].amount, 15000);
+});

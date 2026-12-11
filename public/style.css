@@ -1143,6 +1143,25 @@ td .btn { padding: 4px 9px; }
 .pokedex-head span { font-size: 12px; color: var(--muted); }
 .pokedex-bar { height: 8px; border-radius: 999px; background: #e8ebd9; overflow: hidden; }
 .pokedex-bar span { display: block; height: 100%; background: var(--brand); border-radius: 999px; transition: width .25s ease; }
+.pokedex-sub { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.pokedex-sub b { color: var(--ink); }
+.pokedex-tiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-top: 10px; }
+.pokedex-tier {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; font-size: 12px;
+}
+.pokedex-tier b { color: var(--ink); font-size: 12px; }
+.pokedex-tier span { color: var(--muted); font-size: 11px; }
+.pokedex-tier.is-unlocked, .pokedex-tier.is-claimed { border-color: #b7e4c7; background: #f2fbf5; }
+.pokedex-tier.is-claimable { border-color: #f59e0b; background: #fff9eb; }
+.pokedex-tier-status { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.pokedex-tier.is-claimed .pokedex-tier-status { color: var(--green); font-weight: 600; }
+.pokedex-claim-chip {
+  margin-top: 4px; border: 0; border-radius: 999px; padding: 3px 8px;
+  background: var(--brand); color: #fff; font-size: 11px; font-weight: 600; align-self: flex-start;
+}
+.pokedex-claim-chip:hover { background: var(--brand-dark); }
+.pokedex-claim-chip:disabled { opacity: .5; cursor: not-allowed; }
 .settings-pin-form {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1,3 +1,4 @@
+import { pokedexProgress } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createFleet(services: Pick<GameServices,
@@ -135,5 +136,48 @@ export function createFleet(services: Pick<GameServices,
     return ok(res, result);
   }
 
-  return { parseUnlocked, unlockModel, createCar, countCars, createStarter, meExpandFleet, cars, carsBuy, carsSell };
+  async function pokedexClaim(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const requestedCount = b.count !== undefined && b.count !== null ? Math.trunc(Number(b.count)) : 0;
+    const time = Date.now();
+    const result = db.transaction(() => {
+      const fresh = db.get('SELECT coins, unlockedModels, pokedexClaimed, username FROM players WHERE id = ?', player.id);
+      const unlocked = parseUnlocked(fresh.unlockedModels);
+      const claimed = [...new Set(String(fresh.pokedexClaimed || '').split(',').map(Number).filter(n => Number.isFinite(n) && n > 0))];
+      const progress = pokedexProgress(unlocked.length, MODELS.length, claimed);
+      const toClaim = requestedCount > 0
+        ? progress.tiers.filter(t => t.count === requestedCount && t.claimable)
+        : progress.tiers.filter(t => t.claimable);
+      if (!toClaim.length) {
+        throw Object.assign(new Error(requestedCount > 0 ? '该图鉴里程碑暂不可领取或已领取' : '当前没有可领取的图鉴阶段奖励'), { status: 400 });
+      }
+      const reward = toClaim.reduce((sum, t) => sum + t.coinReward, 0);
+      const nextClaimed = [...new Set([...claimed, ...toClaim.map(t => t.count)])].sort((a, b) => a - b);
+      const coins = fresh.coins + reward;
+      db.run('UPDATE players SET coins = ?, pokedexClaimed = ? WHERE id = ?', coins, nextClaimed.join(','), player.id);
+      for (const tier of toClaim) {
+        pushLedger(player.id, 'POKEDEX_REWARD', tier.coinReward, 'pokedex-' + tier.count, time);
+      }
+      const highest = toClaim[toClaim.length - 1];
+      if (highest.count >= 6) {
+        pushFeed('POKEDEX_MILESTONE', player.id, fresh.username, null, null,
+          `🏅 ${fresh.username} 图鉴解锁满 ${highest.count} 款达成「${highest.title}」（永久停车收益 +${highest.bonusPct}%），领取奖励 +${reward.toLocaleString('zh-CN')} 金币！`, time);
+      }
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      return {
+        coins,
+        reward,
+        claimedCounts: toClaim.map(t => t.count),
+        pokedexClaimed: nextClaimed,
+        highestTitle: highest.title,
+        bonusPct: progress.bonusPct
+      };
+    });
+    if (result.claimedCounts.some(c => c >= 6)) sendSse({ type: 'feed' });
+    return ok(res, result);
+  }
+
+  return { parseUnlocked, unlockModel, createCar, countCars, createStarter, meExpandFleet, cars, carsBuy, carsSell, pokedexClaim };
 }

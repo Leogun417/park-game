@@ -157,10 +157,11 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
   await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
   db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
   const realDateNow = Date.now;
-  const nowStart = new Date();
-  nowStart.setHours(0, 0, 0, 0);
-  // 若恰逢午夜前 35 分钟运行，临时将时钟推至当日 12:00 以避免 30 分钟冷却跨天
-  const fakeNow = realDateNow() - nowStart.getTime() < 35 * 60000 ? nowStart.getTime() + 12 * 3600000 : realDateNow();
+  const BJT_OFFSET = 8 * 3600 * 1000;
+  const bjt = new Date(realDateNow() + BJT_OFFSET);
+  const bjtDayStart = Date.UTC(bjt.getUTCFullYear(), bjt.getUTCMonth(), bjt.getUTCDate()) - BJT_OFFSET;
+  // 若恰逢北京时间午夜前 35 分钟运行，临时将时钟推至当日 12:00 以避免 30 分钟冷却跨天
+  const fakeNow = realDateNow() - bjtDayStart < 35 * 60000 ? bjtDayStart + 12 * 3600000 : realDateNow();
   if (fakeNow !== realDateNow()) {
     Date.now = () => fakeNow;
     t.after(() => { Date.now = realDateNow; });

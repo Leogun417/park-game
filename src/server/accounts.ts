@@ -54,6 +54,7 @@ export function createAccounts(services: Pick<GameServices,
 
   function publicPlayer(p: PlayerRow) {
     const unlockedModels = parseUnlocked(p.unlockedModels);
+    const pokedexClaimed = [...new Set(String(p.pokedexClaimed || '').split(',').map(Number).filter(n => Number.isFinite(n) && n > 0))];
     const today = localDayKey(Date.now());
     const maxActiveCars = p.maxActiveCars || 2;
     const usernameChanged = Number(p.usernameChanged || 0);
@@ -68,6 +69,7 @@ export function createAccounts(services: Pick<GameServices,
       dailyTicketCount: p.dailyTicketDay === today ? (p.dailyTicketCount || 0) : 0,
       dailyTicketLimit: TICKET_DAILY_FULL_LIMIT,
       pokedexBonusPct: pokedexBonusPct(unlockedModels.length),
+      pokedexClaimed,
       createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt,
       unlockedModels,
       lastSeenAt: p.lastSeenAt || 0

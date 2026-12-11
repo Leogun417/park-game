@@ -2,16 +2,37 @@ import { BOOST_BPS, parkingFine } from '../shared/economy';
 import { modelOf } from './catalog';
 import type { CarRow } from './service-types';
 
+export const BEIJING_OFFSET_MS = 8 * 3600 * 1000;
+
+function beijingDateParts(time: number) {
+  const d = new Date(time + BEIJING_OFFSET_MS);
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth(),
+    day: d.getUTCDate(),
+    dayOfWeek: d.getUTCDay()
+  };
+}
+
+// 统一按北京时间（UTC+8，无夏令时）切日/切周，彻底避免 Docker UTC 容器偏移 8 小时
 export function localDayKey(time: number) {
-  const d = new Date(time);
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const { year, month, day } = beijingDateParts(time);
+  return year + '-' + String(month + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+}
+
+export function beijingDayStartMs(time: number) {
+  const { year, month, day } = beijingDateParts(time);
+  return Date.UTC(year, month, day) - BEIJING_OFFSET_MS;
+}
+
+export function beijingWeekStartMs(time: number) {
+  const { year, month, day, dayOfWeek } = beijingDateParts(time);
+  const offset = (dayOfWeek + 6) % 7; // Monday = 0
+  return Date.UTC(year, month, day - offset) - BEIJING_OFFSET_MS;
 }
 
 export function localWeekKey(time: number) {
-  const d = new Date(time);
-  const day = (d.getDay() + 6) % 7; // Monday = 0
-  const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - day);
-  return localDayKey(mon.getTime());
+  return localDayKey(beijingWeekStartMs(time));
 }
 
 export function displayParkName(username: string, parkName: string | null | undefined) {

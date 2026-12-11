@@ -115,3 +115,72 @@ export function ticketHostReward(
 ): number {
   return Math.floor(fine * (ticketCount < fullLimit ? fullShare : extraShare));
 }
+
+export interface PokedexMilestone {
+  count: number;
+  title: string;
+  bonusPct: number;
+  coinReward: number;
+}
+
+export const POKEDEX_BASE_MILESTONES: readonly PokedexMilestone[] = [
+  { count: 3, title: '新手车迷', bonusPct: 1, coinReward: 5000 },
+  { count: 6, title: '街头老炮', bonusPct: 2, coinReward: 15000 },
+  { count: 10, title: '车库达人', bonusPct: 3, coinReward: 35000 },
+  { count: 15, title: '豪车鉴赏家', bonusPct: 5, coinReward: 80000 },
+  { count: 20, title: '车界大亨', bonusPct: 7, coinReward: 180000 },
+  { count: 25, title: '传奇收藏家', bonusPct: 9, coinReward: 380000 }
+];
+export const POKEDEX_EXT_STEP = 6;
+export const POKEDEX_MAX_BONUS_PCT = 12;
+export const POKEDEX_EXT_COIN_REWARD = 500000;
+
+export function pokedexMilestones(totalModels: number): PokedexMilestone[] {
+  const cap = Math.max(totalModels, 25);
+  const list: PokedexMilestone[] = POKEDEX_BASE_MILESTONES.filter(m => m.count <= cap);
+  // 未来扩充新车时，从 31 款起每多 +6 款自动延展新档位（收益加成安全封顶 +12%，老玩家已达档位永不倒退）
+  let step = 1;
+  for (let count = 25 + POKEDEX_EXT_STEP; count <= totalModels; count += POKEDEX_EXT_STEP) {
+    list.push({
+      count,
+      title: '殿堂收藏家 ' + step,
+      bonusPct: Math.min(POKEDEX_MAX_BONUS_PCT, 9 + step),
+      coinReward: POKEDEX_EXT_COIN_REWARD
+    });
+    step++;
+  }
+  return list;
+}
+
+export function pokedexBonusForCount(unlockedCount: number, totalModels = 26): number {
+  let bonus = 0;
+  for (const m of pokedexMilestones(Math.max(totalModels, unlockedCount))) {
+    if (unlockedCount >= m.count) bonus = m.bonusPct;
+  }
+  return bonus;
+}
+
+export function pokedexProgress(unlockedCount: number, totalModels: number, claimedCounts: readonly number[] = []) {
+  const milestones = pokedexMilestones(Math.max(totalModels, unlockedCount));
+  const claimed = new Set(claimedCounts);
+  let current: PokedexMilestone | null = null;
+  let next: PokedexMilestone | null = null;
+  const tiers: (PokedexMilestone & { unlocked: boolean; claimed: boolean; claimable: boolean })[] = [];
+  for (const m of milestones) {
+    const unlocked = unlockedCount >= m.count;
+    const isClaimed = claimed.has(m.count);
+    if (unlocked) current = m;
+    else if (!next) next = m;
+    tiers.push({ ...m, unlocked, claimed: isClaimed, claimable: unlocked && !isClaimed });
+  }
+  return {
+    unlockedCount,
+    totalModels,
+    bonusPct: current ? current.bonusPct : 0,
+    current,
+    next,
+    tiers,
+    claimableCount: tiers.filter(t => t.claimable).length,
+    claimableCoins: tiers.filter(t => t.claimable).reduce((sum, t) => sum + t.coinReward, 0)
+  };
+}

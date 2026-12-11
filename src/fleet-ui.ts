@@ -2,6 +2,7 @@ import { $, $$, errorMessage } from './ui-dom.js';
 import { renderGarageView, renderSellConfirmation } from './garage.js';
 import { renderItemShop } from './item-shop.js';
 import { renderMarketCars } from './car-market.js';
+import { pokedexProgress } from './shared/economy.js';
 import type { UiServices } from './ui-services.js';
 
 export function createFleetUi({
@@ -11,6 +12,14 @@ export function createFleetUi({
 >) {
   function renderGarage() {
     if (!state.me) return;
+    const unlocked = new Set(state.me.unlockedModels || []);
+    for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
+    const pdx = pokedexProgress(unlocked.size, state.models.length || 26, state.me.pokedexClaimed || []);
+    const garageBadge = $('#tab-garage-badge');
+    if (garageBadge) {
+      garageBadge.textContent = String(pdx.claimableCount);
+      garageBadge.classList.toggle('hidden', pdx.claimableCount === 0);
+    }
     $('#tab-garage').innerHTML = renderGarageView({
       me: state.me, cars: state.cars, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, isCarFull, modelStyleBadge
     });
@@ -102,6 +111,20 @@ export function createFleetUi({
           toast('买车成功，已入库');
           loadAll();
         } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '[data-claim-pokedex]', run: async (claimBtn: HTMLButtonElement) => {
+        claimBtn.disabled = true;
+        const raw = claimBtn.dataset.claimPokedex;
+        const body = raw && raw !== 'all' ? { count: Number(raw) } : {};
+        try {
+          const d = await api('/api/pokedex/claim', { method: 'POST', body });
+          toast('🏅 图鉴阶段奖励已到账 +' + d.reward.toLocaleString('zh-CN') + ' 金币（当前「' + d.highestTitle + '」· 永久收益 +' + d.bonusPct + '%）');
+          await loadAll();
+        } catch (err) {
+          claimBtn.disabled = false;
+          toast(errorMessage(err), true);
+        }
 
     } },
     { selector: '#btn-expand-fleet', run: async (expandFleetBtn: HTMLButtonElement) => {

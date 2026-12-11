@@ -84,7 +84,7 @@ export function createLotsUi({
 
   function renderHotspotBanners() {
     const html = state.hotspots.length
-      ? '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× 收益）</strong>' + state.hotspots.map(h => {
+      ? '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× · 每日 08:00 刷新）</strong>' + state.hotspots.map(h => {
         const isMe = state.me && h.id === state.me.id;
         const label = h.displayParkName + (isMe ? '（我家）' : '');
         return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';

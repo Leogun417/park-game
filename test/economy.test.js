@@ -75,5 +75,31 @@ test('罚金跨越保护期、收益封顶时间和超时上限', () => {
   assert.equal(fineAt(481).isOvertime, true);
   assert.equal(fineAt(720).amount, 11664);
   assert.equal(fineAt(720).refreshInMs, null);
-  assert.deepEqual([5, 6].map(count => economy.ticketHostReward(8640, count)), [7344, 1296]);
+  assert.equal(economy.ticketHostReward(8640, 5), 7344);
+  assert.equal(economy.ticketHostReward(8640, 6), 1296);
+});
+
+test('图鉴绝对数量阶梯奖励：新增新车永不倒退且自动延展更高档位（封顶 +12%）', () => {
+  assert.equal(economy.pokedexBonusForCount(2, 26), 0);
+  assert.equal(economy.pokedexBonusForCount(3, 26), 1);
+  assert.equal(economy.pokedexBonusForCount(6, 26), 2);
+  assert.equal(economy.pokedexBonusForCount(10, 26), 3);
+  assert.equal(economy.pokedexBonusForCount(15, 26), 5);
+  assert.equal(economy.pokedexBonusForCount(20, 26), 7);
+  assert.equal(economy.pokedexBonusForCount(25, 26), 9);
+
+  // 未来车型扩充到 50 款时，已解锁 6 款的玩家加成绝不倒退，且自动延展 31/37/43/49 档位并安全封顶 +12%
+  assert.equal(economy.pokedexBonusForCount(6, 50), 2);
+  const ext = economy.pokedexMilestones(50);
+  assert.deepEqual(ext.map(m => [m.count, m.bonusPct]), [
+    [3, 1], [6, 2], [10, 3], [15, 5], [20, 7], [25, 9],
+    [31, 10], [37, 11], [43, 12], [49, 12]
+  ]);
+
+  const prog = economy.pokedexProgress(7, 26, [3]);
+  assert.equal(prog.bonusPct, 2);
+  assert.equal(prog.current.title, '街头老炮');
+  assert.equal(prog.next.count, 10);
+  assert.equal(prog.claimableCount, 1);
+  assert.equal(prog.claimableCoins, 15000);
 });

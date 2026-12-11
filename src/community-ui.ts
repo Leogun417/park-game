@@ -78,7 +78,7 @@ export function createCommunityUi({
     } else if (state.rankTab === 'todayReports') {
       const todayReps = state.rank.todayReports || [];
       const poolStr = state.rank.todayPool ? ' · 明日全员分红池 ' + fmtNum(state.rank.todayPool) : '';
-      bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已举报 ' + (state.rank.myReportsToday ?? 0) + ' 次（不限次数 · 每次都有现场赏金）' +
+      bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已举报 ' + (state.rank.myReportsToday ?? 0) + ' 次（每日 00:00 结算重置）' +
         poolStr + '</span></h2><div class="card">';
       if (!todayReps.length) {
         bodyHtml += '<div class="empty-state">今日暂无人举报，停满 3 小时的外来车即可举报（6h+ 为大肥鱼）</div>';
@@ -96,7 +96,7 @@ export function createCommunityUi({
       bodyHtml += '</div>';
     } else {
       const reps = state.rank.reports || [];
-      bodyHtml = '<h2>昨日举报奖</h2><div class="card">';
+      bodyHtml = '<h2>昨日举报奖 <span class="hint">每日北京时间 00:00 结算发放 · 全员有份</span></h2><div class="card">';
       if (!reps.length) {
         bodyHtml += '<div class="empty-state">昨日无人举报，快去巡逻抓停满 3 小时以上的外来车吧</div>';
       } else {
@@ -112,7 +112,7 @@ export function createCommunityUi({
       }
       bodyHtml += '</div>';
     }
-    const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。满 3 小时可举报（车主停车收益照常落袋，只扣罚金；免费举报冷却 30 分钟）：3–6h 按 50%→100% 罚金扣罚、当场立得 15%→35% 赏金；6h–8h+ 按 100% 全额罚金扣罚、现场赏金涨至 35%→45%！剩余至 70% 全部进入次日全员分红池（人人有份，按贡献分加权瓜分，30% 永久销毁）。</p>';
+    const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。满 3 小时可举报（车主停车收益照常落袋，只扣罚金；免费举报冷却 30 分钟）：3–6h 按 50%→100% 罚金扣罚、当场立得 15%→35% 赏金；6h–8h+ 按 100% 全额罚金扣罚、现场赏金涨至 35%→45%！剩余至 70% 每日北京时间 00:00 结算进全员分红池（人人有份，30% 永久销毁）；黄金商圈每日北京时间 08:00 轮换刷新。</p>';
     $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
   }
 

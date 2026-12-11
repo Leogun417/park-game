@@ -1,4 +1,4 @@
-import { CAP_MINUTES } from '../shared/economy';
+import { CAP_MINUTES, pokedexBonusForCount } from '../shared/economy';
 import { BASE_INC8H_ANCHOR, BASE_PRICE_ANCHOR, BASE_RATE, FLEET_EXPANSIONS, INCOME_ALPHA, SELL_REFUND_RATE } from './rules';
 
 const CAR_STYLES = {
@@ -55,7 +55,7 @@ function baseFineRatioForPrice(price: number) {
 }
 
 export function pokedexBonusPct(unlockedCount: number) {
-  return Math.min(5, Math.floor((unlockedCount / MODELS.length) * 5));
+  return pokedexBonusForCount(unlockedCount, MODELS.length);
 }
 
 export function nextFleetExpansion(maxActiveCars: number) {
