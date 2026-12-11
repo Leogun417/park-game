@@ -158,6 +158,188 @@ export function ticketHostReward(
   return Math.floor(fine * (ticketCount < fullLimit ? fullShare : extraShare));
 }
 
+export interface HoldIncentive {
+  role: 'owner' | 'host' | 'reporter';
+  urgent: boolean;
+  waitMinutes: number;
+  deltaCoins: number;
+  targetCoins: number;
+  growthPct: number;
+  progressPct: number;
+  badge: string;
+  headline: string;
+  extraTag: string;
+  subline: string;
+}
+
+export function holdIncentiveQuote(params: {
+  role: 'owner' | 'host' | 'reporter';
+  parkedMs: number;
+  inc8h: number;
+  fine8h: number;
+  boostBps: number;
+  style?: string;
+  isPrime?: boolean;
+  dailyTicketCount?: number;
+  dailyFullLimit?: number;
+  hostShare?: number;
+  extraShare?: number;
+}): HoldIncentive | null {
+  const {
+    role, parkedMs, inc8h, fine8h, boostBps, style, isPrime = true,
+    dailyTicketCount = 0, dailyFullLimit = TICKET_DAILY_FULL_LIMIT,
+    hostShare = TICKET_HOST_SHARE, extraShare = TICKET_EXTRA_SHARE
+  } = params;
+  const curMin = Math.floor(Math.max(0, parkedMs) / MINUTE_MS);
+  const th = reportThresholds(style, isPrime);
+  const minH = Number((th.minMinutes / 60).toFixed(1));
+  const fullH = Number((th.fullMinutes / 60).toFixed(1));
+  const safeMin = safeParkMinutes(style);
+
+  if (role === 'owner') {
+    if (boostBps <= 0) return null;
+    if (curMin >= CAP_MINUTES) {
+      const fullInc = parkingIncomeAt(inc8h, boostBps, CAP_MINUTES, style);
+      return {
+        role, urgent: true, waitMinutes: 0, deltaCoins: 0, targetCoins: fullInc, growthPct: 0, progressPct: 100,
+        badge: '🚨 已满 8h 封顶',
+        headline: '收益已封顶，超时罚金加速中！',
+        extraTag: '建议立刻开回车库落袋',
+        subline: '再停不会多赚一分钱，反而会挨更重的超时罚单。'
+      };
+    }
+    const rem = CAP_MINUTES - curMin;
+    const waitMinutes = rem <= 30 ? rem : (curMin < 60 ? 15 : curMin < 240 ? 20 : 30);
+    const targetMin = Math.min(CAP_MINUTES, curMin + waitMinutes);
+    const curInc = parkingIncomeAt(inc8h, boostBps, curMin, style);
+    const targetInc = parkingIncomeAt(inc8h, boostBps, targetMin, style);
+    const deltaCoins = Math.max(1, targetInc - curInc);
+    const growthPct = curInc > 0 ? Math.round((deltaCoins / curInc) * 100) : 0;
+    const nextRate = parkingHourlyRateAt(inc8h, boostBps, Math.min(CAP_MINUTES - 1, targetMin), style);
+    const hitsCap = targetMin >= CAP_MINUTES;
+    return {
+      role, urgent: false, waitMinutes, deltaCoins, targetCoins: targetInc, growthPct,
+      progressPct: Math.min(99, Math.max(4, Math.round((curMin / CAP_MINUTES) * 100))),
+      badge: hitsCap ? '🏁 冲刺 8h 满产' : '🔥 搏一把更赚',
+      headline: hitsCap ? '再坚持 ' + waitMinutes + ' 分钟即满 8h' : '再坚持 ' + waitMinutes + ' 分钟',
+      extraTag: hitsCap ? '直达 8h 满产 · 共 ' + targetInc.toLocaleString('zh-CN') : '时薪涨至 ' + nextRate.toLocaleString('zh-CN') + '/时',
+      subline: curMin < th.minMinutes
+        ? '距路人可举报（' + minH + 'h）还剩 ' + (th.minMinutes - curMin) + ' 分钟，越往后每分钟赚越快！'
+        : '已进入高薪加速段，多撑一会多赚一大波（留意别被好友盯上）！'
+    };
+  }
+
+  if (role === 'host') {
+    if (curMin >= OVERTIME_CAP_MINUTES) {
+      const maxFine = parkingFine(fine8h, OVERTIME_CAP_MINUTES * MINUTE_MS, style).amount;
+      const maxReward = ticketHostReward(maxFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
+      return {
+        role, urgent: true, waitMinutes: 0, deltaCoins: 0, targetCoins: maxReward, growthPct: 0, progressPct: 100,
+        badge: '💥 罚金已达巅峰',
+        headline: '已达 12h 最高罚金，别再等了！',
+        extraTag: '到手 ' + maxReward.toLocaleString('zh-CN') + ' 金币',
+        subline: '罚金已封顶，立刻贴条把最高收益收入囊中！'
+      };
+    }
+    if (curMin < safeMin) {
+      const leftSafe = Math.max(1, safeMin - curMin);
+      const waitMinutes = leftSafe + 20;
+      const targetFine = parkingFine(fine8h, (curMin + waitMinutes) * MINUTE_MS, style).amount;
+      const targetReward = ticketHostReward(targetFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
+      return {
+        role, urgent: false, waitMinutes, deltaCoins: targetReward, targetCoins: targetReward, growthPct: 0,
+        progressPct: Math.min(95, Math.max(5, Math.round((curMin / safeMin) * 100))),
+        badge: '⏳ 落位保护中',
+        headline: '再等 ' + waitMinutes + ' 分钟（过保护养 20m）',
+        extraTag: leftSafe + ' 分钟后解锁贴条',
+        subline: '刚停入 0 罚金，过保护后再多养一会贴条到手更香！'
+      };
+    }
+    const curFine = parkingFine(fine8h, parkedMs, style).amount;
+    const curReward = ticketHostReward(curFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
+    const capTarget = curMin < CAP_MINUTES ? CAP_MINUTES : OVERTIME_CAP_MINUTES;
+    const rem = capTarget - curMin;
+    const waitMinutes = curMin < 120 ? 20 : (rem <= 45 ? rem : 30);
+    const targetMin = curMin + waitMinutes;
+    const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
+    const targetReward = ticketHostReward(targetFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
+    const deltaCoins = Math.max(0, targetReward - curReward);
+    const growthPct = curReward > 0 ? Math.round((deltaCoins / curReward) * 100) : 0;
+    return {
+      role, urgent: false, waitMinutes, deltaCoins, targetCoins: targetReward, growthPct,
+      progressPct: Math.min(99, Math.max(6, Math.round((curMin / capTarget) * 100))),
+      badge: curMin >= CAP_MINUTES ? '🔥 超时加罚狂飙' : '🎣 养肥再贴',
+      headline: '再养 ' + waitMinutes + ' 分钟',
+      extraTag: (growthPct > 0 ? '到手涨 +' + growthPct + '% · ' : '') + '共 ' + targetReward.toLocaleString('zh-CN'),
+      subline: curMin < th.minMinutes
+        ? '还在你的专属收租期（' + (th.minMinutes - curMin) + ' 分钟后才开放路人举报），放心养肥再下手！'
+        : '⚠️ 已进入路人举报窗口——再养赚得更狠，但小心被路人抢先截胡！'
+    };
+  }
+
+  // role === 'reporter'
+  if (curMin >= OVERTIME_CAP_MINUTES) {
+    const maxFine = parkingFine(fine8h, OVERTIME_CAP_MINUTES * MINUTE_MS, style).amount;
+    const maxQ = reportQuote(maxFine, OVERTIME_CAP_MINUTES * MINUTE_MS, { style, isPrime });
+    return {
+      role, urgent: true, waitMinutes: 0, deltaCoins: 0, targetCoins: maxQ.instantReward, growthPct: 0, progressPct: 100,
+      badge: '💥 巨肥鱼巅峰',
+      headline: '已达 12h 最高赏金，100% 必成！',
+      extraTag: '立拿 +' + maxQ.instantReward.toLocaleString('zh-CN') + ' 赏金',
+      subline: '赏金已封顶，立刻必成收割，小心被车主开走或被别人截胡！'
+    };
+  }
+  if (curMin < th.minMinutes) {
+    const waitMinutes = Math.max(1, th.minMinutes - curMin);
+    const unlockFine = parkingFine(fine8h, th.minMinutes * MINUTE_MS, style).amount;
+    const unlockQ = reportQuote(unlockFine, th.minMinutes * MINUTE_MS, { style, isPrime });
+    return {
+      role, urgent: false, waitMinutes, deltaCoins: unlockQ.instantReward, targetCoins: unlockQ.instantReward, growthPct: 0,
+      progressPct: Math.min(95, Math.max(5, Math.round((curMin / th.minMinutes) * 100))),
+      badge: '👀 盯紧猎物',
+      headline: '再等 ' + waitMinutes + ' 分钟即可开报',
+      extraTag: '起步现场赏金 +' + unlockQ.instantReward.toLocaleString('zh-CN'),
+      subline: '满 ' + minH + 'h 开放举报；若忍到 ' + fullH + 'h 成大肥鱼 100% 必成更肥！'
+    };
+  }
+  const curFine = parkingFine(fine8h, parkedMs, style).amount;
+  const curQ = reportQuote(curFine, parkedMs, { style, isPrime });
+  if (curMin < th.fullMinutes) {
+    const remBig = th.fullMinutes - curMin;
+    const waitMinutes = remBig <= 45 ? remBig : 30;
+    const targetMin = curMin + waitMinutes;
+    const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
+    const targetQ = reportQuote(targetFine, targetMin * MINUTE_MS, { style, isPrime });
+    const deltaCoins = Math.max(0, targetQ.instantReward - curQ.instantReward);
+    const growthPct = curQ.instantReward > 0 ? Math.round((deltaCoins / curQ.instantReward) * 100) : 0;
+    const hitsBig = targetMin >= th.fullMinutes;
+    return {
+      role, urgent: false, waitMinutes, deltaCoins, targetCoins: targetQ.instantReward, growthPct,
+      progressPct: Math.min(99, Math.max(10, Math.round(((curMin - th.minMinutes) / Math.max(1, th.fullMinutes - th.minMinutes)) * 100))),
+      badge: hitsBig ? '🐟 冲刺 100% 大肥鱼' : '🎣 忍一手更肥',
+      headline: hitsBig ? '再养 ' + waitMinutes + ' 分钟成必成大肥鱼' : '再养 ' + waitMinutes + ' 分钟',
+      extraTag: '成功率 ' + Math.round(curQ.successRate * 100) + '% → ' + Math.round(targetQ.successRate * 100) + '% · 共 +' + targetQ.instantReward.toLocaleString('zh-CN'),
+      subline: '现在早报可能翻车且赏金少，多养一会赏金与成功率一起飙升！'
+    };
+  }
+  const capTarget = curMin < CAP_MINUTES ? CAP_MINUTES : OVERTIME_CAP_MINUTES;
+  const rem = capTarget - curMin;
+  const waitMinutes = rem <= 45 ? rem : 30;
+  const targetMin = curMin + waitMinutes;
+  const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
+  const targetQ = reportQuote(targetFine, targetMin * MINUTE_MS, { style, isPrime });
+  const deltaCoins = Math.max(0, targetQ.instantReward - curQ.instantReward);
+  const growthPct = curQ.instantReward > 0 ? Math.round((deltaCoins / curQ.instantReward) * 100) : 0;
+  return {
+    role, urgent: false, waitMinutes, deltaCoins, targetCoins: targetQ.instantReward, growthPct,
+    progressPct: Math.min(99, Math.max(15, Math.round((curMin / capTarget) * 100))),
+    badge: '🐟 大肥鱼长肉中',
+    headline: '再养 ' + waitMinutes + ' 分钟',
+    extraTag: '100% 必成 · 共 +' + targetQ.instantReward.toLocaleString('zh-CN') + (growthPct > 0 ? ' (+' + growthPct + '%)' : ''),
+    subline: '⚠️ 越肥越香，但小心车主随时开溜或被其他好友抢先截胡！'
+  };
+}
+
 export interface PokedexMilestone {
   count: number;
   title: string;

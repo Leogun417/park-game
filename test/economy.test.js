@@ -166,3 +166,42 @@ test('三性格专属收益曲线与均衡车 20 分钟落位保护', () => {
   assert.equal(economy.parkingFine(10000, 15 * economy.MINUTE_MS, 'S').inSafeWindow, false);
   assert.equal(economy.parkingFine(10000, 20 * economy.MINUTE_MS, 'B').inSafeWindow, false);
 });
+
+test('车辆详情搏一搏收益增长提示：覆盖车主/车位主/举报人三视角与封顶急收态', () => {
+  // 1) 车主停 2h，再坚持 20 分钟有正收益增长；满 8h 后转为 urgent 催收菜
+  const own2h = economy.holdIncentiveQuote({
+    role: 'owner', parkedMs: 120 * economy.MINUTE_MS, inc8h: 38800, fine8h: 23590, boostBps: 11500, style: 'B', isPrime: true
+  });
+  assert.equal(own2h.urgent, false);
+  assert.equal(own2h.waitMinutes, 20);
+  assert.ok(own2h.deltaCoins > 0);
+  const own8h = economy.holdIncentiveQuote({
+    role: 'owner', parkedMs: 480 * economy.MINUTE_MS, inc8h: 38800, fine8h: 23590, boostBps: 11500, style: 'B', isPrime: true
+  });
+  assert.equal(own8h.urgent, true);
+
+  // 2) 车位主在保护期内提示过保护再养 20m；在 3h 时提示再养 30m 到手显著增长
+  const hostSafe = economy.holdIncentiveQuote({
+    role: 'host', parkedMs: 5 * economy.MINUTE_MS, inc8h: 38800, fine8h: 23590, boostBps: 10000, style: 'B', isPrime: true
+  });
+  assert.equal(hostSafe.waitMinutes, 35); // 还差 15m 过 20m 保护 + 再养 20m
+  assert.ok(hostSafe.deltaCoins > 0);
+  const host3h = economy.holdIncentiveQuote({
+    role: 'host', parkedMs: 180 * economy.MINUTE_MS, inc8h: 38800, fine8h: 23590, boostBps: 10000, style: 'B', isPrime: true
+  });
+  assert.equal(host3h.waitMinutes, 30);
+  assert.ok(host3h.deltaCoins > 0 && host3h.growthPct > 0);
+
+  // 3) 举报人在距大肥鱼线 <= 45m 时精准对齐到大肥鱼线（5.5h -> 6h 仅需再养 30m）
+  const rep55h = economy.holdIncentiveQuote({
+    role: 'reporter', parkedMs: 330 * economy.MINUTE_MS, inc8h: 38800, fine8h: 23590, boostBps: 10000, style: 'B', isPrime: true
+  });
+  assert.equal(rep55h.waitMinutes, 30);
+  assert.ok(rep55h.deltaCoins > 0);
+  assert.ok(rep55h.extraTag.includes('100%'));
+  // 满 12h 转为 urgent 巅峰催收割
+  const rep12h = economy.holdIncentiveQuote({
+    role: 'reporter', parkedMs: 720 * economy.MINUTE_MS, inc8h: 38800, fine8h: 23590, boostBps: 10000, style: 'B', isPrime: true
+  });
+  assert.equal(rep12h.urgent, true);
+});

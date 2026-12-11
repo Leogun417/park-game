@@ -9,8 +9,8 @@ import {
   PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
   TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE, BOUNTY_MIN_MINUTES,
   BOUNTY_INFORMANT_RATE, REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
-  incomeCurveForStyle, incomeCurveRates, parkingHourlyRateAt, reportQuote, reportThresholds,
-  safeParkMinutes, ticketHostReward
+  holdIncentiveQuote, incomeCurveForStyle, incomeCurveRates, parkingHourlyRateAt, reportQuote,
+  reportThresholds, safeParkMinutes, ticketHostReward
 } from './shared/economy.js';
 
 interface ParkingUiOptions {
@@ -472,6 +472,36 @@ export function createParkingUi({
       '<div class="' + (full ? 'metric-warn' : '') + '"><dt>已停放</dt><dd>' + ((car.settledMinutes ?? 0) / 60).toFixed(1) + ' <small>/ 8 小时</small></dd></div></dl>' +
       '<p class="vehicle-parked-at">停入时间 <time>' + time + '</time></p>' +
       (notes.length ? '<p class="vehicle-status-note">' + esc(notes.join(' · ')) + '</p>' : '');
+    const temptEl = $('#vehicle-tempt-banner');
+    if (temptEl) {
+      const role = car.playerId === me.id ? 'owner' : (slot.ownerId === me.id ? 'host' : 'reporter');
+      const showTempt = slot.ownerId !== car.playerId && (!isShieldActive || role === 'owner');
+      const tip = showTempt
+        ? holdIncentiveQuote({
+          role, parkedMs, inc8h: baseInc8h, fine8h: car.model.fine8h || 0, boostBps,
+          style: car.model.style, isPrime,
+          dailyTicketCount: me.dailyTicketCount || 0,
+          dailyFullLimit: me.dailyTicketLimit ?? TICKET_DAILY_FULL_LIMIT,
+          hostShare: ticketRule?.hostShare ?? TICKET_HOST_SHARE,
+          extraShare: ticketRule?.extraShare ?? TICKET_EXTRA_SHARE
+        })
+        : null;
+      if (!tip) {
+        temptEl.innerHTML = '';
+        temptEl.classList.add('hidden');
+      } else {
+        const gainPill = tip.urgent
+          ? '<span class="tempt-gain is-urgent">⚡ 立刻行动</span>'
+          : '<span class="tempt-gain">收益 <b>+' + tip.deltaCoins.toLocaleString('zh-CN') + '</b></span>';
+        temptEl.classList.remove('hidden');
+        temptEl.innerHTML =
+          '<div class="tempt-card is-' + tip.role + (tip.urgent ? ' is-urgent' : '') + '">' +
+          '<div class="tempt-top"><span class="tempt-badge">' + esc(tip.badge) + '</span>' + gainPill + '</div>' +
+          '<div class="tempt-main"><strong>' + esc(tip.headline) + '</strong><span>' + esc(tip.extraTag) + '</span></div>' +
+          '<div class="tempt-bar" aria-hidden="true"><span style="width:' + tip.progressPct + '%"></span></div>' +
+          '<p class="tempt-sub">' + esc(tip.subline) + '</p></div>';
+      }
+    }
     const formulaEl = $('#vehicle-formula-text');
     if (formulaEl) {
       if (car.factor > 0) {
@@ -665,6 +695,7 @@ export function createParkingUi({
       '<div><h3>' + esc(car.model.name) + ' ' + modelStyleBadge(car.model) + '</h3><p>车主 · ' + nickAction(car.playerId, car.ownerNickname) + '</p>' +
       '<p>' + nickAction(slot.ownerId, slot.ownerNickname, slotLabel(slot)) + '</p></div></section>' +
       '<div id="vehicle-detail-stats" aria-live="polite"></div>' +
+      '<div id="vehicle-tempt-banner" class="hidden" aria-live="polite"></div>' +
       '<details class="formula-box" id="vehicle-formula-box"><summary>📐 查看本车收益与罚金公式</summary><div class="formula-lines" id="vehicle-formula-text"></div></details>' +
       itemBar + actions);
     vehicleDetail = { slotId: slot.id, carId: car.id };
