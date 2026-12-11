@@ -195,12 +195,12 @@ test('你知道我爸是谁吗：首次免疫贴条/举报并原地开启公开�
   await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 400);
   await request('unpark', a.token, { carId: carA.id });
 
-  // 场景2：停在 C 家，被 B（第三人）满 4 小时举报触发金牌免疫并开盾（不回库、不扣次数、不触发举报冷却）
+  // 场景2：停在 C 家，被 B（第三人）满 6 小时举报（100% 必成）触发金牌免疫并开盾（不回库、不扣次数、不触发举报冷却）
   await request('park', a.token, { carId: carA.id, slotId: cSlot0.id });
   await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 200);
-  const t4h = Date.now() - 4 * 3600000;
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, carA.id);
-  db.run("UPDATE active_effects SET expiresAt = ? WHERE scopeType = 'car' AND targetId = ?", t4h + 8 * 3600000, carA.id);
+  const t6h = Date.now() - 6 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t6h, t6h, carA.id);
+  db.run("UPDATE active_effects SET expiresAt = ? WHERE scopeType = 'car' AND targetId = ?", t6h + 8 * 3600000, carA.id);
   const repShield = await request('report', b.token, { slotId: cSlot0.id, carId: carA.id });
   assert.equal(repShield.shielded, true);
   assert.equal(repShield.shieldActive, true);
@@ -227,9 +227,10 @@ test('随手拍加急单：满3h可用、无视30m举报冷却、全额执法现
   const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
   await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
 
-  // 先用一次免费举报让 C 进入 30 分钟免费举报冷却
+  // 先用一次 6h 免费举报（100% 必成）让 C 进入 30 分钟免费举报冷却
+  const t6h = Date.now() - 6 * 3600000;
   const t35 = Date.now() - 3.5 * 3600000;
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t35, t35, carA.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t6h, t6h, carA.id);
   const freeRep = await request('report', c.token, { slotId: bSlot0.id, carId: carA.id });
   assert.equal(freeRep.todayCount, 1);
 

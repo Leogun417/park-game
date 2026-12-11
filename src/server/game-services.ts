@@ -61,6 +61,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
 
   const parking = createParkingActions({
     ...base, ...vehicles, ...items, getTopRival: views.getTopRival,
+    randomInt: (min, max) => crypto.randomInt(min, max),
     limits: {
       parkCooldownMs: rules.PARK_COOLDOWN,
       ticketCooldownMs: rules.TICKET_COOLDOWN,
@@ -69,6 +70,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
       reportMinParkedMs: rules.REPORT_MIN_PARKED,
       reportBigFishMs: rules.REPORT_BIG_FISH_MS,
       reportCooldownMs: rules.REPORT_COOLDOWN_MS,
+      reportFailCooldownMs: rules.REPORT_FAIL_COOLDOWN_MS,
       reportEarlyFineRate: rules.REPORT_EARLY_FINE_RATE,
       reportPoolReturnRate: rules.REPORT_POOL_RETURN_RATE,
       reportStreakMilestone: rules.REPORT_STREAK_MILESTONE,

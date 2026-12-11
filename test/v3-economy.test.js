@@ -9,11 +9,12 @@ const { Readable } = require('node:stream');
 const { test } = require('node:test');
 const vm = require('node:vm');
 
-async function game(t) {
+async function game(t, { fixedRoll = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-v3-econ-'));
   const entry = path.join(__dirname, '..', 'server.js');
   const serverRequire = createRequire(entry);
   let db, handler, ctx;
+  let rollOverride = fixedRoll;
   t.after(() => {
     db?.close();
     fs.rmSync(dir, { recursive: true, force: true });
@@ -22,6 +23,16 @@ async function game(t) {
     require(name) {
       if (name === 'http') {
         return { createServer(callback) { handler = callback; return { listen() {} }; } };
+      }
+      if (name === 'crypto') {
+        const realCrypto = serverRequire('crypto');
+        return {
+          ...realCrypto,
+          randomInt(min, max) {
+            if (rollOverride !== null && min === 0 && max === 10000) return Math.floor(rollOverride * 10000);
+            return realCrypto.randomInt(min, max);
+          }
+        };
       }
       if (name === './storage') {
         return { openStore(dataDir) { db = serverRequire(name).openStore(dataDir); return db; } };
@@ -55,7 +66,7 @@ async function game(t) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, username: '经' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken, ctx };
+  return { request, players, db, adminToken, ctx, setRoll: v => { rollOverride = v; } };
 }
 
 test('同时出车上限（2→3→4 含自停）与 12 万 / 45 万解锁计入总资产榜', async t => {
@@ -203,7 +214,7 @@ test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', 
 });
 
 test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返还<=70%）与次日全员分红池', async t => {
-  const { request, players: [a, b, c, d], db, adminToken, ctx } = await game(t);
+  const { request, players: [a, b, c, d], db, adminToken, ctx, setRoll } = await game(t, { fixedRoll: 0.0 });
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
   const aCar = (await request('cars', a.token)).cars[0];
   const bSlot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id);
@@ -317,4 +328,58 @@ test('图鉴阶段奖励：3/6款阶梯加成实时生效、手动领取与防�
   const ledger = (await request('ledger', a.token)).list;
   assert.equal(ledger[0].type, 'POKEDEX_REWARD');
   assert.equal(ledger[0].amount, 15000);
+});
+
+test('3h–6h 早报证据不足翻车（5m短冷却、搞笑播报、不给车主发钱、不触动暗盾）与 6h+/随手拍 100% 必成', async t => {
+  const { request, players: [a, b, c, d], db, adminToken, setRoll } = await game(t, { fixedRoll: 0.99 });
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('shop/buy', a.token, { itemId: 'shield' });
+  await request('shop/buy', c.token, { itemId: 'bounty' });
+
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 200);
+
+  // 停满 3 小时，roll = 0.99 >= 0.55 → 触发早报失败！
+  const t3h = Date.now() - 3 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t3h, t3h, carA.id);
+  db.run("UPDATE active_effects SET expiresAt = ? WHERE scopeType = 'car' AND targetId = ?", t3h + 8 * 3600000, carA.id);
+  const aBefore = (await request('me', a.token)).player.coins;
+  const cBefore = (await request('me', c.token)).player.coins;
+
+  const failRes = await request('report', c.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(failRes.failed, true);
+  assert.equal(failRes.fine, 0);
+  assert.equal(failRes.instantReward, 0);
+  assert.equal(failRes.todayCount, 0);
+  assert.ok(failRes.reportCooldownUntil > Date.now() && failRes.reportCooldownUntil <= Date.now() + 5 * 60000 + 5000);
+  // 车主与举报人金币均不变，车仍在原位，且暗盾未被误触发
+  assert.equal((await request('me', a.token)).player.coins, aBefore);
+  assert.equal((await request('me', c.token)).player.coins, cBefore);
+  const slotAfterFail = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id);
+  assert.equal(slotAfterFail.car.id, carA.id);
+  assert.equal(slotAfterFail.car.activeShield, null);
+  // 朋友圈写入搞笑播报 REPORT_FAIL
+  const feed = (await request('feed', c.token)).list;
+  assert.equal(feed[0].type, 'REPORT_FAIL');
+  // 5 分钟短冷却内再次免费举报返回 429
+  await request('report', c.token, { slotId: bSlot0.id, carId: carA.id }, 429);
+
+  // 即使在 5 分钟短冷却内且 roll = 0.99，随手拍加急单仍 100% 必成（直接破开暗盾）
+  const bountyRes = await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id });
+  assert.equal(bountyRes.shielded, true);
+
+  // 换一辆无盾车停满 6 小时：即使 roll = 0.99，6h+ 大肥鱼也 100% 必成！
+  await request('unpark', a.token, { carId: carA.id, slotId: bSlot0.id });
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  const t6h = Date.now() - 6 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t6h, t6h, carA.id);
+  setRoll(0.99);
+  const ok6h = await request('report', d.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(ok6h.failed, undefined);
+  assert.equal(ok6h.isBigFish, true);
+  assert.ok(ok6h.fine > 0 && ok6h.instantReward > 0);
 });

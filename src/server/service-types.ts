@@ -148,6 +148,7 @@ export interface GameServices {
   REPORT_BIG_FISH_MS: number;
   REPORT_COOLDOWN_MS: number;
   REPORT_EARLY_FINE_RATE: number;
+  REPORT_FAIL_COOLDOWN_MS: number;
   REPORT_MIN_PARKED: number;
   REPORT_POOL_FLOOR: number;
   REPORT_POOL_RETURN_RATE: number;

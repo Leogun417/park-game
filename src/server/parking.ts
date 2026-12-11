@@ -65,12 +65,14 @@ interface ParkingDependencies {
     reportMinParkedMs: number;
     reportBigFishMs: number;
     reportCooldownMs: number;
+    reportFailCooldownMs: number;
     reportEarlyFineRate: number;
     reportPoolReturnRate: number;
     reportStreakMilestone: number;
     bigFineFeedThreshold: number;
   };
   uid(prefix: string): string;
+  randomInt(min: number, max: number): number;
   purgeExpiredCars(time: number): number;
   getActiveSlotCone(slotId: string, time: number): { message: string } | null;
   nextFleetExpansion(maxActive: number): { next: number } | null;
@@ -101,7 +103,7 @@ function reject(status: number, message: string): never {
 }
 
 export function createParkingActions({
-  db, limits, uid, purgeExpiredCars, getActiveSlotCone, nextFleetExpansion, playerPokedexBonus, isHotspotHost,
+  db, limits, uid, randomInt, purgeExpiredCars, getActiveSlotCone, nextFleetExpansion, playerPokedexBonus, isHotspotHost,
   settleToWallet, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, ticketPenalty, applyInsuranceDiscount, modelOf,
   getTopRival, pushLedger, pushFeed
@@ -312,14 +314,57 @@ export function createParkingActions({
       "SELECT max(createdAt) AS lastAt FROM reports WHERE reporterId = ? AND id NOT LIKE 'rb_%'",
       player.id
     )?.lastAt ?? 0;
-    if (lastReportAt && time - lastReportAt < limits.reportCooldownMs) {
-      const leftMin = Math.max(1, Math.ceil((limits.reportCooldownMs - (time - lastReportAt)) / MINUTE_MS));
+    const successCdUntil = lastReportAt ? lastReportAt + limits.reportCooldownMs : 0;
+    const failCdKey = 'report_fail:' + player.id;
+    const failCdUntil = db.get<{ expiresAt: number }>(
+      "SELECT expiresAt FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_FAIL_CD' AND expiresAt > ?",
+      failCdKey, time
+    )?.expiresAt ?? 0;
+    if (successCdUntil > time) {
+      const leftMin = Math.max(1, Math.ceil((successCdUntil - time) / MINUTE_MS));
       reject(429, '免费举报冷却中（还剩 ' + leftMin + ' 分钟），可用「随手拍加急单」无视冷却出击');
+    }
+    if (failCdUntil > time) {
+      const leftMin = Math.max(1, Math.ceil((failCdUntil - time) / MINUTE_MS));
+      reject(429, '刚早报翻车冷静中（还剩 ' + leftMin + ' 分钟），可用「随手拍加急单」100% 必成出击');
     }
     const dayStartMs = beijingDayStartMs(time);
     const usedToday = db.get<{ c: number }>("SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ? AND id NOT LIKE 'rb_%'",
       player.id, dayStartMs)?.c ?? 0;
     const isBigFish = parkedMs >= limits.reportBigFishMs;
+    const previewQuote = reportQuote(ticketPenalty(car, time).amount, parkedMs);
+
+    // 仅 3h–6h 早报存在「证据不足」翻车概率（55%→100%）；6h+ 大肥鱼永远 100% 必成！
+    // 失败时不扣钱、不给车主发钱、不触动暗盾，仅触发 5 分钟短冷却并发一条朋友圈搞笑播报
+    if (previewQuote.successRate < 1 && randomInt(0, 10000) / 10000 >= previewQuote.successRate) {
+      const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
+      const ownerName = carOwner?.username || '好友';
+      const modelName = modelOf(car).name;
+      const funnyLines = [
+        `📸 拍糊了！${player.username} 试图早报 ${ownerName} 的 ${modelName}，交警回复「像素太低看不清车牌，再盯会儿吧」`,
+        `🕵️ 证据不足！${player.username} 急着举报 ${ownerName} 的 ${modelName} 被交警退回：「不够肥，养大点再来拍！」`,
+        `😅 打草惊蛇！${player.username} 举报 ${ownerName} 的 ${modelName} 翻车了，交警表示「才停一会不算违停，先冷静 5 分钟」`,
+        `🪫 翻车现场！${player.username} 冲去举报 ${ownerName} 的 ${modelName}，结果手机没电证据丢了，白跑一趟`
+      ];
+      const feedText = funnyLines[randomInt(0, funnyLines.length)];
+      const failUntil = time + limits.reportFailCooldownMs;
+      db.transaction(() => {
+        db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_FAIL_CD'", failCdKey);
+        db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
+          VALUES (?, 'pair', ?, ?, 'REPORT_FAIL_CD', '{}', ?, ?)`,
+        uid('ef'), failCdKey, player.id, failUntil, time);
+        pushFeed('REPORT_FAIL', player.id, player.username, car.playerId, ownerName, feedText, time);
+      });
+      sendSse({ type: 'feed' });
+      return {
+        failed: true, shielded: false, fine: 0, instantReward: 0, income: 0,
+        isBigFish: false, successRate: previewQuote.successRate,
+        todayCount: usedToday, creditsLeft: null,
+        reportCooldownUntil: failUntil,
+        message: '证据模糊举报失败（当前成功率 ' + Math.round(previewQuote.successRate * 100) + '%），冷静 5 分钟后再盯，或养到 6h+ 100% 必成！'
+      };
+    }
+
     const txRes = db.transaction(() => {
       const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
       if (shieldRes) {

@@ -1,6 +1,6 @@
 import {
   BOUNTY_INFORMANT_RATE, BOUNTY_MIN_MINUTES, MINUTE_MS, REPORT_COOLDOWN_MINUTES,
-  REPORT_EARLY_MIN_RATE, REPORT_FULL_FINE_MINUTES, REPORT_MIN_MINUTES
+  REPORT_EARLY_MIN_RATE, REPORT_FAIL_COOLDOWN_MINUTES, REPORT_FULL_FINE_MINUTES, REPORT_MIN_MINUTES
 } from '../shared/economy';
 
 export const BASE_RATE = 20;
@@ -28,6 +28,7 @@ export const REPORT_MIN_PARKED = REPORT_MIN_MINUTES * MINUTE_MS;           // �
 export const REPORT_BIG_FISH_MS = REPORT_FULL_FINE_MINUTES * MINUTE_MS;    // 停满 6 小时为大肥鱼（全额罚金 + 养鱼贡献加成）
 export const REPORT_EARLY_FINE_RATE = REPORT_EARLY_MIN_RATE;               // 3h 起步折算 50%，线性升至 6h 100%
 export const REPORT_COOLDOWN_MS = REPORT_COOLDOWN_MINUTES * MINUTE_MS;     // 个人免费举报冷却 30 分钟
+export const REPORT_FAIL_COOLDOWN_MS = REPORT_FAIL_COOLDOWN_MINUTES * MINUTE_MS; // 早报证据不足失败后的短冷却 5 分钟
 export const REPORT_STREAK_MILESTONE = 5;              // 每日满 5 次举报触发社区秩序五杀播报（不设次数上限）
 export const REPORT_POOL_RETURN_RATE = 0.70;           // 昨日罚金总额上限 70% 回流（含现场赏金与次日分红池），30% 永久销毁
 export const REPORT_POOL_FLOOR = 3000;                 // 昨日有举报但入池极低时的保底荣誉奖池

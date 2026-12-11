@@ -11,7 +11,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
-    summary: '停满 3 小时即可抓捕，无视且不触发 30 分钟举报冷却；跳过早报罚金折算按 100% 全额罚金执法，当场现赚 50% 线人费（封顶 3× 购价），剩余进入次日全员分红池。'
+    summary: '停满 3 小时即可抓捕，100% 必成且无视一切举报冷却；跳过早报罚金折算按 100% 全额罚金执法，当场现赚 50% 线人费（封顶 3× 购价），剩余进入次日全员分红池。'
   },
   {
     id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,

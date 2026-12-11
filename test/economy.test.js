@@ -38,20 +38,29 @@ test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', ()
   const q3h = economy.reportQuote(10000, 180 * economy.MINUTE_MS);
   assert.equal(q3h.reportable, true);
   assert.equal(q3h.fineRate, 0.5);
+  assert.equal(q3h.successRate, 0.55);
   assert.equal(q3h.fine, 5000);
   assert.equal(q3h.instantRewardRate, 0.15);
   assert.equal(q3h.instantReward, 750);
   assert.equal(q3h.creditMultiplier, 1);
 
+  const q4h = economy.reportQuote(10000, 240 * economy.MINUTE_MS);
+  assert.ok(Math.abs(q4h.successRate - 0.70) < 1e-9);
+
   const q45h = economy.reportQuote(10000, 270 * economy.MINUTE_MS);
   assert.equal(q45h.fineRate, 0.75);
+  assert.ok(Math.abs(q45h.successRate - 0.775) < 1e-9);
   assert.equal(q45h.fine, 7500);
   assert.equal(q45h.instantRewardRate, 0.25);
   assert.equal(q45h.instantReward, 1875);
 
+  const q5h = economy.reportQuote(10000, 300 * economy.MINUTE_MS);
+  assert.ok(Math.abs(q5h.successRate - 0.85) < 1e-9);
+
   const q6h = economy.reportQuote(10000, 360 * economy.MINUTE_MS);
   assert.equal(q6h.isBigFish, true);
   assert.equal(q6h.fineRate, 1);
+  assert.equal(q6h.successRate, 1);
   assert.equal(q6h.fine, 10000);
   assert.equal(q6h.instantRewardRate, 0.35);
   assert.equal(q6h.instantReward, 3500);
@@ -59,6 +68,7 @@ test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', ()
   assert.equal(q6h.poolCredit, 11500);
 
   const q8h = economy.reportQuote(10000, 480 * economy.MINUTE_MS);
+  assert.equal(q8h.successRate, 1);
   assert.equal(q8h.instantRewardRate, 0.45);
   assert.equal(q8h.instantReward, 4500);
   assert.equal(q8h.creditMultiplier, 1.5);

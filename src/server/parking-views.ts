@@ -1,21 +1,22 @@
-import { REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START } from '../shared/economy';
+import { REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
   'BOUNTY_INFORMANT_SHARE' | 'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'EXIT_LOT_COOLDOWN_MS' | 'HOTSPOT_COUNT'
   | 'HOTSPOT_MULTIPLIER' | 'HOTSPOT_REFRESH_HOUR' | 'OVERTIME_CAP_MINUTES' | 'PRIME_SLOT_INDEX'
   | 'PRIME_SLOT_MULTIPLIER' | 'REPORT_BIG_FISH_MS' | 'REPORT_COOLDOWN_MS' | 'REPORT_EARLY_FINE_RATE'
-  | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN' | 'TICKET_DAILY_FULL_LIMIT'
-  | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext' | 'crypto' | 'db'
-  | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars' | 'requireUser'
-  | 'slotMultiplier' | 'ticketPenalty'
+  | 'REPORT_FAIL_COOLDOWN_MS' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
+  | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
+  | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
+  | 'requireUser' | 'slotMultiplier' | 'ticketPenalty'
 >) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
     HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
-    REPORT_BIG_FISH_MS, REPORT_COOLDOWN_MS, REPORT_EARLY_FINE_RATE, REPORT_MIN_PARKED, SAFE_PARK_MINUTES,
-    TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT, TICKET_EXTRA_SHARE, TICKET_HOST_SHARE, carView, carsWithContext,
-    crypto, db, displayParkName, localDayKey, modelOf, ok, purgeExpiredCars, requireUser, slotMultiplier, ticketPenalty
+    REPORT_BIG_FISH_MS, REPORT_COOLDOWN_MS, REPORT_EARLY_FINE_RATE, REPORT_FAIL_COOLDOWN_MS, REPORT_MIN_PARKED,
+    SAFE_PARK_MINUTES, TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT, TICKET_EXTRA_SHARE, TICKET_HOST_SHARE,
+    carView, carsWithContext, crypto, db, displayParkName, localDayKey, modelOf, ok, purgeExpiredCars,
+    requireUser, slotMultiplier, ticketPenalty
   } = services;
 
   function hotspotDayKey(time: number) {
@@ -186,8 +187,13 @@ export function createParkingViews(services: Pick<GameServices,
       "SELECT max(createdAt) AS lastAt FROM reports WHERE reporterId = ? AND id NOT LIKE 'rb_%'",
       player.id
     )?.lastAt ?? 0;
-    const reportCooldownUntil = lastReportAt && lastReportAt + REPORT_COOLDOWN_MS > time
+    const successCdUntil = lastReportAt && lastReportAt + REPORT_COOLDOWN_MS > time
       ? lastReportAt + REPORT_COOLDOWN_MS : 0;
+    const failCdUntil = db.get<{ expiresAt: number }>(
+      "SELECT expiresAt FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_FAIL_CD' AND expiresAt > ?",
+      'report_fail:' + player.id, time
+    )?.expiresAt ?? 0;
+    const reportCooldownUntil = Math.max(successCdUntil, failCdUntil);
 
     // 汇总每位玩家的车辆公开动态（不暴露私密道具），用于拜访对方车场时快速定位其车辆
     const activeShields = new Map<string, { expiresAt: number }>();
@@ -232,6 +238,8 @@ export function createParkingViews(services: Pick<GameServices,
         reportBigFishMinutes: Math.round(REPORT_BIG_FISH_MS / 60000),
         reportEarlyRate: REPORT_EARLY_FINE_RATE,
         reportCooldownMinutes: Math.round(REPORT_COOLDOWN_MS / 60000),
+        reportFailCooldownMinutes: Math.round(REPORT_FAIL_COOLDOWN_MS / 60000),
+        reportSuccessMinRate: REPORT_SUCCESS_RATE_3H,
         reportBigFishBonusStart: REPORT_BIG_FISH_BONUS_START,
         reportBigFishBonusMax: REPORT_BIG_FISH_BONUS_MAX,
         bountyMinMinutes: Math.round(BOUNTY_MIN_PARKED_MS / 60000),

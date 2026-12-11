@@ -14,12 +14,14 @@ export const FINE_CURVE = { linear: 0.18, accelerated: 0.82, exponent: 2.4, over
 export const REPORT_MIN_MINUTES = 180;
 export const REPORT_FULL_FINE_MINUTES = 360;
 export const REPORT_EARLY_MIN_RATE = 0.50;
+export const REPORT_SUCCESS_RATE_3H = 0.55;
 export const REPORT_REWARD_RATE_3H = 0.15;
 export const REPORT_REWARD_RATE_6H = 0.35;
 export const REPORT_REWARD_RATE_8H = 0.45;
 export const REPORT_BIG_FISH_BONUS_START = 1.15;
 export const REPORT_BIG_FISH_BONUS_MAX = 1.50;
 export const REPORT_COOLDOWN_MINUTES = 30;
+export const REPORT_FAIL_COOLDOWN_MINUTES = 5;
 export const BOUNTY_MIN_MINUTES = 180;
 export const BOUNTY_INFORMANT_RATE = 0.50;
 
@@ -62,7 +64,7 @@ export function reportQuote(rawFine: number, parkedMs: number) {
   if (minutes < REPORT_MIN_MINUTES) {
     return {
       reportable: false, fineRate: 0, fine: 0, isBigFish: false,
-      instantRewardRate: 0, instantReward: 0, creditMultiplier: 1, poolCredit: 0
+      successRate: 0, instantRewardRate: 0, instantReward: 0, creditMultiplier: 1, poolCredit: 0
     };
   }
   const isBigFish = minutes >= REPORT_FULL_FINE_MINUTES;
@@ -73,6 +75,9 @@ export function reportQuote(rawFine: number, parkedMs: number) {
   const fineRate = isBigFish
     ? 1
     : REPORT_EARLY_MIN_RATE + (1 - REPORT_EARLY_MIN_RATE) * earlyProgress;
+  const successRate = isBigFish
+    ? 1
+    : REPORT_SUCCESS_RATE_3H + (1 - REPORT_SUCCESS_RATE_3H) * earlyProgress;
   const fine = Math.round(rawFine * fineRate);
   const instantRewardRate = isBigFish
     ? REPORT_REWARD_RATE_6H + (REPORT_REWARD_RATE_8H - REPORT_REWARD_RATE_6H) * lateProgress
@@ -84,7 +89,7 @@ export function reportQuote(rawFine: number, parkedMs: number) {
   const poolCredit = Math.round(fine * creditMultiplier);
   return {
     reportable: true, fineRate, fine, isBigFish,
-    instantRewardRate, instantReward, creditMultiplier, poolCredit
+    successRate, instantRewardRate, instantReward, creditMultiplier, poolCredit
   };
 }
 

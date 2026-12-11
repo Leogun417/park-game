@@ -89,6 +89,8 @@ export interface TicketRule {
   reportBigFishMinutes: number;
   reportEarlyRate: number;
   reportCooldownMinutes?: number;
+  reportFailCooldownMinutes?: number;
+  reportSuccessMinRate?: number;
   reportBigFishBonusStart?: number;
   reportBigFishBonusMax?: number;
   bountyMinMinutes?: number;
@@ -173,6 +175,9 @@ export interface ApiResponses {
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
   '/api/report': {
+    failed?: boolean;
+    message?: string;
+    successRate?: number;
     shielded: boolean;
     shieldActive?: boolean;
     shieldExpiresAt?: number;
