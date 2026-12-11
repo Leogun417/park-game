@@ -103,6 +103,7 @@ export interface Release {
   title: string;
   subtitle?: string;
   sections: { heading: string; items: string[] }[];
+  details?: { title: string; items: string[] }[];
 }
 
 type Message = { id: string; fromId: string; from: string; text: string; createdAt: number };

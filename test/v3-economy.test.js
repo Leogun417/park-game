@@ -183,23 +183,25 @@ test('体验车先回库或先到期都只结算一次', async t => {
   assert.deepEqual(incomeRows().map(row => [row.amount, row.counterpartyNickname]), [[125, '经1'], [125, '经2']]);
 });
 
-test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', async t => {
+test('均衡车 20 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', async t => {
   const { request, players: [a, b], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
   const aCar = (await request('cars', a.token)).cars[0];
   const bSlot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id);
 
   await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
-  // 刚停入在 10 分钟保护期内不可贴条
+  // 均衡车 m01 在 20 分钟保护期内不可贴条（15 分钟仍受保护）
+  const fifteenMinAgo = Date.now() - 15 * 60 * 1000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', fifteenMinAgo, fifteenMinAgo, aCar.id);
   await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id }, 400);
 
-  // 模拟停满 8 小时，第 1 次贴条车位主拿 85%，15% 市政税销毁
+  // 模拟停满 8 小时，第 1 次贴条车位主拿 85%，15% 市政税销毁（均衡车 risk=0.95 -> m01 fine8h=8210）
   const eightHoursAgo = Date.now() - 8 * 60 * 60 * 1000;
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aCar.id);
   const t1 = await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id });
-  assert.equal(t1.fine, 8640);
-  assert.equal(t1.hostReward, Math.floor(8640 * 0.85));
-  assert.equal(t1.taxBurned, 8640 - t1.hostReward);
+  assert.equal(t1.fine, 8210);
+  assert.equal(t1.hostReward, Math.floor(8210 * 0.85));
+  assert.equal(t1.taxBurned, 8210 - t1.hostReward);
   assert.equal(t1.dailyTicketCount, 1);
 
   // 模拟今日已贴满 6 次后，第 7 次仅得 15%
@@ -209,7 +211,7 @@ test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', 
   await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aCar.id);
   const t7 = await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id });
-  assert.equal(t7.hostReward, Math.floor(8640 * 0.15));
+  assert.equal(t7.hostReward, Math.floor(8210 * 0.15));
   assert.equal(t7.dailyTicketCount, 7);
 });
 
@@ -252,8 +254,8 @@ test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返�
   const dWalletBefore8 = (await request('me', d.token)).player.coins;
   const r8 = await request('report', d.token, { slotId: bSlot.id, carId: aCar.id });
   assert.equal(r8.isBigFish, true);
-  assert.equal(r8.fine, 8640);
-  assert.equal(r8.instantReward, Math.floor(8640 * 0.45));
+  assert.equal(r8.fine, 8210);
+  assert.equal(r8.instantReward, Math.floor(8210 * 0.45));
   assert.equal((await request('me', d.token)).player.coins, dWalletBefore8 + r8.instantReward);
   assert.equal(r8.creditMultiplier, 1.5);
   const r8Row = db.get('SELECT fineAmount, poolCredit FROM reports WHERE reporterId = ?', d.player.id);
@@ -406,14 +408,13 @@ test('8h 生存制衡：稳健车 4.5h 门槛、2/3 号低调位 +1h 门槛与 /
   assert.ok(repQuiet.fine > 0);
   assert.equal(repQuiet.isBigFish, false);
 
-  // 2) 稳健车停 1 号旺位：4h 不可举报（门槛 4.5h），满 4.5h 可举报
+  // 2) 稳健车停 1 号旺位：3.5h 不可举报（门槛 4h），满 4h 可举报
   db.run('DELETE FROM lot_cooldowns');
   db.run('DELETE FROM reports');
   await request('park', a.token, { carId: steadyCar.id, slotId: bPrime.id });
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, steadyCar.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t35h, t35h, steadyCar.id);
   await request('report', c.token, { slotId: bPrime.id, carId: steadyCar.id }, 400);
-  const t45h = Date.now() - 270 * 60000;
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t45h, t45h, steadyCar.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, steadyCar.id);
   const repSteady = await request('report', c.token, { slotId: bPrime.id, carId: steadyCar.id });
   assert.ok(repSteady.fine > 0);
 

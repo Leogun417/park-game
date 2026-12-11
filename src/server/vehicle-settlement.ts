@@ -12,9 +12,9 @@ export function createVehicleSettlement(services: Pick<GameServices,
     if (minutes <= 0) return 0;
 
     const totalMinutes = car.settledMinutes + minutes;
-    const inc8h = modelOf(car).inc8h;
-    // 两段曲线累计差值入账：任意结算间隔与老车升级过渡均严格单调正向
-    const totalIncome = (n: number) => parkingIncomeAt(inc8h, car.factor || 0, n);
+    const model = modelOf(car);
+    // 按车型性格曲线累计差值入账：任意结算间隔与老车升级过渡均严格单调正向
+    const totalIncome = (n: number) => parkingIncomeAt(model.inc8h, car.factor || 0, n, model.style);
     const income = totalIncome(totalMinutes) - totalIncome(car.settledMinutes);
     db.run(`UPDATE cars SET settledMinutes = ?, accruedCoin = accruedCoin + ?,
       lastSettleAt = lastSettleAt + ? WHERE id = ?`,

@@ -66,5 +66,6 @@ export function carView(car: CarRow) {
 }
 
 export function ticketPenalty(car: Pick<CarRow, 'modelId' | 'parkedAt'>, time: number) {
-  return parkingFine(modelOf(car).fine8h, time - car.parkedAt);
+  const model = modelOf(car);
+  return parkingFine(model.fine8h, time - car.parkedAt, model.style);
 }

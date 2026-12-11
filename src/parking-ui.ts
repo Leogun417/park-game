@@ -5,11 +5,12 @@ import type { createGameSync } from './game-sync.js';
 import type { ShopState } from './item-shop.js';
 import type { MovementEvent } from './shared/movement.js';
 import {
-  BOOST_BPS, MINUTE_MS, CAP_MINUTES, SAFE_PARK_MINUTES, OVERTIME_CAP_MINUTES,
+  BOOST_BPS, MINUTE_MS, CAP_MINUTES, OVERTIME_CAP_MINUTES,
   PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
-  TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, INCOME_CURVE, FINE_CURVE, BOUNTY_MIN_MINUTES,
+  TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE, BOUNTY_MIN_MINUTES,
   BOUNTY_INFORMANT_RATE, REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
-  incomeCurveRates, parkingHourlyRateAt, reportQuote, reportThresholds, ticketHostReward
+  incomeCurveForStyle, incomeCurveRates, parkingHourlyRateAt, reportQuote, reportThresholds,
+  safeParkMinutes, ticketHostReward
 } from './shared/economy.js';
 
 interface ParkingUiOptions {
@@ -337,7 +338,7 @@ export function createParkingUi({
       const cd = cooldownSeconds(car, slot);
       const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
       const boost = parkingBoostBps(slotBoost(slot), me.pokedexBonusPct ?? 0);
-      const rates = incomeCurveRates(car.model.inc8h || car.model.maxIncome, boost);
+      const rates = incomeCurveRates(car.model.inc8h || car.model.maxIncome, boost, car.model.style);
       const est8h = rates.total.toLocaleString('zh-CN');
       const ratePair = '（递增时薪 ' + rates.start.toLocaleString('zh-CN') + ' → ' +
         rates.end.toLocaleString('zh-CN') + '/时）';
@@ -413,21 +414,23 @@ export function createParkingUi({
       if (ticketBtn) ticketBtn.disabled = Boolean(car.ticketPenalty.inSafeWindow);
     }
     const rule = $('#ticket-rule-text');
+    const safeMin = safeParkMinutes(car.model.style);
     if (rule && ticketRule) {
-      rule.textContent = '停入前 ' + (ticketRule.safeMinutes ?? SAFE_PARK_MINUTES) + ' 分钟保护期 0 罚金；' +
-        (ticketRule.safeMinutes ?? SAFE_PARK_MINUTES) + 'm–' + (ticketRule.capMinutes ?? CAP_MINUTES) / 60 + 'h 按凸曲线 8h罚金 × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ') 递增，超时至 ' + (ticketRule.overtimeCapMinutes ?? OVERTIME_CAP_MINUTES) / 60 + 'h 最高涨至 ' + (1 + FINE_CURVE.overtime) + '×。车位主前 ' +
+      rule.textContent = '停入前 ' + safeMin + ' 分钟保护期 0 罚金（⚖️均衡车 20 分钟 / 稳健与激进 10 分钟）；' +
+        safeMin + 'm–' + (ticketRule.capMinutes ?? CAP_MINUTES) / 60 + 'h 按凸曲线 8h罚金 × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ') 递增，超时至 ' + (ticketRule.overtimeCapMinutes ?? OVERTIME_CAP_MINUTES) / 60 + 'h 最高涨至 ' + (1 + FINE_CURVE.overtime) + '×。车位主前 ' +
         (ticketRule.dailyFullLimit ?? TICKET_DAILY_FULL_LIMIT) + ' 单得 ' + Math.round((ticketRule.hostShare ?? TICKET_HOST_SHARE) * 100) +
         '%，超出后每单得 ' + Math.round((ticketRule.extraShare ?? TICKET_EXTRA_SHARE) * 100) + '%。';
     }
     const baseInc8h = car.model.inc8h || car.model.maxIncome;
     const boostBps = car.boostBps ?? (car.factor > 0 ? BOOST_BPS : 0);
     const boost = boostBps / BOOST_BPS;
-    const { total: est8h, start: rateStart, end: rateEnd } = incomeCurveRates(baseInc8h, boostBps);
+    const curve = incomeCurveForStyle(car.model.style);
+    const { total: est8h, start: rateStart, end: rateEnd } = incomeCurveRates(baseInc8h, boostBps, car.model.style);
     const time = car.parkedAt ? fmt(car.parkedAt) : '正在同步';
     const full = isCarFull(car);
     const now = Date.now();
     const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : (car.settledMinutes ?? 0) * MINUTE_MS;
-    const curRate = car.factor <= 0 || full ? 0 : parkingHourlyRateAt(baseInc8h, boostBps, parkedMs / MINUTE_MS);
+    const curRate = car.factor <= 0 || full ? 0 : parkingHourlyRateAt(baseInc8h, boostBps, parkedMs / MINUTE_MS, car.model.style);
     const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
     const th = reportThresholds(car.model.style, isPrime);
     const reportMinMs = th.minMinutes * MINUTE_MS;
@@ -448,8 +451,8 @@ export function createParkingUi({
     }
     if (slot.ownerId !== car.playerId && !isShieldActive) {
       const q = reportQuote(car.ticketPenalty?.amount || 0, parkedMs, { style: car.model.style, isPrime });
-      if (parkedMs < (ticketRule?.safeMinutes ?? SAFE_PARK_MINUTES) * MINUTE_MS) {
-        notes.push('10 分钟落位保护中');
+      if (parkedMs < safeMin * MINUTE_MS) {
+        notes.push(safeMin + ' 分钟落位保护中');
       } else if (parkedMs >= bigFishMs) {
         notes.push('🐟 大肥鱼（' + fullHStr + 'h+ 100% 必成）· 举报立得 ' + Math.round(q.instantRewardRate * 100) + '% 现场赏金（约 +' + q.instantReward.toLocaleString('zh-CN') + '）');
       } else if (parkedMs >= reportMinMs) {
@@ -470,9 +473,9 @@ export function createParkingUi({
       if (car.factor > 0) {
         formulaEl.innerHTML =
           '<p><b>预计 8h 满产</b>：<code>' + baseInc8h.toLocaleString('zh-CN') + ' × ' + boost.toFixed(2) + ' = ' + est8h.toLocaleString('zh-CN') + '</code>（倍率含图鉴、1 号旺位与商圈加成）。</p>' +
-          '<p><b>连续递增收益曲线（8h 封顶）</b>：<code>满产 × (' + INCOME_CURVE.linear.toFixed(2) + 't + ' + INCOME_CURVE.quadratic.toFixed(2) + 't²)</code>（<code>t = 分钟 / 480</code>），实时时薪从起步 <b>' + rateStart.toLocaleString('zh-CN') + '/时</b> 线性涨至第 8 小时 <b>' + rateEnd.toLocaleString('zh-CN') + '/时</b>（每多一分钟都在加速）。</p>' +
-          '<p><b>贴条罚金</b>：前 10 分钟 0 罚金；10m–8h 按 <code>' + (car.model.fine8h || 0).toLocaleString('zh-CN') + ' × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ')</code> 递增；超 8h 最高 ' + (1 + FINE_CURVE.overtime) + '×。</p>' +
-          '<p><b>路人养鱼举报</b>：满 3h 可报（车主停车收益照常落袋，只扣罚金；成功冷却 <b>' + (ticketRule?.reportCooldownMinutes ?? REPORT_COOLDOWN_MINUTES) + ' 分钟</b>，早报翻车短冷却 <b>5 分钟</b>）。3–6h 早报成功率按分钟连续上涨（<b>55% → 100%</b>，每分钟 +0.25%）、罚金折算 <b>50%→100%</b>、立得 <b>15%→35% 赏金</b>；6h–8h+ 大肥鱼 <b>100% 必成</b>、现场赏金涨至 <b>35%→45%</b>，剩余至 70% 进次日全员分红池！</p>';
+          '<p><b>本车递增收益曲线（8h 封顶）</b>：<code>满产 × (' + curve.linear.toFixed(2) + 't + ' + curve.quadratic.toFixed(2) + 't²)</code>（<code>t = 分钟 / 480</code>），实时时薪从起步 <b>' + rateStart.toLocaleString('zh-CN') + '/时</b> 线性涨至第 8 小时 <b>' + rateEnd.toLocaleString('zh-CN') + '/时</b>。</p>' +
+          '<p><b>贴条罚金</b>：前 ' + safeMin + ' 分钟落位保护 0 罚金；之后至 8h 按 <code>' + (car.model.fine8h || 0).toLocaleString('zh-CN') + ' × (' + FINE_CURVE.linear + 'u + ' + FINE_CURVE.accelerated + 'u^' + FINE_CURVE.exponent + ')</code> 递增；超 8h 最高 ' + (1 + FINE_CURVE.overtime) + '×。</p>' +
+          '<p><b>路人养鱼举报</b>：本车停满 <b>' + minHStr + 'h</b> 可报（满 <b>' + fullHStr + 'h</b> 为大肥鱼 100% 必成；车主停车收益照常落袋，只扣罚金；成功冷却 <b>' + (ticketRule?.reportCooldownMinutes ?? REPORT_COOLDOWN_MINUTES) + ' 分钟</b>，早报翻车短冷却 <b>5 分钟</b>）。早报期成功率按分钟连续上涨（<b>55% → 100%</b>）、罚金折算 <b>50%→100%</b>、立得 <b>15%→35% 赏金</b>；大肥鱼现场赏金涨至 <b>35%→45%</b>，剩余至 70% 进次日全员分红池！</p>';
       } else {
         formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
       }

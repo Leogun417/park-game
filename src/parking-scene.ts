@@ -1,4 +1,4 @@
-import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds, slotMultiplier } from './shared/economy.js';
+import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds, safeParkMinutes, slotMultiplier } from './shared/economy.js';
 
 export interface VehicleModel {
   name: string;
@@ -186,7 +186,7 @@ export class ParkingScene {
         return { text: '🛡️金牌护盾', short: '🛡️护盾', kind: 'safe' };
       }
       const isForeign = Boolean(currentUserId && slot.ownerId === currentUserId && car.playerId !== currentUserId);
-      if (isForeign && parkedMs < 10 * 60 * 1000) return { text: '落位保护', short: '保护', kind: 'safe' };
+      if (isForeign && parkedMs < safeParkMinutes(car.model.style) * MINUTE_MS) return { text: '落位保护', short: '保护', kind: 'safe' };
       if (isForeign) return { text: '可贴条', short: '可贴', kind: 'alert' };
       const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
         car.playerId !== currentUserId && car.parkedAt);

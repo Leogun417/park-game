@@ -24,11 +24,20 @@ export function createNoticesUi({
   }
 
   function renderReleaseSections(rel: Release) {
-    return (rel.sections || []).map(sec =>
+    const summaryHtml = (rel.sections || []).map(sec =>
       '<div class="release-section"><h3>' + esc(sec.heading) + '</h3><ul>' +
       (sec.items || []).map(line => '<li>' + esc(line) + '</li>').join('') +
       '</ul></div>'
     ).join('');
+    const detailsHtml = (rel.details || []).length
+      ? '<div class="release-details">' +
+        (rel.details || []).map(box =>
+          '<details class="release-detail-box"><summary>' + esc(box.title) + '</summary><ul>' +
+          (box.items || []).map(line => '<li>' + esc(line) + '</li>').join('') +
+          '</ul></details>'
+        ).join('') + '</div>'
+      : '';
+    return summaryHtml + detailsHtml;
   }
 
   function openAnnouncementModal(rel: Release | null, history: Release[] = [], options: { markSeenOnClose?: boolean; onAfterClose?: () => void } = {}) {

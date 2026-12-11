@@ -3,6 +3,7 @@ export const BOOST_BPS = 10_000;
 export const CAP_MINUTES = 480;
 export const OVERTIME_CAP_MINUTES = 720;
 export const SAFE_PARK_MINUTES = 10;
+export const SAFE_PARK_BALANCED_MINUTES = 20;
 export const PRIME_SLOT_INDEX = 0;
 export const PRIME_SLOT_MULTIPLIER = 1.15;
 export const HOTSPOT_MULTIPLIER = 1.25;
@@ -10,9 +11,14 @@ export const TICKET_DAILY_FULL_LIMIT = 6;
 export const TICKET_HOST_SHARE = 0.85;
 export const TICKET_EXTRA_SHARE = 0.15;
 export const INCOME_CURVE = { linear: 0.70, quadratic: 0.30 } as const;
+export const STYLE_INCOME_CURVES = {
+  S: { linear: 0.70, quadratic: 0.30 },
+  B: { linear: 0.85, quadratic: 0.15 },
+  A: { linear: 0.55, quadratic: 0.45 }
+} as const;
 export const FINE_CURVE = { linear: 0.18, accelerated: 0.82, exponent: 2.4, overtime: 0.35 } as const;
 export const REPORT_MIN_MINUTES = 180;
-export const REPORT_STEADY_BONUS_MINUTES = 90;
+export const REPORT_STEADY_BONUS_MINUTES = 60;
 export const REPORT_QUIET_SLOT_BONUS_MINUTES = 60;
 export const REPORT_QUIET_SLOT_RADAR_MINUTES = 300;
 export const REPORT_FULL_FINE_MINUTES = 360;
@@ -38,29 +44,42 @@ export function parkingBoostBps(multiplier: number, bonusPct: number): number {
   return Math.round(BOOST_BPS * (1 + bonusPct / 100) * multiplier);
 }
 
-export function parkingIncomeAt(inc8h: number, boostBps: number, minutes: number): number {
+export function incomeCurveForStyle(style?: string): { readonly linear: number; readonly quadratic: number } {
+  if (style === 'B') return STYLE_INCOME_CURVES.B;
+  if (style === 'A') return STYLE_INCOME_CURVES.A;
+  return STYLE_INCOME_CURVES.S;
+}
+
+export function safeParkMinutes(style?: string): number {
+  return style === 'B' ? SAFE_PARK_BALANCED_MINUTES : SAFE_PARK_MINUTES;
+}
+
+export function parkingIncomeAt(inc8h: number, boostBps: number, minutes: number, style?: string): number {
   const elapsed = Math.max(0, Math.min(CAP_MINUTES, Math.floor(minutes)));
   const progress = elapsed / CAP_MINUTES;
-  const share = INCOME_CURVE.linear * progress + INCOME_CURVE.quadratic * progress * progress;
+  const curve = incomeCurveForStyle(style);
+  const share = curve.linear * progress + curve.quadratic * progress * progress;
   const earned = Math.floor(inc8h * share);
   return Math.floor(earned * (boostBps / BOOST_BPS));
 }
 
-export function parkingHourlyRateAt(inc8h: number, boostBps = BOOST_BPS, minutes = 0): number {
+export function parkingHourlyRateAt(inc8h: number, boostBps = BOOST_BPS, minutes = 0, style?: string): number {
   if (boostBps <= 0 || minutes >= CAP_MINUTES) return 0;
   const clamped = Math.max(0, Math.min(CAP_MINUTES, minutes));
   const progress = clamped / CAP_MINUTES;
-  const slope = INCOME_CURVE.linear + 2 * INCOME_CURVE.quadratic * progress;
+  const curve = incomeCurveForStyle(style);
+  const slope = curve.linear + 2 * curve.quadratic * progress;
   const avgHourly = inc8h / (CAP_MINUTES / 60);
   return Math.round(avgHourly * slope * (boostBps / BOOST_BPS));
 }
 
-export function incomeCurveRates(inc8h: number, boostBps = BOOST_BPS) {
-  const total = parkingIncomeAt(inc8h, boostBps, CAP_MINUTES);
+export function incomeCurveRates(inc8h: number, boostBps = BOOST_BPS, style?: string) {
+  const total = parkingIncomeAt(inc8h, boostBps, CAP_MINUTES, style);
+  const curve = incomeCurveForStyle(style);
   const avgHourly = (inc8h / (CAP_MINUTES / 60)) * (boostBps / BOOST_BPS);
-  const start = Math.round(avgHourly * INCOME_CURVE.linear);
-  const mid = Math.round(avgHourly * (INCOME_CURVE.linear + INCOME_CURVE.quadratic));
-  const end = Math.round(avgHourly * (INCOME_CURVE.linear + 2 * INCOME_CURVE.quadratic));
+  const start = Math.round(avgHourly * curve.linear);
+  const mid = Math.round(avgHourly * (curve.linear + curve.quadratic));
+  const end = Math.round(avgHourly * (curve.linear + 2 * curve.quadratic));
   return { total, start, mid, end };
 }
 
@@ -110,15 +129,16 @@ export function reportQuote(rawFine: number, parkedMs: number, options?: { style
   };
 }
 
-export function parkingFine(fine8h: number, elapsedMs: number) {
+export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
   const parkedMs = Math.max(0, elapsedMs);
   const minutes = Math.floor(parkedMs / MINUTE_MS);
-  if (minutes < SAFE_PARK_MINUTES) {
-    const safeLeftMs = SAFE_PARK_MINUTES * MINUTE_MS - parkedMs;
-    return { amount: 0, refreshInMs: safeLeftMs, inSafeWindow: true, safeLeftMs, isOvertime: false };
+  const safeMin = safeParkMinutes(style);
+  if (minutes < safeMin) {
+    const safeLeftMs = safeMin * MINUTE_MS - parkedMs;
+    return { amount: 0, refreshInMs: safeLeftMs, inSafeWindow: true, safeLeftMs, safeMinutes: safeMin, isOvertime: false };
   }
   const isOvertime = minutes > CAP_MINUTES;
-  const normalProgress = (minutes - SAFE_PARK_MINUTES) / (CAP_MINUTES - SAFE_PARK_MINUTES);
+  const normalProgress = (minutes - safeMin) / (CAP_MINUTES - safeMin);
   const overtimeRange = OVERTIME_CAP_MINUTES - CAP_MINUTES;
   const overtimeProgress = Math.min(overtimeRange, minutes - CAP_MINUTES) / overtimeRange;
   const amount = isOvertime
@@ -126,7 +146,7 @@ export function parkingFine(fine8h: number, elapsedMs: number) {
     : Math.round(fine8h * (FINE_CURVE.linear * normalProgress +
       FINE_CURVE.accelerated * Math.pow(normalProgress, FINE_CURVE.exponent)));
   return {
-    amount, inSafeWindow: false, safeLeftMs: 0, isOvertime,
+    amount, inSafeWindow: false, safeLeftMs: 0, safeMinutes: safeMin, isOvertime,
     refreshInMs: minutes < OVERTIME_CAP_MINUTES ? MINUTE_MS - parkedMs % MINUTE_MS : null
   };
 }

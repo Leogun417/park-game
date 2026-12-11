@@ -50,9 +50,9 @@ interface GarageViewData {
 }
 
 export function carStyleDesc(style?: string): string {
-  if (style === 'S') return '🛡️ 抗揍省心：罚金 -32% · 路人举报 4.5h 起（大肥鱼 7.5h）· 收益 -7%';
-  if (style === 'A') return '⚡ 高产招恨：收益 +12% · 罚金 +32% · 路人举报 3h 起（大肥鱼 6h）';
-  return '⚖️ 昼夜通吃：收益与罚金标准 · 路人举报 3h 起（大肥鱼 6h）';
+  if (style === 'S') return '🛡️ 佛系抗揍：罚金 -38% · 路人举报 4h 起（低调位 5h）· 收益 -14%';
+  if (style === 'A') return '⚡ 后程核爆：收益 +18% · 后段 2.6× 爆发 · 罚金 +38%（宜夜挂/配道具）';
+  return '⚖️ 快充游击：前程快充（起步 0.85×）· 20 分钟落位保护 · 罚金 -5%';
 }
 
 export function tempCarBadge(car: OwnedCar): string {

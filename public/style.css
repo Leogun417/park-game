@@ -1346,6 +1346,31 @@ td .btn { padding: 4px 9px; }
   color: var(--ink);
 }
 .release-section li + li { margin-top: 4px; }
+.release-details {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+.release-detail-box {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f3f2ea;
+  border: 1px dashed #cdd2c2;
+  font-size: 12px;
+  color: var(--ink);
+}
+.release-detail-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--brand-dark);
+}
+.release-detail-box ul {
+  margin: 7px 0 2px;
+  padding-left: 17px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.release-detail-box li + li { margin-top: 3px; }
 .release-history {
   margin-top: 8px;
   font-size: 12px;

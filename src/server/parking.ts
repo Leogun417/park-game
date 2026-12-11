@@ -1,6 +1,6 @@
 import {
-  INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
-  parkingBoostBps, reportQuote, reportThresholds, slotMultiplier, ticketHostReward
+  INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
+  parkingBoostBps, reportQuote, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
 } from '../shared/economy';
 
 import type { CarRow, SlotRow } from './service-types';
@@ -215,9 +215,10 @@ export function createParkingActions({
       const leftMin = Math.max(1, Math.ceil((activeEffect.expiresAt - time) / MINUTE_MS));
       reject(409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫贴条与举报（还剩约 ' + leftMin + ' 分钟满 8h）');
     }
-    if (time - car.parkedAt < SAFE_PARK_MINUTES * MINUTE_MS) {
-      const left = Math.ceil((SAFE_PARK_MINUTES * MINUTE_MS - (time - car.parkedAt)) / MINUTE_MS);
-      reject(400, '落位保护期内（10 分钟）不可贴条，还差 ' + left + ' 分钟');
+    const safeMin = safeParkMinutes(modelOf(car).style);
+    if (time - car.parkedAt < safeMin * MINUTE_MS) {
+      const left = Math.ceil((safeMin * MINUTE_MS - (time - car.parkedAt)) / MINUTE_MS);
+      reject(400, '落位保护期内（' + safeMin + ' 分钟）不可贴条，还差 ' + left + ' 分钟');
     }
     if (slot.lastTicketAt && time - slot.lastTicketAt < limits.ticketCooldownMs) {
       const leftSec = Math.ceil((limits.ticketCooldownMs - (time - slot.lastTicketAt)) / 1000);
