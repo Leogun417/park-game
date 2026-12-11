@@ -13,9 +13,13 @@ export interface UiState {
   slot3Price: number;
   cars: GameCar[];
   slots: GameSlot[];
+  ownerCars: Record<string, GameCar[]>;
+  ticketedMeIds: string[];
+  reportedMeIds: string[];
   hotspots: ApiResponses['/api/slots']['hotspots'];
   topRival: ApiResponses['/api/me']['topRival'];
   lotCooldowns: Record<string, number>;
+  reportCooldownUntil: number;
   rank: ApiResponses['/api/leaderboard'] | null;
   ledger: ApiResponses['/api/ledger']['list'];
   messages: ApiResponses['/api/messages']['list'];
@@ -52,9 +56,13 @@ export function createUiState(): UiState {
     slot3Price: 120000,
     cars: [],
     slots: [],
+    ownerCars: {},
+    ticketedMeIds: [],
+    reportedMeIds: [],
     hotspots: [],
     topRival: null,
     lotCooldowns: {},
+    reportCooldownUntil: 0,
     rank: null,
     ledger: [],
     messages: [],

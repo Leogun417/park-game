@@ -23,11 +23,13 @@ export interface GameCar extends OwnedCar {
   boostBps: number;
   createdAt: number;
   parkedSlotId: string | null;
+  parkedAtOwnerId?: string | null;
   parkedAtOwner: string;
   parkedAtParkName: string;
   slotIndex: number | null;
   lastSlotId: string | null;
   lastParkAt: number;
+  activeShield?: { expiresAt: number } | null;
 }
 
 export interface TicketPenalty {
@@ -41,7 +43,7 @@ export interface TicketPenalty {
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
   car: (Pick<GameCar, 'id' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
-    Partial<Pick<GameCar, 'expiresAt' | 'boostBps'>> &
+    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'activeShield'>> &
     Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
 }
 
@@ -69,6 +71,7 @@ interface RankedReporter {
   rank: number;
   reports: number;
   totalFine: number;
+  totalCredit?: number;
   reward?: number;
 }
 
@@ -85,6 +88,11 @@ export interface TicketRule {
   reportMinMinutes: number;
   reportBigFishMinutes: number;
   reportEarlyRate: number;
+  reportCooldownMinutes?: number;
+  reportBigFishBonusStart?: number;
+  reportBigFishBonusMax?: number;
+  bountyMinMinutes?: number;
+  bountyInformantRate?: number;
 }
 
 export interface Release {
@@ -136,8 +144,12 @@ export interface ApiResponses {
   };
   '/api/slots': {
     slots: GameSlot[];
+    ownerCars?: Record<string, GameCar[]>;
+    ticketedMeIds?: string[];
+    reportedMeIds?: string[];
     hotspots: ParkOwner[];
     lotCooldowns: Record<string, number>;
+    reportCooldownUntil?: number;
     ticketRule: TicketRule;
   };
   '/api/leaderboard': {
@@ -160,9 +172,42 @@ export interface ApiResponses {
   '/api/park': { self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
-  '/api/report': { shielded: boolean; consolation?: number; fine: number; todayCount: number; event: MovementEvent<CarModel> };
-  '/api/ticket': { shielded: boolean; consolation?: number; isRevenge?: boolean; insured?: boolean; fine: number; hostReward: number; dailyTicketCount: number; dailyTicketLimit: number; event: MovementEvent<CarModel> };
-  '/api/items/use': { shielded?: boolean; consolation?: number; informantFee?: number; event?: MovementEvent<CarModel> };
+  '/api/report': {
+    shielded: boolean;
+    shieldActive?: boolean;
+    shieldExpiresAt?: number;
+    consolation?: number;
+    fine: number;
+    instantReward?: number;
+    instantRewardRate?: number;
+    fineRate?: number;
+    creditMultiplier?: number;
+    poolCredit?: number;
+    todayCount: number;
+    reportCooldownUntil?: number;
+    event?: MovementEvent<CarModel>;
+  };
+  '/api/ticket': {
+    shielded: boolean;
+    shieldActive?: boolean;
+    shieldExpiresAt?: number;
+    consolation?: number;
+    isRevenge?: boolean;
+    insured?: boolean;
+    fine: number;
+    hostReward: number;
+    dailyTicketCount: number;
+    dailyTicketLimit: number;
+    event?: MovementEvent<CarModel>;
+  };
+  '/api/items/use': {
+    shielded?: boolean;
+    shieldActive?: boolean;
+    shieldExpiresAt?: number;
+    consolation?: number;
+    informantFee?: number;
+    event?: MovementEvent<CarModel>;
+  };
   '/api/slots/unlock': { fee: number; coins: number };
   '/api/cars/buy': { coins: number };
   '/api/cars/sell': { coins: number; refund: number; modelName: string };

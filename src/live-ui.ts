@@ -9,9 +9,10 @@ import type { UiServices } from './ui-services.js';
 interface LiveUiOptions extends Pick<UiServices, 'state' | 'parkingScene' | 'sync' | 'toast' | 'closeModal'> {
   lots: ReturnType<typeof createLotsUi>;
   updateMovedSlot(slot: GameSlot): void;
+  renderHomeCars?: () => void;
 }
 
-export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lots, updateMovedSlot }: LiveUiOptions) {
+export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lots, updateMovedSlot, renderHomeCars }: LiveUiOptions) {
   const { scheduleRefresh } = sync;
   const { friendLots, renderParkingLot, renderFriends, openParkingLot } = lots;
 
@@ -39,7 +40,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
       });
     } else if (d.type === 'ticketed') {
       const notice = d.reason === 'shield'
-        ? d.by + ' 试图动你的「' + d.modelName + '」，已被【你知道我爸是谁吗】弹飞并平安回库！'
+        ? d.by + ' 试图动你的「' + d.modelName + '」，已触发【你知道我爸是谁吗】免疫并开启金牌护盾至 8h！'
         : d.reason === 'ticket' ? d.by + ' 给你的「' + d.modelName + '」贴了条，车辆已回库' : d.by;
       toast(notice +
         (d.fine ? '，罚款 −' + d.fine.toLocaleString('zh-CN') + ' 金币' : '') +
@@ -83,6 +84,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     updateMovedSlot(slot);
     const friends = friendLots();
     renderParkingLot(friends);
+    renderHomeCars?.();
     renderFriends(friends);
     return true;
   }

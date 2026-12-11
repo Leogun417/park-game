@@ -62,7 +62,8 @@ const schema = `
   CREATE TABLE reports (
     id TEXT PRIMARY KEY, reporterId TEXT NOT NULL REFERENCES players(id),
     carOwnerId TEXT NOT NULL, hostId TEXT NOT NULL, slotId TEXT,
-    createdAt INTEGER NOT NULL, fineAmount INTEGER NOT NULL DEFAULT 0
+    createdAt INTEGER NOT NULL, fineAmount INTEGER NOT NULL DEFAULT 0,
+    poolCredit INTEGER NOT NULL DEFAULT 0
   ) STRICT;
   CREATE INDEX reports_reporter ON reports(reporterId, createdAt);
   CREATE TABLE feed (
@@ -274,8 +275,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 8) throw new Error('数据库版本比当前程序更新');
-      if (version === 8) return;
+      if (version < 0 || version > 9) throw new Error('数据库版本比当前程序更新');
+      if (version === 9) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -287,7 +288,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 8');
+        connection.exec('PRAGMA user_version = 9');
         return;
       }
       if (version < 2) {
@@ -342,7 +343,11 @@ function openStore(dir) {
       if (version < 8) {
         connection.exec('ALTER TABLE cars ADD COLUMN expiresAt INTEGER NOT NULL DEFAULT 0');
       }
-      connection.exec('PRAGMA user_version = 8');
+      if (version < 9) {
+        connection.exec('ALTER TABLE reports ADD COLUMN poolCredit INTEGER NOT NULL DEFAULT 0');
+        db.run('UPDATE reports SET poolCredit = fineAmount WHERE poolCredit = 0 AND fineAmount > 0');
+      }
+      connection.exec('PRAGMA user_version = 9');
     });
     return db;
   } catch (error) {

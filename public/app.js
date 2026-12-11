@@ -39,7 +39,10 @@ const { scheduleRefresh, loadAll } = sync;
 const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails());
 const { openModal, closeModal, switchTab, syncMuteUi, updateHeader } = shell;
 
-const lotsUi = createLotsUi({ fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal });
+const lotsUi = createLotsUi({
+  fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal,
+  onLotSwitch: () => parkingUi.renderHomeCars()
+});
 const { nickAction, isActiveOther, revengeNicknames } = lotsUi;
 const communityUi = createCommunityUi({ fmt, isActiveOther, nickAction, state });
 const fleetUi = createFleetUi({ api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast });
@@ -55,7 +58,8 @@ const noticesUi = createNoticesUi({
 });
 const liveUi = createLiveUi({
   state, parkingScene, sync, toast, closeModal, lots: lotsUi,
-  updateMovedSlot: slot => parkingUi.updateMovedSlot(slot)
+  updateMovedSlot: slot => parkingUi.updateMovedSlot(slot),
+  renderHomeCars: () => parkingUi.renderHomeCars()
 });
 const parkingUi = createParkingUi({
   view: () => state, api, sync, openModal, closeModal, ...liveUi,

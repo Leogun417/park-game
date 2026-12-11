@@ -82,10 +82,10 @@
         <aside class="lot-sidebar">
           <div class="lot-side-card">
             <div class="lot-car-heading">
-              <h2>我的车辆</h2>
+              <h2 id="home-cars-title">我的车辆</h2>
               <button class="lot-link" type="button" id="unpark-all" disabled>一键回库</button>
             </div>
-            <p class="lot-car-total"><span>待结算总收益</span><span><strong id="home-car-income">0</strong> 金币</span></p>
+            <p class="lot-car-total"><span id="home-car-total-label">待结算总收益</span><span id="home-car-total-value"><strong id="home-car-income">0</strong> 金币</span></p>
             <div id="home-cars"></div>
           </div>
           <div class="lot-side-card" id="lot-messages">
@@ -112,6 +112,7 @@
           <button class="lot-link" type="button" data-friends-filter="vacancy" aria-pressed="true">空位优先</button>
           <button class="lot-link" type="button" data-friends-filter="reportable" aria-pressed="false">可举报</button>
           <button class="lot-link" type="button" data-friends-filter="revenge" aria-pressed="false">曾贴过我</button>
+          <button class="lot-link" type="button" data-friends-filter="reportedMe" aria-pressed="false">曾举报过我</button>
           <button class="lot-link" type="button" data-friends-filter="all" aria-pressed="false">全部</button>
         </div>
       </div>
@@ -133,11 +134,11 @@
           </div>
         </div>
         <details class="formula-box">
-          <summary>📐 收益与罚金算法说明（为什么前 4 小时看起来略慢？）</summary>
+          <summary>📐 连续收益曲线、罚金与举报养鱼规则说明</summary>
           <div class="formula-lines">
-            <p><b>① 车型 8h 基础满产</b>：<code>16,000 × (车价 / 32,800)^0.40 × 性格系数</code>（🛡️稳健 0.92× / ⚖️均衡 1.00× / ⚡激进 1.08×）；停入后叠加图鉴(+1%–5%)、1 号旺位(1.15×)与黄金商圈(1.25×)。</p>
-            <p><b>② 两段式收益曲线（8h 封顶）</b>：前 0–4h 产出总量的 <b>45%</b>（时薪 = 均时薪 × 0.90），满 4h 进入黄金加速产出剩余 <b>55%</b>（时薪 = 均时薪 × 1.10，比前半程快 <b>22%</b>）。前期只让出 10% 留给后半程加速，蹲越久赚越快！</p>
-            <p><b>③ 凸曲线罚金</b>：前 10 分钟保护期 0 罚金；10m–8h 按 <code>8h罚金 × (0.18u + 0.82u^2.4)</code> 递增（<code>u = 过保护期分钟 / 470</code>），前 2h 罚金不到上限的 10%，满 8h 超时滞留至 12h 最高涨至 1.35×。</p>
+            <p><b>① 车型 8h 基础满产</b>：<code>16,000 × (车价 / 32,800)^0.40 × 性格系数</code>（🛡️稳健 0.93× / ⚖️均衡 1.00× / ⚡激进 1.12×）；停入后叠加图鉴(+1%–5%)、1 号旺位(1.15×)与黄金商圈(1.25×)。</p>
+            <p><b>② 连续递增收益曲线（8h 封顶）</b>：<code>累计收益 = 满产 × (0.70t + 0.30t²)</code>（<code>t = 已停分钟 / 480</code>），实时时薪从起步 <b>0.70×</b> 线性涨至第 8 小时 <b>1.30×</b>（每多停 1 小时时薪涨 +7.5%，末段是起步的 <b>1.86 倍</b>，每多一分钟都有风险溢价！）。</p>
+            <p><b>③ 凸曲线罚金与养鱼举报</b>：前 10 分钟保护期 0 罚金；10m–8h 按 <code>8h罚金 × (0.18u + 0.82u^2.4)</code> 递增，超 8h 至 12h 最高 1.35×。路人停满 3h 可举报（车主停车收益照常落袋，只扣罚金；免费举报 <b>30 分钟冷却</b>）：3–6h 按 <b>50%→100% 罚金</b>扣罚、举报人立得 <b>15%→35% 现场赏金</b>，6h–8h+ 按 <b>100% 罚金</b>扣罚且现场赏金涨至 <b>35%→45%</b>，剩余至 70% 进入次日全员分红池（人人有份）！</p>
           </div>
         </details>
         <div id="market-cars" class="grid cols-3"></div>

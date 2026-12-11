@@ -152,22 +152,33 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
   db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, aSu7.id);
   await request('ticket', b.token, { slotId: bSlot.id, carId: aSu7.id, message: '收租了' });
 
-  // 插入 4 条今日举报记录后，由 a 发起第 5 次真实举报触发五杀动态
+  // 插入 4 条今日早期举报记录（超过 30 分钟冷却），由 a 发起第 5 次真实举报触发五杀动态
   const dCar = (await request('cars', d.token)).cars[0];
   await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
   db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
-  const now = Date.now();
+  const realDateNow = Date.now;
+  const nowStart = new Date();
+  nowStart.setHours(0, 0, 0, 0);
+  // 若恰逢午夜前 35 分钟运行，临时将时钟推至当日 12:00 以避免 30 分钟冷却跨天
+  const fakeNow = realDateNow() - nowStart.getTime() < 35 * 60000 ? nowStart.getTime() + 12 * 3600000 : realDateNow();
+  if (fakeNow !== realDateNow()) {
+    Date.now = () => fakeNow;
+    t.after(() => { Date.now = realDateNow; });
+  }
+  const preTime = fakeNow - 35 * 60000;
   for (let i = 0; i < 4; i++) {
     db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount) VALUES (?, ?, ?, ?, ?, ?, 0)',
-      'r_pre_' + i, a.player.id, d.player.id, dSlots[0].ownerId, dSlots[0].id, now - 1000);
+      'r_pre_' + i, a.player.id, d.player.id, dSlots[0].ownerId, dSlots[0].id, preTime - i * 1000);
   }
   const rep = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });
   assert.equal(rep.todayCount, 5);
   assert.equal(rep.creditsLeft, null);
-  // 每日举报已放开不限次数：第 6 次仍可正常举报
+  // 刚举报完处于 30 分钟冷却内，立即第 6 次免费举报返回 429；冷却结束后不限次数可继续举报
   db.run('DELETE FROM lot_cooldowns');
   await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
-  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
+  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', fakeNow - 8 * 60 * 60 * 1000, dCar.id);
+  await request('report', a.token, { slotId: cSlot.id, carId: dCar.id }, 429);
+  db.run('UPDATE reports SET createdAt = ? WHERE reporterId = ?', preTime, a.player.id);
   const rep6 = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });
   assert.equal(rep6.todayCount, 6);
   // 房主不可举报自家车位

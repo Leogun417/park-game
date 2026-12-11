@@ -202,7 +202,7 @@ test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', 
   assert.equal(t7.dailyTicketCount, 7);
 });
 
-test('3 小时举报门槛（3-6h 85% / 6h+ 全额）与昨日充公额 70% 加权分红', async t => {
+test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返还<=70%）与次日全员分红池', async t => {
   const { request, players: [a, b, c, d], db, adminToken, ctx } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
   const aCar = (await request('cars', a.token)).cars[0];
@@ -214,27 +214,72 @@ test('3 小时举报门槛（3-6h 85% / 6h+ 全额）与昨日充公额 70% 加�
   db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', twoHalfH, aCar.id);
   await request('report', c.token, { slotId: bSlot.id, carId: aCar.id }, 400);
 
-  // 满 3 小时（3-6h）按 85% 罚金充公
-  const fourH = Date.now() - 240 * 60 * 1000;
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', fourH, fourH, aCar.id);
+  // 恰好满 3 小时：按 50% 罚金扣罚（车主收益照常落袋），举报人立得 15% 现场赏金并触发 30 分钟个人冷却
+  const threeH = Date.now() - 180 * 60 * 1000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', threeH, threeH, aCar.id);
+  const raw3h = (await request('slots', c.token)).slots.find(s => s.id === bSlot.id).car.ticketPenalty.amount;
+  const cWalletBefore3 = (await request('me', c.token)).player.coins;
   const r3 = await request('report', c.token, { slotId: bSlot.id, carId: aCar.id });
   assert.equal(r3.isBigFish, false);
-  assert.ok(r3.fine > 0);
+  assert.equal(r3.fine, Math.round(raw3h * 0.50));
+  assert.equal(r3.instantReward, Math.floor(r3.fine * 0.15));
+  assert.equal((await request('me', c.token)).player.coins, cWalletBefore3 + r3.instantReward);
+  assert.equal(r3.creditMultiplier, 1);
+  assert.ok(r3.reportCooldownUntil > Date.now());
+  // 校验单次举报 现场赏金 + 次日入池 <= 70%（严格 30% 永久销毁）
+  const r3Row = db.get('SELECT fineAmount FROM reports WHERE reporterId = ?', c.player.id);
+  assert.ok(r3.instantReward + Math.floor(r3Row.fineAmount * 0.70) <= Math.floor(r3.fine * 0.70));
 
-  // 验证昨日充公额 70% 按 Top 5 贡献加权分红（零印钞）
+  // 冷却内再次免费举报返回 429
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
+  const eightH = Date.now() - 480 * 60 * 1000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightH, eightH, aCar.id);
+  await request('report', c.token, { slotId: bSlot.id, carId: aCar.id }, 429);
+
+  // D（未在冷却中）举报 8h 大肥鱼：100% 全额罚金扣罚，当场立得 45% 赏金 + 1.50× 贡献权重
+  const dWalletBefore8 = (await request('me', d.token)).player.coins;
+  const r8 = await request('report', d.token, { slotId: bSlot.id, carId: aCar.id });
+  assert.equal(r8.isBigFish, true);
+  assert.equal(r8.fine, 8640);
+  assert.equal(r8.instantReward, Math.floor(8640 * 0.45));
+  assert.equal((await request('me', d.token)).player.coins, dWalletBefore8 + r8.instantReward);
+  assert.equal(r8.creditMultiplier, 1.5);
+  const r8Row = db.get('SELECT fineAmount, poolCredit FROM reports WHERE reporterId = ?', d.player.id);
+  assert.ok(r8.instantReward + Math.floor(r8Row.fineAmount * 0.70) <= Math.floor(r8.fine * 0.70));
+  assert.equal(r8Row.poolCredit, Math.round(r8Row.fineAmount * 1.5));
+
+  // /api/slots 返回 ownerCars 与 reportedMeIds（A 能看到 C 和 D 曾举报过自己）
+  const slotsA = await request('slots', a.token);
+  assert.ok(Array.isArray(slotsA.ownerCars[a.player.id]));
+  assert.ok(slotsA.reportedMeIds.includes(c.player.id));
+  assert.ok(slotsA.reportedMeIds.includes(d.player.id));
+
+  // 验证次日全员分红池：超过 5 人参与时，第 6 名参与者同样能按权重分红（不再限制前 5）
+  const { codes: extraCodes } = await request('admin/invites', adminToken, { count: 4 });
+  const extraPlayers = [];
+  for (const [i, inviteCode] of extraCodes.entries()) {
+    extraPlayers.push(await request('auth/register', null, { inviteCode, username: '分' + i, pin: '1234' }));
+  }
+  const allReporters = [c, d, ...extraPlayers]; // 共 6 位参与者
   const yesterdayTs = Date.now() - 24 * 60 * 60 * 1000;
   db.run("DELETE FROM meta WHERE key = 'reportRewardDay'");
-  db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    'ry1', c.player.id, a.player.id, b.player.id, bSlot.id, yesterdayTs, 30000);
-  db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    'ry2', d.player.id, a.player.id, b.player.id, bSlot.id, yesterdayTs, 10000);
+  // 第 1 人权重 30000，其余 5 人各 10000（实际 fineAmount 均为 10000，合计 60000 → 70% 奖池 = 42000）
+  allReporters.forEach((p, idx) => {
+    const credit = idx === 0 ? 30000 : 10000;
+    db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'ry_' + idx, p.player.id, a.player.id, b.player.id, bSlot.id, yesterdayTs, 10000, credit);
+  });
 
-  const cBefore = (await request('me', c.token)).player.coins;
-  const dBefore = (await request('me', d.token)).player.coins;
+  const beforeMap = new Map();
+  for (const p of allReporters) {
+    beforeMap.set(p.player.id, (await request('me', p.token)).player.coins);
+  }
   vm.runInContext('settleReportRewards(Date.now())', ctx);
-  const cAfter = (await request('me', c.token)).player.coins;
-  const dAfter = (await request('me', d.token)).player.coins;
-  // 总充公 40000 -> 70% 可分配 28000 -> C 占 3/4 = 21000，D 占 1/4 = 7000
-  assert.equal(cAfter - cBefore, 21000);
-  assert.equal(dAfter - dBefore, 7000);
+  // 总权重 = 30000 + 5*10000 = 80000，奖池 42000 → 第 1 名得 15750，第 2–6 名（含第 6 名！）每人各得 5250
+  assert.equal((await request('me', allReporters[0].token)).player.coins - beforeMap.get(allReporters[0].player.id), 15750);
+  for (let i = 1; i < allReporters.length; i++) {
+    const p = allReporters[i];
+    assert.equal((await request('me', p.token)).player.coins - beforeMap.get(p.player.id), 5250);
+  }
 });

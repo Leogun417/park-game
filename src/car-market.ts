@@ -1,6 +1,6 @@
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 import type { CarModel, OwnedCar } from './garage.js';
-import { incomePhaseRates } from './shared/economy.js';
+import { incomeCurveRates } from './shared/economy.js';
 
 export type MarketFilter = 'all' | 'available' | 'unavailable';
 
@@ -33,12 +33,12 @@ export function renderMarketCars({
       ? '<button type="button" class="btn primary" data-buy="' + esc(m.id) + '">购买</button>'
       : '<span class="market-unavailable">' + reasons.join(' · ') + '</span>';
     const inc8h = m.inc8h || m.maxIncome;
-    const { early: r1, late: r2 } = incomePhaseRates(inc8h);
+    const { start: rStart, end: rEnd } = incomeCurveRates(inc8h);
     cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
       '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
-      '<div class="sub">时薪：前 4h ' + r1.toLocaleString('zh-CN') + '/时 → 后 4h ' + r2.toLocaleString('zh-CN') + '/时</div>' +
+      '<div class="sub">递增时薪：起步 ' + rStart.toLocaleString('zh-CN') + '/时 → 8h 满速 ' + rEnd.toLocaleString('zh-CN') + '/时</div>' +
       '<div class="sub">8h 贴条罚金上限 ' + (m.fine8h || 0).toLocaleString('zh-CN') + '（' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%） · 回收 ' +
       Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
       '<div class="actions"><span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +

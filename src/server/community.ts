@@ -18,41 +18,42 @@ export function createCommunity(services: Pick<GameServices,
     if (last === yKey) return;
     const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
     const yEnd = yStart + 24 * 60 * 60 * 1000;
-    const rows = db.all(`SELECT r.reporterId, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine
+    const rows = db.all(`SELECT r.reporterId, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
+      coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit
       FROM reports r JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active'
       GROUP BY r.reporterId
-      ORDER BY totalFine DESC, c DESC, min(r.createdAt) ASC LIMIT 5`, yStart, yEnd);
+      ORDER BY totalCredit DESC, totalFine DESC, c DESC, min(r.createdAt) ASC`, yStart, yEnd);
     if (!rows.length) {
       db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
       return;
     }
     const totalConfiscated = db.get(`SELECT coalesce(sum(fineAmount), 0) AS s FROM reports
       WHERE createdAt >= ? AND createdAt < ?`, yStart, yEnd).s;
-    const top5FineSum = rows.reduce((s, r) => s + r.totalFine, 0);
-    const top5CountSum = rows.reduce((s, r) => s + r.c, 0);
-    const useFineWeight = totalConfiscated > 0 && top5FineSum > 0;
-    const distributable = useFineWeight
+    const allCreditSum = rows.reduce((s, r) => s + r.totalCredit, 0);
+    const allCountSum = rows.reduce((s, r) => s + r.c, 0);
+    const useCreditWeight = totalConfiscated > 0 && allCreditSum > 0;
+    const distributable = useCreditWeight
       ? Math.max(REPORT_POOL_FLOOR, Math.floor(totalConfiscated * REPORT_POOL_RETURN_RATE))
       : REPORT_POOL_FLOOR;
 
-    const rewarded: { rank: number; username: string; nickname: string; reports: number; totalFine: number; reward: number }[] = [];
+    const rewarded: { rank: number; username: string; nickname: string; reports: number; totalFine: number; totalCredit: number; reward: number }[] = [];
     db.transaction(() => {
       rows.forEach((row, i) => {
         const p = db.get("SELECT id, username FROM players WHERE id = ? AND status = 'active'", row.reporterId);
         if (!p) return;
-        const weight = useFineWeight ? (row.totalFine / top5FineSum) : (row.c / top5CountSum);
+        const weight = useCreditWeight ? (row.totalCredit / allCreditSum) : (row.c / allCountSum);
         const reward = Math.floor(distributable * weight);
         if (reward <= 0) return;
         db.run('UPDATE players SET coins = coins + ? WHERE id = ?', reward, p.id);
         pushLedger(p.id, 'REPORT_REWARD', reward, 'daily-' + yKey, now);
-        rewarded.push({ rank: i + 1, username: p.username, nickname: p.username, reports: row.c, totalFine: row.totalFine, reward });
+        rewarded.push({ rank: i + 1, username: p.username, nickname: p.username, reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit, reward });
       });
       db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
       if (rewarded.length) {
         const top = rewarded[0];
         pushFeed('REPORT_REWARD', null, top.username, null, null,
-          `昨日举报榜揭晓：${top.username} 领跑充公贡献榜获奖 ${top.reward.toLocaleString('zh-CN')} 金币（奖池 ${distributable.toLocaleString('zh-CN')}，共 ${rewarded.length} 人分红）`, now);
+          `昨日举报分红池揭晓：${top.username} 领跑贡献榜获分红 ${top.reward.toLocaleString('zh-CN')} 金币（全员奖池 ${distributable.toLocaleString('zh-CN')}，共 ${rewarded.length} 位参与者瓜分）`, now);
       }
       trimHistory('ledger', LEDGER_MAX_ROWS);
     });
@@ -124,25 +125,29 @@ export function createCommunity(services: Pick<GameServices,
     const y = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const yStart = new Date(y.getFullYear(), y.getMonth(), y.getDate()).getTime();
     const yKey = localDayKey(y.getTime());
-    const topReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine FROM reports r
+    const topReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
+      coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit FROM reports r
       JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY r.reporterId
-      ORDER BY totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
+      ORDER BY totalCredit DESC, totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
     const rewardRows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
     const rewardMap = Object.fromEntries(rewardRows.map(row => [row.playerId, row.amount]));
     const reports = topReports.map((row, i) => ({
       id: row.id, username: row.username, nickname: row.username, rank: i + 1,
-      reports: row.c, totalFine: row.totalFine, reward: rewardMap[row.id] || 0
+      reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit, reward: rewardMap[row.id] || 0
     }));
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const todayReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine FROM reports r
+    const todayReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
+      coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit FROM reports r
       JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND p.status = 'active' GROUP BY r.reporterId
-      ORDER BY totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, todayStart).map((row, i) => ({
+      ORDER BY totalCredit DESC, totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, todayStart).map((row, i) => ({
       id: row.id, username: row.username, nickname: row.username, rank: i + 1,
-      reports: row.c, totalFine: row.totalFine
+      reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit
     }));
-    const todayPool = db.get('SELECT coalesce(sum(fineAmount), 0) AS s FROM reports WHERE createdAt >= ?', todayStart).s;
+    const todayPool = Math.floor(
+      db.get('SELECT coalesce(sum(fineAmount), 0) AS s FROM reports WHERE createdAt >= ?', todayStart).s * REPORT_POOL_RETURN_RATE
+    );
     const myReportsToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
       player.id, todayStart).c;
     return ok(res, {

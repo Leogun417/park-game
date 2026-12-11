@@ -6,16 +6,16 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     summary: '停入 1 小时内投保，被贴条或被举报时罚单直接减免 60%（不保 8h 后超时加罚），离线生效。'
   },
   {
-    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.55, period: 'week', limit: 1, bagCap: 1,
-    summary: '停入 30 分钟内激活，8 小时内被贴条或举报直接免罚并自动平安回库落袋，触发全服爆笑播报（同院 48h 限 1 次）。'
+    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.75, period: 'week', limit: 1, bagCap: 1,
+    summary: '停入 30 分钟内潜伏激活；首次被贴条或举报时免疫本次执法并开启公开金牌护盾，安全停满 8 小时（8h 后护盾自动失效；同院 48h 限 1 次）。'
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
-    summary: '专抓停满 5 小时以上的外来车，当场立刻赚取 30% 罚金作线人费（最高 3× 购价），不等次日分红；剩余充公计入贡献榜。'
+    summary: '停满 3 小时即可抓捕，无视且不触发 30 分钟举报冷却；跳过早报罚金折算按 100% 全额罚金执法，当场现赚 50% 线人费（封顶 3× 购价），剩余进入次日全员分红池。'
   },
   {
     id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,
-    summary: '往好友空车位插锥锁 2 小时并挂 24 字公开告示上朋友圈；每院最多锁 1 位、每友 24h 限被锁 1 次，1h 后可免费踢飞。'
+    summary: '往好友空车位插锥锁 2 小时并挂 24 字公开告示上朋友圈（不占用出车名额）；每院最多锁 1 位、每友 24h 限被锁 1 次，1h 后可免费踢飞。'
   }
 ];
 export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));

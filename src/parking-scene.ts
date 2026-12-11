@@ -33,6 +33,7 @@ export interface SceneSlot {
     parkedAt?: number;
     settledMinutes?: number;
     myEffect?: { type: string; expiresAt: number } | null;
+    activeShield?: { expiresAt: number } | null;
   } | null;
 }
 
@@ -180,6 +181,9 @@ export class ParkingScene {
       const car = slot.car;
       if (!car) return null;
       const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : 0;
+      if (car.activeShield && car.activeShield.expiresAt > now) {
+        return { text: '🛡️金牌护盾', short: '🛡️护盾', kind: 'safe' };
+      }
       const isForeign = Boolean(currentUserId && slot.ownerId === currentUserId && car.playerId !== currentUserId);
       if (isForeign && parkedMs < 10 * 60 * 1000) return { text: '落位保护', short: '保护', kind: 'safe' };
       if (isForeign) return { text: '可贴条', short: '可贴', kind: 'alert' };

@@ -26,6 +26,7 @@ export interface CarRow {
   factor: number;
   expiresAt: number;
   ownerUsername?: string;
+  parkedAtOwnerId?: string | null;
   parkedAtOwner?: string | null;
   parkedAtParkName?: string | null;
   slotIndex?: number | null;
@@ -104,6 +105,7 @@ type TicketPenalty = ReturnType<typeof parkingFine>;
 type CarView = Pick<CarRow, 'id' | 'playerId' | 'modelId' | 'parkedAt'> & {
   ticketPenalty?: TicketPenalty;
   myEffect?: { type: string; expiresAt: number } | null;
+  activeShield?: { expiresAt: number } | null;
 };
 type Movement = Omit<MovementEvent<CarModel>, 'by' | 'message'>;
 
@@ -124,6 +126,7 @@ export interface GameServices {
   FLEET_EXPANSIONS: Readonly<Record<number, Expansion>>;
   BASE_INC8H_ANCHOR: number;
   BASE_RATE: number;
+  BOUNTY_INFORMANT_SHARE: number;
   BOUNTY_MIN_PARKED_MS: number;
   CAP_MINUTES: number;
   CONE_DURATION_MS: number;
@@ -142,6 +145,7 @@ export interface GameServices {
   PRIME_SLOT_INDEX: number;
   PRIME_SLOT_MULTIPLIER: number;
   REPORT_BIG_FISH_MS: number;
+  REPORT_COOLDOWN_MS: number;
   REPORT_EARLY_FINE_RATE: number;
   REPORT_MIN_PARKED: number;
   REPORT_POOL_FLOOR: number;

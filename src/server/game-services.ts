@@ -68,7 +68,9 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
       messagesMaxRows: rules.MESSAGES_MAX_ROWS,
       reportMinParkedMs: rules.REPORT_MIN_PARKED,
       reportBigFishMs: rules.REPORT_BIG_FISH_MS,
+      reportCooldownMs: rules.REPORT_COOLDOWN_MS,
       reportEarlyFineRate: rules.REPORT_EARLY_FINE_RATE,
+      reportPoolReturnRate: rules.REPORT_POOL_RETURN_RATE,
       reportStreakMilestone: rules.REPORT_STREAK_MILESTONE,
       bigFineFeedThreshold: rules.BIG_FINE_FEED_THRESHOLD
     },

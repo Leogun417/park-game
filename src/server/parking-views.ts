@@ -1,19 +1,21 @@
+import { REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
-  'CAP_MINUTES' | 'EXIT_LOT_COOLDOWN_MS' | 'HOTSPOT_COUNT' | 'HOTSPOT_MULTIPLIER' | 'HOTSPOT_REFRESH_HOUR'
-  | 'OVERTIME_CAP_MINUTES' | 'PRIME_SLOT_INDEX' | 'PRIME_SLOT_MULTIPLIER' | 'REPORT_BIG_FISH_MS'
-  | 'REPORT_EARLY_FINE_RATE' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
-  | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
-  | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
-  | 'requireUser' | 'slotMultiplier' | 'ticketPenalty'
+  'BOUNTY_INFORMANT_SHARE' | 'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'EXIT_LOT_COOLDOWN_MS' | 'HOTSPOT_COUNT'
+  | 'HOTSPOT_MULTIPLIER' | 'HOTSPOT_REFRESH_HOUR' | 'OVERTIME_CAP_MINUTES' | 'PRIME_SLOT_INDEX'
+  | 'PRIME_SLOT_MULTIPLIER' | 'REPORT_BIG_FISH_MS' | 'REPORT_COOLDOWN_MS' | 'REPORT_EARLY_FINE_RATE'
+  | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN' | 'TICKET_DAILY_FULL_LIMIT'
+  | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext' | 'crypto' | 'db'
+  | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars' | 'requireUser'
+  | 'slotMultiplier' | 'ticketPenalty'
 >) {
   const {
-    CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT, HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR,
-    OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, REPORT_BIG_FISH_MS,
-    REPORT_EARLY_FINE_RATE, REPORT_MIN_PARKED, SAFE_PARK_MINUTES, TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT,
-    TICKET_EXTRA_SHARE, TICKET_HOST_SHARE, carView, carsWithContext, crypto, db, displayParkName,
-    localDayKey, modelOf, ok, purgeExpiredCars, requireUser, slotMultiplier, ticketPenalty
+    BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
+    HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
+    REPORT_BIG_FISH_MS, REPORT_COOLDOWN_MS, REPORT_EARLY_FINE_RATE, REPORT_MIN_PARKED, SAFE_PARK_MINUTES,
+    TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT, TICKET_EXTRA_SHARE, TICKET_HOST_SHARE, carView, carsWithContext,
+    crypto, db, displayParkName, localDayKey, modelOf, ok, purgeExpiredCars, requireUser, slotMultiplier, ticketPenalty
   } = services;
 
   function hotspotDayKey(time: number) {
@@ -89,6 +91,10 @@ export function createParkingViews(services: Pick<GameServices,
         message: payload.message || '施工中，请绕行', createdAt: row.createdAt, expiresAt: row.expiresAt
       });
     }
+    const activeShields = new Map<string, { expiresAt: number }>();
+    for (const row of db.all("SELECT targetId, expiresAt FROM active_effects WHERE scopeType = 'car' AND effectType = 'SHIELD_ACTIVE' AND expiresAt > ?", time)) {
+      activeShields.set(row.targetId, { expiresAt: row.expiresAt });
+    }
     const myCarEffects = new Map();
     if (viewerId) {
       for (const row of db.all("SELECT targetId, effectType, expiresAt FROM active_effects WHERE scopeType = 'car' AND ownerId = ? AND expiresAt > ?", viewerId, time)) {
@@ -100,8 +106,11 @@ export function createParkingViews(services: Pick<GameServices,
       .map(slot => {
         const car = parked.get(slot.id) || null;
         if (car && car.playerId !== slot.ownerId) car.ticketPenalty = ticketPenalty(car, time);
-        if (car && viewerId && car.playerId === viewerId) {
-          car.myEffect = myCarEffects.get(car.id) || null;
+        if (car) {
+          car.activeShield = activeShields.get(car.id) || null;
+          if (viewerId && car.playerId === viewerId) {
+            car.myEffect = myCarEffects.get(car.id) || null;
+          }
         }
         const isHotspot = hSet.has(slot.ownerId);
         const isPrime = slot.index === PRIME_SLOT_INDEX;
@@ -130,16 +139,60 @@ export function createParkingViews(services: Pick<GameServices,
       a.ownerUsername.localeCompare(b.ownerUsername, 'zh') || a.index - b.index);
     const cooldownRows = db.all('SELECT hostId, untilAt FROM lot_cooldowns WHERE playerId = ? AND untilAt > ?', player.id, time);
     const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
+    const lastReportAt = db.get<{ lastAt: number | null }>(
+      "SELECT max(createdAt) AS lastAt FROM reports WHERE reporterId = ? AND id NOT LIKE 'rb_%'",
+      player.id
+    )?.lastAt ?? 0;
+    const reportCooldownUntil = lastReportAt && lastReportAt + REPORT_COOLDOWN_MS > time
+      ? lastReportAt + REPORT_COOLDOWN_MS : 0;
+
+    // 汇总每位玩家的车辆公开动态（不暴露私密道具），用于拜访对方车场时快速定位其车辆
+    const activeShields = new Map<string, { expiresAt: number }>();
+    for (const row of db.all("SELECT targetId, expiresAt FROM active_effects WHERE scopeType = 'car' AND effectType = 'SHIELD_ACTIVE' AND expiresAt > ?", time)) {
+      activeShields.set(row.targetId, { expiresAt: row.expiresAt });
+    }
+    const ownerCars: Record<string, ReturnType<typeof carView>[]> = {};
+    for (const row of db.all(carsWithContext + " WHERE owner.status = 'active' ORDER BY c.parkedSlotId IS NULL, c.parkedAt ASC, c.createdAt ASC")) {
+      const view = carView(row);
+      view.activeShield = activeShields.get(row.id) || null;
+      if (!ownerCars[row.playerId]) ownerCars[row.playerId] = [];
+      ownerCars[row.playerId].push(view);
+    }
+
+    // 精准统计「曾贴过我」与「曾举报过我」的好友 ID（不截断在最近 100 条流水）
+    const ticketedMeIds = db.all<{ id: string }>(`SELECT DISTINCT p.id FROM ledger l
+      JOIN players p ON p.username = l.counterpartyNickname AND p.status = 'active'
+      WHERE l.playerId = ? AND l.type = 'TICKET_FINE' AND l.amount < 0 AND p.id != ?`, player.id, player.id)
+      .map(r => r.id);
+    const reportedMeSet = new Set<string>();
+    for (const r of db.all<{ id: string }>(`SELECT DISTINCT r.reporterId AS id FROM reports r
+      JOIN players p ON p.id = r.reporterId AND p.status = 'active'
+      WHERE r.carOwnerId = ? AND r.reporterId != ?`, player.id, player.id)) {
+      reportedMeSet.add(r.id);
+    }
+    for (const r of db.all<{ id: string }>(`SELECT DISTINCT p.id FROM ledger l
+      JOIN players p ON p.username = l.counterpartyNickname AND p.status = 'active'
+      WHERE l.playerId = ? AND l.type = 'REPORT_FINE' AND l.amount < 0 AND p.id != ?`, player.id, player.id)) {
+      reportedMeSet.add(r.id);
+    }
+    const reportedMeIds = [...reportedMeSet];
+
     return ok(res, {
-      slots, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER, primeSlotMultiplier: PRIME_SLOT_MULTIPLIER,
-      lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      slots, ownerCars, ticketedMeIds, reportedMeIds, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER,
+      primeSlotMultiplier: PRIME_SLOT_MULTIPLIER, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      reportCooldownUntil,
       ticketRule: {
         safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,
         hostShare: TICKET_HOST_SHARE, extraShare: TICKET_EXTRA_SHARE,
         dailyFullLimit: TICKET_DAILY_FULL_LIMIT, cooldownSec: Math.round(TICKET_COOLDOWN / 1000),
         reportMinMinutes: Math.round(REPORT_MIN_PARKED / 60000),
         reportBigFishMinutes: Math.round(REPORT_BIG_FISH_MS / 60000),
-        reportEarlyRate: REPORT_EARLY_FINE_RATE
+        reportEarlyRate: REPORT_EARLY_FINE_RATE,
+        reportCooldownMinutes: Math.round(REPORT_COOLDOWN_MS / 60000),
+        reportBigFishBonusStart: REPORT_BIG_FISH_BONUS_START,
+        reportBigFishBonusMax: REPORT_BIG_FISH_BONUS_MAX,
+        bountyMinMinutes: Math.round(BOUNTY_MIN_PARKED_MS / 60000),
+        bountyInformantRate: BOUNTY_INFORMANT_SHARE
       }
     });
   }

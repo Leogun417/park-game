@@ -4,17 +4,65 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const economy = require('../runtime/shared/economy');
 
-test('停车预览与结算共用分段收益、车位倍率和整数舍入', async () => {
+test('停车预览与结算共用连续递增收益曲线、车位倍率和整数舍入', async () => {
   const browser = await import('../public/generated/shared/economy.js');
   const boost = economy.parkingBoostBps(economy.slotMultiplier(true, true), 2);
   assert.equal(boost, 14663);
-  const minutes = [0, 239, 240, 241, 479, 480, 481];
-  const expected = [0, 10513, 10557, 10610, 23406, 23460, 23460];
+  const minutes = [0, 60, 180, 240, 360, 480, 481];
   for (const api of [economy, browser]) {
-    assert.deepEqual(minutes.map(elapsed => api.parkingIncomeAt(16000, boost, elapsed)), expected);
+    const vals = minutes.map(elapsed => api.parkingIncomeAt(16000, boost, elapsed));
+    assert.equal(vals[0], 0);
+    assert.equal(vals[5], 23460);
+    assert.equal(vals[6], 23460);
+    // 严格单调递增，且每小时增量严格凸递增（后小时赚得比前小时多）
+    const h0 = api.parkingIncomeAt(16000, boost, 0);
+    const h1 = api.parkingIncomeAt(16000, boost, 60);
+    const h4 = api.parkingIncomeAt(16000, boost, 240);
+    const h5 = api.parkingIncomeAt(16000, boost, 300);
+    const h7 = api.parkingIncomeAt(16000, boost, 420);
+    const h8 = api.parkingIncomeAt(16000, boost, 480);
+    assert.ok(h1 - h0 < h5 - h4 && h5 - h4 < h8 - h7);
     assert.equal(api.parkingIncomeAt(16000, 0, 480), 0);
-    assert.equal(api.incomePhaseRates(16000, boost).total, expected.at(-1));
+    const rates = api.incomeCurveRates(16000, boost);
+    assert.equal(rates.total, 23460);
+    assert.ok(rates.start < rates.mid && rates.mid < rates.end);
+    assert.equal(api.parkingHourlyRateAt(16000, boost, 0), rates.start);
+    assert.equal(api.parkingHourlyRateAt(16000, boost, 480), 0);
   }
+});
+
+test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', () => {
+  const q2h = economy.reportQuote(10000, 120 * economy.MINUTE_MS);
+  assert.equal(q2h.reportable, false);
+
+  const q3h = economy.reportQuote(10000, 180 * economy.MINUTE_MS);
+  assert.equal(q3h.reportable, true);
+  assert.equal(q3h.fineRate, 0.5);
+  assert.equal(q3h.fine, 5000);
+  assert.equal(q3h.instantRewardRate, 0.15);
+  assert.equal(q3h.instantReward, 750);
+  assert.equal(q3h.creditMultiplier, 1);
+
+  const q45h = economy.reportQuote(10000, 270 * economy.MINUTE_MS);
+  assert.equal(q45h.fineRate, 0.75);
+  assert.equal(q45h.fine, 7500);
+  assert.equal(q45h.instantRewardRate, 0.25);
+  assert.equal(q45h.instantReward, 1875);
+
+  const q6h = economy.reportQuote(10000, 360 * economy.MINUTE_MS);
+  assert.equal(q6h.isBigFish, true);
+  assert.equal(q6h.fineRate, 1);
+  assert.equal(q6h.fine, 10000);
+  assert.equal(q6h.instantRewardRate, 0.35);
+  assert.equal(q6h.instantReward, 3500);
+  assert.equal(q6h.creditMultiplier, 1.15);
+  assert.equal(q6h.poolCredit, 11500);
+
+  const q8h = economy.reportQuote(10000, 480 * economy.MINUTE_MS);
+  assert.equal(q8h.instantRewardRate, 0.45);
+  assert.equal(q8h.instantReward, 4500);
+  assert.equal(q8h.creditMultiplier, 1.5);
+  assert.equal(q8h.poolCredit, 15000);
 });
 
 test('罚金跨越保护期、收益封顶时间和超时上限', () => {

@@ -18,6 +18,7 @@ export interface FriendLot {
   isHotspot: boolean;
   isTopRival: boolean;
   isRevenge: boolean;
+  isReportedMe: boolean;
 }
 
 export interface UiServices {

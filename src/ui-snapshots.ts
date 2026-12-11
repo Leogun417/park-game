@@ -31,8 +31,12 @@ export function createSnapshotRenderer(state: UiState, {
     state.sellRefundRate = fleet.sellRefundRate || 0.6;
     state.slot3Price = fleet.slot3Price || 120000;
     state.slots = lots.slots;
+    state.ownerCars = lots.ownerCars || {};
+    state.ticketedMeIds = lots.ticketedMeIds || [];
+    state.reportedMeIds = lots.reportedMeIds || [];
     state.hotspots = lots.hotspots || [];
     state.lotCooldowns = lots.lotCooldowns || {};
+    state.reportCooldownUntil = lots.reportCooldownUntil || 0;
     state.ticketRule = lots.ticketRule;
     updateParkingView(state.slots, state.ticketRule);
     updateHeader();

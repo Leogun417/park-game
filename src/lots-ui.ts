@@ -7,10 +7,10 @@ import type { GameSlot } from './game-api.js';
 import type { FriendLot } from './ui-services.js';
 
 export function createLotsUi({
-  fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal
+  fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal, onLotSwitch
 }: Pick<UiServices,
   'fmt' | 'parkingScene' | 'scheduleRefresh' | 'state' | 'switchTab' | 'toast' | 'closeModal'
->) {
+> & { onLotSwitch?: () => void }) {
   function playerNameToId(username: string | null) {
     if (!username) return '';
     const slot = state.slots.find(s => (s.ownerUsername || s.ownerNickname) === username);
@@ -28,16 +28,35 @@ export function createLotsUi({
   }
 
   function isSlotReportable(slot: GameSlot) {
+    const now = Date.now();
     const minMs = (state.ticketRule?.reportMinMinutes ?? 180) * 60000;
-    return Boolean(slot?.car && slot.ownerId !== state.me?.id && slot.car.playerId !== state.me?.id &&
-      slot.car.parkedAt && Date.now() - slot.car.parkedAt >= minMs);
+    if (!slot?.car || slot.ownerId === state.me?.id || slot.car.playerId === state.me?.id || !slot.car.parkedAt) {
+      return false;
+    }
+    if (slot.car.activeShield && slot.car.activeShield.expiresAt > now) return false;
+    return now - slot.car.parkedAt >= minMs;
   }
 
   function revengeNicknames() {
     const set = new Set<string>();
+    const ticketedIds = new Set(state.ticketedMeIds || []);
+    for (const s of state.slots) {
+      if (ticketedIds.has(s.ownerId)) set.add(s.ownerUsername || s.ownerNickname);
+    }
     for (const l of state.ledger) {
-      if ((l.type === 'TICKET_FINE' || l.type === 'REPORT_FINE') && l.amount < 0 && l.counterpartyNickname) {
+      if (l.type === 'TICKET_FINE' && l.amount < 0 && l.counterpartyNickname) {
         set.add(l.counterpartyNickname);
+      }
+    }
+    return set;
+  }
+
+  function reportedMeIdSet() {
+    const set = new Set<string>(state.reportedMeIds || []);
+    for (const l of state.ledger) {
+      if (l.type === 'REPORT_FINE' && l.amount < 0 && l.counterpartyNickname) {
+        const id = playerNameToId(l.counterpartyNickname);
+        if (id) set.add(id);
       }
     }
     return set;
@@ -58,6 +77,7 @@ export function createLotsUi({
       !matchMedia('(prefers-reduced-motion: reduce)').matches;
     state.activeLotOwnerId = ownerId;
     renderParkingLot(friendLots());
+    onLotSwitch?.();
     switchTab('home');
     centerActiveFriendThumbnail(animateThumbnail ? 'smooth' : 'instant');
   }
@@ -169,6 +189,7 @@ export function createLotsUi({
       grouped.get(slot.ownerId)!.push(slot);
     }
     const revenge = revengeNicknames();
+    const reportedMe = reportedMeIdSet();
     return Array.from(grouped, ([id, spots]) => {
       spots.sort((a, b) => a.index - b.index);
       const name = spots[0].ownerUsername || spots[0].ownerNickname;
@@ -181,7 +202,10 @@ export function createLotsUi({
       const reportable = spots.filter(isSlotReportable).length;
       const isHotspot = spots.some(s => s.isHotspot);
       const isTopRival = Boolean(state.topRival && state.topRival.id === id);
-      return { id, name, parkName, displayParkName, initial, spots, available, primeVacant, myParked, reportable, isHotspot, isTopRival, isRevenge: revenge.has(name) };
+      return {
+        id, name, parkName, displayParkName, initial, spots, available, primeVacant, myParked,
+        reportable, isHotspot, isTopRival, isRevenge: revenge.has(name), isReportedMe: reportedMe.has(id)
+      };
     });
   }
 
@@ -214,6 +238,7 @@ export function createLotsUi({
     let items = [...allFriends];
     if (state.friendsFilter === 'reportable') items = items.filter(f => f.reportable > 0);
     else if (state.friendsFilter === 'revenge') items = items.filter(f => f.isRevenge);
+    else if (state.friendsFilter === 'reportedMe') items = items.filter(f => f.isReportedMe);
 
     if (state.friendsFilter === 'vacancy') {
       items.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot) || b.available - a.available || b.reportable - a.reportable || a.name.localeCompare(b.name, 'zh'));
@@ -221,6 +246,8 @@ export function createLotsUi({
       items.sort((a, b) => b.reportable - a.reportable || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
     } else if (state.friendsFilter === 'revenge') {
       items.sort((a, b) => Number(b.isTopRival) - Number(a.isTopRival) || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
+    } else if (state.friendsFilter === 'reportedMe') {
+      items.sort((a, b) => b.reportable - a.reportable || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
     } else {
       items.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot) || a.name.localeCompare(b.name, 'zh'));
     }
@@ -228,10 +255,12 @@ export function createLotsUi({
     $('#friends-count').textContent = items.length + ' / ' + allFriends.length + ' 位朋友';
     if (!items.length) {
       const msg = state.friendsFilter === 'reportable'
-        ? '暂无可举报车辆的好友（需停满 3 小时）'
+        ? '暂无可举报车辆的好友（需停满 3 小时且无金牌护盾）'
         : state.friendsFilter === 'revenge'
-          ? '近期流水中没有贴过你或举报过你的好友'
-          : '暂无符合条件的朋友';
+          ? '还没有贴过你条的好友'
+          : state.friendsFilter === 'reportedMe'
+            ? '还没有举报过你的好友'
+            : '暂无符合条件的朋友';
       list.innerHTML = '<p class="friends-empty">' + msg + '</p>';
       return;
     }
@@ -245,6 +274,7 @@ export function createLotsUi({
       if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
       if (f.reportable) tags.push('<span class="badge warn">可举报 ' + f.reportable + '</span>');
       if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
+      if (f.isReportedMe) tags.push('<span class="badge warn">曾举报过我</span>');
       const statuses = f.spots.map(s => {
         const canReport = isSlotReportable(s);
         const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
