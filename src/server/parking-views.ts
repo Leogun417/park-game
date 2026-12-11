@@ -195,17 +195,31 @@ export function createParkingViews(services: Pick<GameServices,
     )?.expiresAt ?? 0;
     const reportCooldownUntil = Math.max(successCdUntil, failCdUntil);
 
-    // 汇总每位玩家的车辆公开动态（不暴露私密道具），用于拜访对方车场时快速定位其车辆
+    // 汇总每位玩家的车辆公开动态（精简载荷不重复传完整 model 字典，不暴露私密道具）
     const activeShields = new Map<string, { expiresAt: number }>();
     for (const row of db.all("SELECT targetId, expiresAt FROM active_effects WHERE scopeType = 'car' AND effectType = 'SHIELD_ACTIVE' AND expiresAt > ?", time)) {
       activeShields.set(row.targetId, { expiresAt: row.expiresAt });
     }
-    const ownerCars: Record<string, ReturnType<typeof carView>[]> = {};
+    const ownerCars: Record<string, object[]> = {};
     for (const row of db.all(carsWithContext + " WHERE owner.status = 'active' ORDER BY c.parkedSlotId IS NULL, c.parkedAt ASC, c.createdAt ASC")) {
-      const view = carView(row);
-      view.activeShield = activeShields.get(row.id) || null;
+      const m = modelOf(row);
+      const boost = (row.factor || 0) / 10000;
+      const lean = {
+        id: row.id, playerId: row.playerId, modelId: row.modelId,
+        status: row.parkedSlotId ? 'PARKED' : 'IDLE',
+        parkedSlotId: row.parkedSlotId || null,
+        parkedAtOwnerId: row.parkedAtOwnerId || null,
+        parkedAtOwner: row.parkedAtOwner || '',
+        slotIndex: row.slotIndex ?? null,
+        accruedCoin: row.accruedCoin,
+        settledMinutes: row.settledMinutes,
+        factor: row.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
+        parkedAt: row.parkedAt,
+        expiresAt: row.expiresAt || 0,
+        activeShield: activeShields.get(row.id) || null
+      };
       if (!ownerCars[row.playerId]) ownerCars[row.playerId] = [];
-      ownerCars[row.playerId].push(view);
+      ownerCars[row.playerId].push(lean);
     }
 
     // 精准统计「曾贴过我」与「曾举报过我」的好友 ID（不截断在最近 100 条流水）

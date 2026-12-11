@@ -136,6 +136,14 @@ export interface ApiResponses {
   '/api/me/username': { player: GamePlayer };
   '/api/me/park-name': { player: GamePlayer };
   '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null };
+  '/api/bootstrap': {
+    account: ApiResponses['/api/me'];
+    fleet: ApiResponses['/api/cars'];
+    lots: ApiResponses['/api/slots'];
+    feed?: ApiResponses['/api/feed'];
+    messages?: ApiResponses['/api/messages'];
+    shop?: ApiResponses['/api/shop'];
+  };
   '/api/cars': {
     cars: GameCar[];
     models: CarModel[];
@@ -228,17 +236,20 @@ export interface CoreSnapshot {
 }
 
 export interface GameSnapshot extends CoreSnapshot {
-  rank: ApiResponses['/api/leaderboard'];
-  ledger: ApiResponses['/api/ledger'];
+  rank?: ApiResponses['/api/leaderboard'];
+  ledger?: ApiResponses['/api/ledger'];
   messages: ApiResponses['/api/messages'];
   feed: ApiResponses['/api/feed'];
-  history: ApiResponses['/api/parking-history'];
+  history?: ApiResponses['/api/parking-history'];
   shop: ApiResponses['/api/shop'];
 }
 
 interface RequestOptions { method?: string; body?: object }
 
-export function createGameApi(getTokens: () => { token: string; adminToken: string }) {
+export function createGameApi(
+  getTokens: () => { token: string; adminToken: string },
+  getExtraTabs?: () => { rank: boolean; ledger: boolean; history: boolean }
+) {
   function request<Path extends keyof ApiResponses>(path: Path, options?: RequestOptions): Promise<ApiResponses[Path]>;
   function request(path: string, options?: RequestOptions): Promise<unknown>;
   async function request(path: string, options: RequestOptions = {}): Promise<unknown> {
@@ -263,18 +274,27 @@ export function createGameApi(getTokens: () => { token: string; adminToken: stri
   }
 
   async function readCore(): Promise<CoreSnapshot> {
-    const [account, fleet, lots] = await Promise.all([
-      request('/api/me'), request('/api/cars'), request('/api/slots')
-    ]);
-    return { account, fleet, lots };
+    const d = await request('/api/bootstrap?scope=core') as ApiResponses['/api/bootstrap'];
+    return { account: d.account, fleet: d.fleet, lots: d.lots };
   }
 
   async function readAll(): Promise<GameSnapshot> {
-    const [core, rank, ledger, messages, feed, history, shop] = await Promise.all([
-      readCore(), request('/api/leaderboard'), request('/api/ledger'), request('/api/messages'),
-      request('/api/feed'), request('/api/parking-history'), request('/api/shop')
+    const extra = getExtraTabs?.() || { rank: false, ledger: false, history: false };
+    const [boot, rank, ledger, history] = await Promise.all([
+      request('/api/bootstrap'),
+      extra.rank ? request('/api/leaderboard') : Promise.resolve(undefined),
+      extra.ledger ? request('/api/ledger') : Promise.resolve(undefined),
+      extra.history ? request('/api/parking-history') : Promise.resolve(undefined)
     ]);
-    return { ...core, rank, ledger, messages, feed, history, shop };
+    return {
+      account: boot.account,
+      fleet: boot.fleet,
+      lots: boot.lots,
+      feed: boot.feed || { list: [] },
+      messages: boot.messages || { list: [] },
+      shop: boot.shop || { economyIndex: 16000, coneUnlockFee: 800, items: [] },
+      rank, ledger, history
+    };
   }
 
   return { request, readCore, readAll };

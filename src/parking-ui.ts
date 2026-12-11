@@ -9,12 +9,12 @@ import {
   PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
   TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, INCOME_CURVE, FINE_CURVE, BOUNTY_MIN_MINUTES,
   BOUNTY_INFORMANT_RATE, REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
-  incomeCurveRates, parkingHourlyRateAt, reportQuote, ticketHostReward
+  incomeCurveRates, parkingHourlyRateAt, reportQuote, reportThresholds, ticketHostReward
 } from './shared/economy.js';
 
 interface ParkingUiOptions {
   view: () => {
-    token: string; me: GamePlayer | null; cars: GameCar[]; slots: GameSlot[];
+    token: string; me: GamePlayer | null; cars: GameCar[]; models: CarModel[]; slots: GameSlot[];
     ownerCars: Record<string, GameCar[]>; activeLotOwnerId: string;
     lotCooldowns: Record<string, number>; reportCooldownUntil: number; shopState: ShopState;
   };
@@ -61,7 +61,7 @@ export function createParkingUi({
   }
 
   function renderHomeCars() {
-    const { cars, me, slots, ownerCars, activeLotOwnerId } = view();
+    const { cars, me, models, slots, ownerCars, activeLotOwnerId } = view();
     if (!me) return;
     const lotOwnerId = activeLotOwnerId || me.id;
     const isMine = lotOwnerId === me.id;
@@ -131,13 +131,19 @@ export function createParkingUi({
       Number(b.parkedAtOwnerId === me.id) - Number(a.parkedAtOwnerId === me.id) ||
       (a.parkedAt || 0) - (b.parkedAt || 0));
 
+    const modelMap = new Map(models.map(m => [m.id, m]));
     $('#home-cars').innerHTML = sortedHostCars.map(c => {
+      const carModel = c.model || modelMap.get(c.modelId) || models[0];
+      if (!carModel) return '';
       const parked = c.status === 'PARKED' && Boolean(c.parkedSlotId);
       const parkedMs = parked && c.parkedAt ? Math.max(0, now - c.parkedAt) : 0;
       const shielded = Boolean(c.activeShield && c.activeShield.expiresAt > now);
       const isInMine = parked && c.parkedAtOwnerId === me.id;
       const isInSelf = parked && c.parkedAtOwnerId === lotOwnerId;
-      const canReport = parked && !isInMine && !isInSelf && !shielded && parkedMs >= reportMinMs;
+      const hostTargetSlot = parked ? slots.find(s => s.id === c.parkedSlotId) : null;
+      const isTargetPrime = Boolean(hostTargetSlot?.isPrime ?? hostTargetSlot?.index === PRIME_SLOT_INDEX);
+      const targetMinMs = reportThresholds(carModel.style, isTargetPrime).minMinutes * MINUTE_MS;
+      const canReport = parked && !isInMine && !isInSelf && !shielded && parkedMs >= targetMinMs;
       const full = parked && isCarFull(c);
       const badges = [];
       if (isInMine) badges.push('<span class="badge warn">在我家</span>');
@@ -166,8 +172,8 @@ export function createParkingUi({
         }
       }
 
-      return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
-        '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
+      return '<div class="lot-car">' + carImg(carModel, 'lot-car-art', true) +
+        '<div class="lot-car-text"><b>' + esc(carModel.name) + tempCarBadge(c) +
         (badges.length ? ' ' + badges.join(' ') : '') + '</b><small>' + locText + '</small>' +
         subLine + '</div>' + btnHtml + '</div>';
     }).join('') || '<p class="lot-empty">对方暂无车辆</p>';
@@ -341,9 +347,9 @@ export function createParkingUi({
           : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
         : slot.ownerId === me.id ? '自家车位无收益（仍占用同时出车名额）'
           : (slot.isHotspot && isPrime ? '🔥👑 黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '×！8h 满产 ' + est8h + ratePair
-            : slot.isHotspot ? '🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×！8h 满产 ' + est8h + ratePair
+            : slot.isHotspot ? '🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×（🌿低调位防举报+1h）！8h 满产 ' + est8h + ratePair
               : isPrime ? '👑 1 号黄金旺位 ' + PRIME_SLOT_MULTIPLIER + '×！8h 满产 ' + est8h + ratePair
-                : '8h 满产 ' + est8h + ratePair);
+                : '🌿 低调位（路人举报门槛 +1h，5h 前不上可举报雷达）· 8h 满产 ' + est8h + ratePair);
     }
     updateEstimate();
     form.onchange = updateEstimate;
@@ -422,8 +428,12 @@ export function createParkingUi({
     const now = Date.now();
     const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : (car.settledMinutes ?? 0) * MINUTE_MS;
     const curRate = car.factor <= 0 || full ? 0 : parkingHourlyRateAt(baseInc8h, boostBps, parkedMs / MINUTE_MS);
-    const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * MINUTE_MS;
-    const bigFishMs = (ticketRule?.reportBigFishMinutes ?? 360) * MINUTE_MS;
+    const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+    const th = reportThresholds(car.model.style, isPrime);
+    const reportMinMs = th.minMinutes * MINUTE_MS;
+    const bigFishMs = th.fullMinutes * MINUTE_MS;
+    const minHStr = Number((th.minMinutes / 60).toFixed(1));
+    const fullHStr = Number((th.fullMinutes / 60).toFixed(1));
     const isShieldActive = Boolean(car.activeShield && car.activeShield.expiresAt > now);
     const notes = [];
     if (car.expiresAt && car.expiresAt > 0) {
@@ -437,16 +447,16 @@ export function createParkingUi({
       else notes.push('连续加速中：当前时薪 ' + curRate.toLocaleString('zh-CN') + '/时（8h 满速 ' + rateEnd.toLocaleString('zh-CN') + '/时）· 距满载还剩约 ' + fmtDuration(CAP_MINUTES * MINUTE_MS - parkedMs));
     }
     if (slot.ownerId !== car.playerId && !isShieldActive) {
+      const q = reportQuote(car.ticketPenalty?.amount || 0, parkedMs, { style: car.model.style, isPrime });
       if (parkedMs < (ticketRule?.safeMinutes ?? SAFE_PARK_MINUTES) * MINUTE_MS) {
         notes.push('10 分钟落位保护中');
       } else if (parkedMs >= bigFishMs) {
-        const q = reportQuote(car.ticketPenalty?.amount || 0, parkedMs);
-        notes.push('🐟 大肥鱼！100% 必成 · 按 100% 罚金扣罚，举报立得 ' + Math.round(q.instantRewardRate * 100) + '% 现场赏金（约 +' + q.instantReward.toLocaleString('zh-CN') + '）');
+        notes.push('🐟 大肥鱼（' + fullHStr + 'h+ 100% 必成）· 举报立得 ' + Math.round(q.instantRewardRate * 100) + '% 现场赏金（约 +' + q.instantReward.toLocaleString('zh-CN') + '）');
       } else if (parkedMs >= reportMinMs) {
-        const q = reportQuote(car.ticketPenalty?.amount || 0, parkedMs);
-        notes.push('已满 3 小时，当前早报成功率 ' + Math.round(q.successRate * 100) + '%（按 ' + Math.round(q.fineRate * 100) + '% 罚金扣罚，立得约 +' + q.instantReward.toLocaleString('zh-CN') + '）');
+        notes.push('已满 ' + minHStr + 'h，当前早报成功率 ' + Math.round(q.successRate * 100) + '%（按 ' + Math.round(q.fineRate * 100) + '% 罚金扣罚，立得约 +' + q.instantReward.toLocaleString('zh-CN') + '）');
       } else {
-        notes.push('距可被举报（3h）还剩约 ' + Math.ceil((reportMinMs - parkedMs) / MINUTE_MS) + ' 分钟');
+        const protectTag = [car.model.style === 'S' ? '🛡️稳健' : '', !isPrime ? '🌿低调位' : ''].filter(Boolean).join('+');
+        notes.push((protectTag ? protectTag + '护航 · ' : '') + '距可被举报（' + minHStr + 'h）还剩约 ' + Math.ceil((reportMinMs - parkedMs) / MINUTE_MS) + ' 分钟');
       }
     }
     $('#vehicle-detail-stats').innerHTML = '<dl class="vehicle-metrics">' +
@@ -578,7 +588,7 @@ export function createParkingUi({
         } else if (car.myEffect?.type === 'SHIELD') {
           itemBar = '<div class="detail-item-bar"><span class="badge self">👑 已潜伏激活「你知道我爸是谁吗」</span><small>首次被贴/举报自动免罚并开启金牌护盾安全停满 8h</small></div>';
         } else if (car.myEffect?.type === 'INSURE') {
-          itemBar = '<div class="detail-item-bar"><span class="badge idle">🧾 已投保「防破防违停险」</span><small>被贴/举报罚单直接减免 60%</small></div>';
+          itemBar = '<div class="detail-item-bar"><span class="badge idle">🧾 已投保「防破防违停险」</span><small>6h 前免疫路人免费举报；被贴/举报罚单直接减免 60%</small></div>';
         } else {
           const btns = [];
           const ins = shopItem('insure');
@@ -611,12 +621,15 @@ export function createParkingUi({
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +
         '<p>🛡️ 该车【你知道我爸是谁吗】金牌护盾生效中，免疫一切举报与随手拍（还剩约 ' + shieldLeftText + ' 满 8h，满 8h 后可举报）。</p></footer>';
     } else {
-      const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * MINUTE_MS;
+      const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+      const quote = reportQuote(car.ticketPenalty?.amount || 0, parkedMs, { style: car.model.style, isPrime });
+      const reportMinMs = quote.minMinutes * MINUTE_MS;
       const bountyMinMs = (ticketRule?.bountyMinMinutes ?? BOUNTY_MIN_MINUTES) * MINUTE_MS;
       const ready = parkedMs >= reportMinMs;
-      const quote = reportQuote(car.ticketPenalty?.amount || 0, parkedMs);
       const isBigFish = quote.isBigFish;
       const leftMin = Math.ceil((reportMinMs - parkedMs) / MINUTE_MS);
+      const minHStr = Number((quote.minMinutes / 60).toFixed(1));
+      const fullHStr = Number((quote.fullMinutes / 60).toFixed(1));
       const repCdUntil = view().reportCooldownUntil || 0;
       const repCdLeftMin = repCdUntil > now ? Math.max(1, Math.ceil((repCdUntil - now) / MINUTE_MS)) : 0;
       const bounty = shopItem('bounty');
@@ -624,17 +637,17 @@ export function createParkingUi({
         const estBase = car.ticketPenalty?.amount || 0;
         const rate = ticketRule?.bountyInformantRate ?? BOUNTY_INFORMANT_RATE;
         const estFee = Math.min(Math.floor(estBase * rate), Math.round((bounty.lastPaidPrice || bounty.price) * 3));
-        itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 100%必成 · 无视冷却 · 现拿' + Math.round(rate * 100) + '%）</span>' +
+        itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 100%必成 · 无视冷却与违停险 · 现拿' + Math.round(rate * 100) + '%）</span>' +
           '<button type="button" class="btn primary" id="use-bounty-btn">加急抓捕（预计线人费 +' + estFee.toLocaleString('zh-CN') + '）</button></div>';
       }
       const succPct = Math.round(quote.successRate * 100);
       const repDesc = !ready
-        ? '该车停放未满 3 小时，满 3 小时后可举报（还差约 ' + leftMin + ' 分钟）。'
+        ? '该车需停满 ' + minHStr + ' 小时才可免费举报（' + (car.model.style === 'S' ? '🛡️稳健车 +1.5h ' : '') + (!isPrime ? '🌿低调位 +1h ' : '') + '还差约 ' + leftMin + ' 分钟）。'
         : repCdLeftMin > 0
           ? '免费举报冷却中（还剩约 ' + repCdLeftMin + ' 分钟）；可用「📸 随手拍加急单」100% 必成无视冷却出击！'
           : isBigFish
-            ? '🐟 大肥鱼（100% 必成）！按 100% 罚金扣罚（约 ' + quote.fine.toLocaleString('zh-CN') + '，车主收益照常落袋），你当场立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '），剩余按 ' + quote.creditMultiplier.toFixed(2) + '× 权重进次日全员分红池！'
-            : '早报成功率 ' + succPct + '%（按分钟连续上涨 +0.25%/分，满 6h 必成；翻车仅 5 分钟短冷却）· 成功按 ' + Math.round(quote.fineRate * 100) + '% 罚金扣罚，立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '）！';
+            ? '🐟 大肥鱼（' + fullHStr + 'h+ 100% 必成）！按 100% 罚金扣罚（约 ' + quote.fine.toLocaleString('zh-CN') + '，车主收益照常落袋），你当场立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '），剩余按 ' + quote.creditMultiplier.toFixed(2) + '× 权重进次日全员分红池！'
+            : '早报成功率 ' + succPct + '%（按分钟连续上涨，满 ' + fullHStr + 'h 必成；翻车仅 5 分钟短冷却）· 成功按 ' + Math.round(quote.fineRate * 100) + '% 罚金扣罚，立得 ' + Math.round(quote.instantRewardRate * 100) + '% 赏金（约 +' + quote.instantReward.toLocaleString('zh-CN') + '）！';
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions"><p>' + repDesc + '</p>' +
         (ready ? '<button class="dialog-action danger" id="report-confirm"' + (repCdLeftMin > 0 ? ' disabled' : '') + '>' +
           (repCdLeftMin > 0 ? '冷却中 (' + repCdLeftMin + 'm)' : isBigFish ? '必成收割 (+' + quote.instantReward.toLocaleString('zh-CN') + ')' : '尝试举报 (' + succPct + '% · +' + quote.instantReward.toLocaleString('zh-CN') + ')') + '</button>' : '') + '</footer>';

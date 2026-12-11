@@ -3,7 +3,7 @@ import type { GameServices, Request, Response, ShopItem } from './service-types'
 export const SHOP_ITEMS: readonly ShopItem[] = [
   {
     id: 'insure', name: '防破防违停险', icon: '🧾', mult: 0.25, period: 'day', limit: 2, bagCap: 2,
-    summary: '停入 1 小时内投保，被贴条或被举报时罚单直接减免 60%（不保 8h 后超时加罚），离线生效。'
+    summary: '停入 1 小时内投保：停满 6 小时前免疫路人免费举报（不防车位主贴条与随手拍），被贴条或被举报时罚单再直接减免 60%（不保 8h 后超时加罚），离线生效。'
   },
   {
     id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.75, period: 'week', limit: 1, bagCap: 1,

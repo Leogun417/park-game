@@ -113,3 +113,30 @@ test('图鉴绝对数量阶梯奖励：新增新车永不倒退且自动延展�
   assert.equal(prog.claimableCount, 1);
   assert.equal(prog.claimableCoins, 15000);
 });
+
+test('8h 生存制衡：稳健车 +90m / 低调位 +60m / 5h 雷达门槛与大肥鱼线封顶 7.5h', () => {
+  // 1 号旺位 + 均衡/激进车：3h 起、6h 大肥鱼、3h 上雷达
+  assert.deepEqual(economy.reportThresholds('B', true), { minMinutes: 180, fullMinutes: 360, radarMinutes: 180, steadyBonus: 0, quietBonus: 0 });
+  assert.deepEqual(economy.reportThresholds('A', true), { minMinutes: 180, fullMinutes: 360, radarMinutes: 180, steadyBonus: 0, quietBonus: 0 });
+  // 2/3 号低调位 + 均衡/激进车：4h 起、7h 大肥鱼、5h 才上雷达
+  assert.deepEqual(economy.reportThresholds('B', false), { minMinutes: 240, fullMinutes: 420, radarMinutes: 300, steadyBonus: 0, quietBonus: 60 });
+  // 1 号旺位 + 稳健车：4.5h 起、7.5h 大肥鱼
+  assert.deepEqual(economy.reportThresholds('S', true), { minMinutes: 270, fullMinutes: 450, radarMinutes: 270, steadyBonus: 90, quietBonus: 0 });
+  // 2/3 号低调位 + 稳健车：5.5h 起、7.5h 大肥鱼封顶（早报窗口 2h，仍从 55% 连续涨到 100%）
+  assert.deepEqual(economy.reportThresholds('S', false), { minMinutes: 330, fullMinutes: 450, radarMinutes: 330, steadyBonus: 90, quietBonus: 60 });
+
+  // 稳健车在低调位：5h 不可举报，5.5h 起步 55%，6.5h 中点 77.5%，7.5h 大肥鱼 100%
+  const q5h = economy.reportQuote(10000, 300 * economy.MINUTE_MS, { style: 'S', isPrime: false });
+  assert.equal(q5h.reportable, false);
+  const q55h = economy.reportQuote(10000, 330 * economy.MINUTE_MS, { style: 'S', isPrime: false });
+  assert.equal(q55h.reportable, true);
+  assert.equal(q55h.fineRate, 0.5);
+  assert.ok(Math.abs(q55h.successRate - 0.55) < 1e-9);
+  const q65h = economy.reportQuote(10000, 390 * economy.MINUTE_MS, { style: 'S', isPrime: false });
+  assert.ok(Math.abs(q65h.fineRate - 0.75) < 1e-9);
+  assert.ok(Math.abs(q65h.successRate - 0.775) < 1e-9);
+  const q75h = economy.reportQuote(10000, 450 * economy.MINUTE_MS, { style: 'S', isPrime: false });
+  assert.equal(q75h.isBigFish, true);
+  assert.equal(q75h.fineRate, 1);
+  assert.equal(q75h.successRate, 1);
+});

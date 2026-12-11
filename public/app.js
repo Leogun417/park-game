@@ -18,7 +18,15 @@ const state = createUiState();
 const parkingScene = new ParkingScene($('#parking-scene'));
 parkingScene.setMuted(state.muted);
 
-const gameApi = createGameApi(() => ({ token: state.token, adminToken: state.adminToken }));
+const gameApi = createGameApi(
+  () => ({ token: state.token, adminToken: state.adminToken }),
+  () => ({
+    rank: state.currentTab === 'rank',
+    ledger: state.currentTab === 'ledger',
+    history: (state.currentTab === 'home' && state.homeNoteTab === 'history') ||
+      (state.currentTab === 'ledger' && state.ledgerTab === 'history')
+  })
+);
 const api = gameApi.request;
 const sync = createGameSync({
   getToken: () => state.token,
@@ -36,15 +44,47 @@ const sync = createGameSync({
   }
 });
 const { scheduleRefresh, loadAll } = sync;
-const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails());
+const lazyLoadedAt = { rank: 0, ledger: 0, history: 0 };
+async function ensureTabData(kind) {
+  if (!state.token) return;
+  const now = Date.now();
+  if (now - lazyLoadedAt[kind] < 3000) return;
+  lazyLoadedAt[kind] = now;
+  try {
+    if (kind === 'rank') {
+      state.rank = await api('/api/leaderboard');
+      if (state.currentTab === 'rank') communityUi.renderRank();
+    } else if (kind === 'ledger') {
+      state.ledger = (await api('/api/ledger')).list;
+      if (state.currentTab === 'ledger') communityUi.renderLedger();
+    } else if (kind === 'history') {
+      state.parkingHistory = (await api('/api/parking-history')).list || [];
+      if (state.currentTab === 'home') lotsUi.renderParkingLot(lotsUi.friendLots());
+      if (state.currentTab === 'ledger') communityUi.renderLedger();
+    }
+  } catch { lazyLoadedAt[kind] = 0; }
+}
+
+const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails(), tab => {
+  snapshots.renderTab(tab);
+  if (tab === 'rank') void ensureTabData('rank');
+  if (tab === 'ledger') {
+    void ensureTabData('ledger');
+    if (state.ledgerTab === 'history') void ensureTabData('history');
+  }
+});
 const { openModal, closeModal, switchTab, syncMuteUi, updateHeader } = shell;
 
 const lotsUi = createLotsUi({
   fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal,
-  onLotSwitch: () => parkingUi.renderHomeCars()
+  onLotSwitch: () => parkingUi.renderHomeCars(),
+  onOpenHistory: () => { void ensureTabData('history'); }
 });
 const { nickAction, isActiveOther, revengeNicknames } = lotsUi;
-const communityUi = createCommunityUi({ fmt, isActiveOther, nickAction, state });
+const communityUi = createCommunityUi({
+  fmt, isActiveOther, nickAction, state,
+  onOpenHistory: () => { void ensureTabData('history'); }
+});
 const fleetUi = createFleetUi({ api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast });
 const accountUi = createAccountUi({
   api, checkAnnouncementAndBriefing: () => noticesUi.checkAnnouncementAndBriefing(),

@@ -5,7 +5,7 @@
     "node": ">=22.16.0"
   },
   "scripts": {
-    "build": "tsc && tsc -p tsconfig.server.json",
+    "build": "tsc && tsc -p tsconfig.server.json && node scripts/bundle-client.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "start": "node server.js",
     "test": "node --test",

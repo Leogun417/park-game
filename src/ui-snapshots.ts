@@ -1,3 +1,5 @@
+import { $ } from './ui-dom.js';
+import { pokedexProgress } from './shared/economy.js';
 import type { CoreSnapshot, GameSnapshot, GameSlot, TicketRule } from './game-api.js';
 import type { UiState } from './ui-state.js';
 import type { createLotsUi } from './lots-ui.js';
@@ -15,11 +17,33 @@ interface SnapshotViews {
   renderSettings(): void;
 }
 
+const ALL_TABS = ['home', 'friends', 'garage', 'market', 'rank', 'ledger', 'settings'] as const;
+
 export function createSnapshotRenderer(state: UiState, {
   lots, updateParkingView, updateHeader, renderHomeCars, renderFeed, renderGarage,
   renderMarket, renderRank, renderLedger, renderSettings
 }: SnapshotViews) {
   const { friendLots, renderParkingLot, renderFriends } = lots;
+  const dirtyTabs = new Set<string>(ALL_TABS);
+
+  function updateTabBadges() {
+    const me = state.me;
+    if (!me) return;
+    const foreignCount = state.slots.filter(s => s.ownerId === me.id && s.car && s.car.playerId !== me.id).length;
+    const homeBadge = $('#tab-home-badge');
+    if (homeBadge) {
+      homeBadge.textContent = String(foreignCount);
+      homeBadge.classList.toggle('hidden', foreignCount === 0);
+    }
+    const unlocked = new Set(me.unlockedModels || []);
+    for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
+    const pdx = pokedexProgress(unlocked.size, state.models.length || 26, me.pokedexClaimed || []);
+    const garageBadge = $('#tab-garage-badge');
+    if (garageBadge) {
+      garageBadge.textContent = String(pdx.claimableCount);
+      garageBadge.classList.toggle('hidden', pdx.claimableCount === 0);
+    }
+  }
 
   function applyCoreSnapshot({ account, fleet, lots }: CoreSnapshot) {
     state.me = account.player;
@@ -40,40 +64,54 @@ export function createSnapshotRenderer(state: UiState, {
     state.ticketRule = lots.ticketRule;
     updateParkingView(state.slots, state.ticketRule);
     updateHeader();
+    updateTabBadges();
+  }
+
+  function renderTab(tab: string, force = false) {
+    if (!state.me) return;
+    if (!force && !dirtyTabs.has(tab)) return;
+    dirtyTabs.delete(tab);
+    if (tab === 'home') {
+      const friends = friendLots();
+      renderParkingLot(friends);
+      renderHomeCars();
+      renderFeed();
+    } else if (tab === 'friends') {
+      renderFriends(friendLots());
+    } else if (tab === 'garage') {
+      renderGarage();
+    } else if (tab === 'market') {
+      renderMarket();
+    } else if (tab === 'rank') {
+      renderRank();
+    } else if (tab === 'ledger') {
+      renderLedger();
+    } else if (tab === 'settings') {
+      renderSettings();
+    }
+  }
+
+  function markAllDirty() {
+    for (const t of ALL_TABS) dirtyTabs.add(t);
   }
 
   function renderCoreSnapshot(snapshot: CoreSnapshot) {
     applyCoreSnapshot(snapshot);
-    const friends = friendLots();
-    renderParkingLot(friends);
-    renderHomeCars();
-    renderFriends(friends);
+    markAllDirty();
+    renderTab(state.currentTab || 'home', true);
   }
 
   function renderGameSnapshot(snapshot: GameSnapshot) {
     applyCoreSnapshot(snapshot);
-    state.rank = snapshot.rank;
-    state.ledger = snapshot.ledger.list;
-    state.messages = snapshot.messages.list;
-    state.feed = snapshot.feed.list || [];
-    state.parkingHistory = snapshot.history.list || [];
-    state.shopState = snapshot.shop || state.shopState;
-    renderAll();
+    if (snapshot.rank) state.rank = snapshot.rank;
+    if (snapshot.ledger) state.ledger = snapshot.ledger.list;
+    if (snapshot.messages) state.messages = snapshot.messages.list;
+    if (snapshot.feed) state.feed = snapshot.feed.list || [];
+    if (snapshot.history) state.parkingHistory = snapshot.history.list || [];
+    if (snapshot.shop) state.shopState = snapshot.shop;
+    markAllDirty();
+    renderTab(state.currentTab || 'home', true);
   }
 
-  function renderAll() {
-    if (!state.me) return;
-    const friends = friendLots();
-    renderParkingLot(friends);
-    renderHomeCars();
-    renderFriends(friends);
-    renderFeed();
-    renderGarage();
-    renderMarket();
-    renderRank();
-    renderLedger();
-    renderSettings();
-  }
-
-  return { renderCoreSnapshot, renderGameSnapshot };
+  return { renderCoreSnapshot, renderGameSnapshot, renderTab };
 }

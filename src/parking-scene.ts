@@ -1,8 +1,9 @@
-import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, slotMultiplier } from './shared/economy.js';
+import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds, slotMultiplier } from './shared/economy.js';
 
 export interface VehicleModel {
   name: string;
   image: string;
+  style?: string;
 }
 
 export interface SceneSlot {
@@ -189,8 +190,12 @@ export class ParkingScene {
       if (isForeign) return { text: '可贴条', short: '可贴', kind: 'alert' };
       const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
         car.playerId !== currentUserId && car.parkedAt);
-      if (isOtherForeign && parkedMs >= 6 * 60 * 60 * 1000) return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
-      if (isOtherForeign && parkedMs >= 3 * 60 * 60 * 1000) return { text: '可举报', short: '举报', kind: 'alert' };
+      if (isOtherForeign) {
+        const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+        const th = reportThresholds(car.model.style, isPrime);
+        if (parkedMs >= th.fullMinutes * MINUTE_MS) return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
+        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '可举报', short: '举报', kind: 'alert' };
+      }
       const isFull = Boolean(car.factor > 0 &&
         ((car.settledMinutes ?? 0) >= CAP_MINUTES || (car.parkedAt && parkedMs >= CAP_MINUTES * MINUTE_MS)));
       if (isFull) return { text: '已满 8h', short: '满8h', kind: 'warn' };
@@ -231,7 +236,7 @@ export class ParkingScene {
         ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
         : car
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
-          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '可停车');
+          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '🌿 低调位 · 路人举报门槛 +1h');
       const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
       return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
         <span class="detail-index">${slot.index + 1}号位 ${primeBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>

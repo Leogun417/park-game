@@ -10,6 +10,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const { openStore } = require('./storage');
 const { RELEASES } = require('./releases');
@@ -29,13 +30,25 @@ function uid(prefix) {
 // ---------------- 工具 ----------------
 
 function json(res, status, obj) {
-  const body = JSON.stringify(obj);
+  const raw = Buffer.from(JSON.stringify(obj), 'utf8');
+  if (raw.length >= 1024 && res._acceptGzip) {
+    const gz = zlib.gzipSync(raw, { level: 4 });
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Content-Length': gz.length,
+      'Cache-Control': 'no-store',
+      Vary: 'Accept-Encoding'
+    });
+    res.end(gz);
+    return;
+  }
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
+    'Content-Length': raw.length,
     'Cache-Control': 'no-store'
   });
-  res.end(body);
+  res.end(raw);
 }
 
 function ok(res, data) {
@@ -187,6 +200,7 @@ const routes = new Map([
   ['POST /api/auth/setup-pin', accounts.authSetupPin],
   ['POST /api/admin/login', accounts.adminLogin],
   ['GET /api/me', accounts.me],
+  ['GET /api/bootstrap', bootstrap],
   ['POST /api/me/nickname', accounts.meNickname],
   ['POST /api/me/username', accounts.meUsername],
   ['POST /api/me/park-name', accounts.meParkName],
@@ -282,6 +296,38 @@ async function handleApi(req, res, url) {
   return fail(res, 404, '接口不存在');
 }
 
+// 聚合首屏核心数据：1 次请求替代原先 6–9 次并发排队，大幅提速移动端首屏加载
+function captureHandler(handler, req, url) {
+  let payload = null;
+  const mockRes = {
+    writeHead() {},
+    end(raw) {
+      payload = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw));
+    }
+  };
+  handler(req, mockRes, url);
+  return payload;
+}
+
+function bootstrap(req, res, url) {
+  const player = requireUser(req, url, res);
+  if (!player) return;
+  const scope = url.searchParams.get('scope') || 'home';
+  const account = captureHandler(accounts.me, req, url);
+  const fleetData = captureHandler(fleet.cars, req, url);
+  const lots = captureHandler(views.slots, req, url);
+  if (scope === 'core') {
+    return ok(res, { account, fleet: fleetData, lots });
+  }
+  const feedData = captureHandler(community.feed, req, url);
+  const messagesData = captureHandler(community.messages, req, url);
+  const shopData = captureHandler(shop.shop, req, url);
+  return ok(res, {
+    account, fleet: fleetData, lots,
+    feed: feedData, messages: messagesData, shop: shopData
+  });
+}
+
 // ---------------- 静态文件 ----------------
 
 const MIME = {
@@ -295,26 +341,59 @@ const MIME = {
   '.wav': 'audio/wav',
   '.ico': 'image/x-icon'
 };
+const GZIP_EXTS = new Set(['.html', '.js', '.css', '.json', '.svg']);
+const staticCache = new Map();
 
-function serveStatic(res, pathname) {
+function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   rel = path.normalize(rel).replace(/^(\.\.[/\\])+/, '');
   const full = path.join(PUBLIC_DIR, rel);
   if (!full.startsWith(PUBLIC_DIR + path.sep)) return fail(res, 403, '禁止访问');
-  fs.readFile(full, (err, data) => {
-    if (err) return fail(res, 404, '页面不存在');
+  fs.stat(full, (statErr, st) => {
+    if (statErr || !st.isFile()) return fail(res, 404, '页面不存在');
     const ext = path.extname(full).toLowerCase();
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.webp' ? 'public, max-age=604800' : 'no-cache'
+    const etag = `W/"${st.size.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
+    const cacheControl = ext === '.webp' ? 'public, max-age=604800' : 'no-cache';
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+      res.end();
+      return;
+    }
+    const cached = staticCache.get(full);
+    const sendEntry = (entry) => {
+      const useGzip = Boolean(entry.gzip && res._acceptGzip);
+      const body = useGzip ? entry.gzip : entry.raw;
+      const headers = {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Content-Length': body.length,
+        'Cache-Control': cacheControl,
+        ETag: entry.etag
+      };
+      if (useGzip) {
+        headers['Content-Encoding'] = 'gzip';
+        headers.Vary = 'Accept-Encoding';
+      }
+      res.writeHead(200, headers);
+      res.end(body);
+    };
+    if (cached && cached.etag === etag) return sendEntry(cached);
+    fs.readFile(full, (err, data) => {
+      if (err) return fail(res, 404, '页面不存在');
+      const entry = {
+        etag,
+        raw: data,
+        gzip: GZIP_EXTS.has(ext) && data.length >= 512 ? zlib.gzipSync(data, { level: 6 }) : null
+      };
+      if (data.length <= 512 * 1024) staticCache.set(full, entry);
+      sendEntry(entry);
     });
-    res.end(data);
   });
 }
 
 // ---------------- 启动 ----------------
 
 const server = http.createServer(async (req, res) => {
+  res._acceptGzip = /\bgzip\b/i.test((req.headers && req.headers['accept-encoding']) || '');
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) {
@@ -323,7 +402,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(204);
       res.end();
     } else {
-      serveStatic(res, url.pathname);
+      serveStatic(req, res, url.pathname);
     }
   } catch (e) {
     if (!e.status) console.error('[error]', e);

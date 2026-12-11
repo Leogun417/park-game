@@ -1,6 +1,6 @@
 import {
-  MINUTE_MS, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
-  parkingBoostBps, reportQuote, slotMultiplier, ticketHostReward
+  INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
+  parkingBoostBps, reportQuote, reportThresholds, slotMultiplier, ticketHostReward
 } from '../shared/economy';
 
 import type { CarRow, SlotRow } from './service-types';
@@ -21,7 +21,7 @@ interface ParkingInput {
 }
 
 type SqlValue = string | number | null;
-type CarModel = { name: string; fine8h: number };
+type CarModel = { name: string; fine8h: number; style?: string };
 type ExitReason = 'unpark' | 'ticket' | 'report' | 'shield';
 type CarEffect = { effectType: string; expiresAt: number } | null;
 
@@ -301,14 +301,25 @@ export function createParkingActions({
     if (car.playerId === player.id) reject(400, '不能举报自己的车');
     const time = Date.now();
     const parkedMs = time - car.parkedAt;
-    if (parkedMs < limits.reportMinParkedMs) {
-      const left = Math.ceil((limits.reportMinParkedMs - parkedMs) / MINUTE_MS);
-      reject(400, '该车停放未满 3 小时（还差 ' + left + ' 分钟）');
+    const isPrime = slot.index === PRIME_SLOT_INDEX;
+    const carModel = modelOf(car);
+    const thresholds = reportThresholds(carModel.style, isPrime);
+    const minParkedMs = thresholds.minMinutes * MINUTE_MS;
+    if (parkedMs < minParkedMs) {
+      const left = Math.ceil((minParkedMs - parkedMs) / MINUTE_MS);
+      const minH = Number((thresholds.minMinutes / 60).toFixed(1));
+      const tags = [carModel.style === 'S' ? '🛡️稳健车' : '', !isPrime ? '🌿低调位' : ''].filter(Boolean).join('+');
+      reject(400, (tags ? tags + '保护中，' : '') + '该车需停满 ' + minH + ' 小时才可举报（还差 ' + left + ' 分钟）');
     }
     const activeEffect = getActiveCarEffect(car.id, time);
     if (activeEffect?.effectType === 'SHIELD_ACTIVE') {
       const leftMin = Math.max(1, Math.ceil((activeEffect.expiresAt - time) / MINUTE_MS));
       reject(409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫贴条与举报（还剩约 ' + leftMin + ' 分钟满 8h）');
+    }
+    const insureImmuneMs = INSURE_REPORT_IMMUNE_MINUTES * MINUTE_MS;
+    if (activeEffect?.effectType === 'INSURE' && parkedMs < insureImmuneMs) {
+      const leftMin = Math.max(1, Math.ceil((insureImmuneMs - parkedMs) / MINUTE_MS));
+      reject(409, '🧾 该车已投保「防破防违停险」，停满 6 小时前免疫路人免费举报（还差约 ' + leftMin + ' 分钟；可用「随手拍加急单」破除）');
     }
     const lastReportAt = db.get<{ lastAt: number | null }>(
       "SELECT max(createdAt) AS lastAt FROM reports WHERE reporterId = ? AND id NOT LIKE 'rb_%'",
@@ -331,15 +342,16 @@ export function createParkingActions({
     const dayStartMs = beijingDayStartMs(time);
     const usedToday = db.get<{ c: number }>("SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ? AND id NOT LIKE 'rb_%'",
       player.id, dayStartMs)?.c ?? 0;
-    const isBigFish = parkedMs >= limits.reportBigFishMs;
-    const previewQuote = reportQuote(ticketPenalty(car, time).amount, parkedMs);
+    const quoteOpts = { style: carModel.style, isPrime };
+    const previewQuote = reportQuote(ticketPenalty(car, time).amount, parkedMs, quoteOpts);
+    const isBigFish = previewQuote.isBigFish;
 
-    // 仅 3h–6h 早报存在「证据不足」翻车概率（55%→100%）；6h+ 大肥鱼永远 100% 必成！
+    // 仅在早报阶段（minMinutes → fullMinutes）存在「证据不足」翻车概率（55%→100%）；满大肥鱼线永远 100% 必成！
     // 失败时不扣钱、不给车主发钱、不触动暗盾，仅触发 5 分钟短冷却并发一条朋友圈搞笑播报
     if (previewQuote.successRate < 1 && randomInt(0, 10000) / 10000 >= previewQuote.successRate) {
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
       const ownerName = carOwner?.username || '好友';
-      const modelName = modelOf(car).name;
+      const modelName = carModel.name;
       const funnyLines = [
         `📸 拍糊了！${player.username} 试图早报 ${ownerName} 的 ${modelName}，交警回复「像素太低看不清车牌，再盯会儿吧」`,
         `🕵️ 证据不足！${player.username} 急着举报 ${ownerName} 的 ${modelName} 被交警退回：「不够肥，养大点再来拍！」`,
@@ -356,12 +368,13 @@ export function createParkingActions({
         pushFeed('REPORT_FAIL', player.id, player.username, car.playerId, ownerName, feedText, time);
       });
       sendSse({ type: 'feed' });
+      const bigFishH = Number((thresholds.fullMinutes / 60).toFixed(1));
       return {
         failed: true, shielded: false, fine: 0, instantReward: 0, income: 0,
         isBigFish: false, successRate: previewQuote.successRate,
         todayCount: usedToday, creditsLeft: null,
         reportCooldownUntil: failUntil,
-        message: '证据模糊举报失败（当前成功率 ' + Math.round(previewQuote.successRate * 100) + '%），冷静 5 分钟后再盯，或养到 6h+ 100% 必成！'
+        message: '证据模糊举报失败（当前成功率 ' + Math.round(previewQuote.successRate * 100) + '%），冷静 5 分钟后再盯，或养到 ' + bigFishH + 'h+ 100% 必成！'
       };
     }
 
@@ -373,7 +386,7 @@ export function createParkingActions({
       const income = settleToWallet(car, time);
       const carEffect = getActiveCarEffect(car.id, time);
       const base = ticketPenalty(car, time).amount;
-      const quote = reportQuote(base, parkedMs);
+      const quote = reportQuote(base, parkedMs, quoteOpts);
       const { fine: amount, insured } = applyInsuranceDiscount(quote.fine, modelOf(car), carEffect);
       // 现场即时举报赏金（15%→45% 随停放时长递增，人人当场到账），剩余至 70% 进次日全员分红池，严格 30% 永久销毁
       const instantReward = Math.floor(amount * quote.instantRewardRate);

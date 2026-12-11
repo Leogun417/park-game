@@ -1,16 +1,16 @@
 import { escapeMarkup as esc } from './parking-scene.js';
 import { $, $$ } from './ui-dom.js';
-import { HOTSPOT_MULTIPLIER, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER } from './shared/economy.js';
+import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
 import type { GameSlot } from './game-api.js';
 import type { FriendLot } from './ui-services.js';
 
 export function createLotsUi({
-  fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal, onLotSwitch
+  fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal, onLotSwitch, onOpenHistory
 }: Pick<UiServices,
   'fmt' | 'parkingScene' | 'scheduleRefresh' | 'state' | 'switchTab' | 'toast' | 'closeModal'
-> & { onLotSwitch?: () => void }) {
+> & { onLotSwitch?: () => void; onOpenHistory?: () => void }) {
   function playerNameToId(username: string | null) {
     if (!username) return '';
     const slot = state.slots.find(s => (s.ownerUsername || s.ownerNickname) === username);
@@ -29,12 +29,13 @@ export function createLotsUi({
 
   function isSlotReportable(slot: GameSlot) {
     const now = Date.now();
-    const minMs = (state.ticketRule?.reportMinMinutes ?? 180) * 60000;
     if (!slot?.car || slot.ownerId === state.me?.id || slot.car.playerId === state.me?.id || !slot.car.parkedAt) {
       return false;
     }
     if (slot.car.activeShield && slot.car.activeShield.expiresAt > now) return false;
-    return now - slot.car.parkedAt >= minMs;
+    const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+    const { radarMinutes } = reportThresholds(slot.car.model.style, isPrime);
+    return now - slot.car.parkedAt >= radarMinutes * MINUTE_MS;
   }
 
   function revengeNicknames() {
@@ -327,6 +328,7 @@ export function createLotsUi({
     { selector: '[data-home-note]', run: (homeNoteBtn: HTMLButtonElement) => {
         state.homeNoteTab = homeNoteBtn.dataset.homeNote!;
         renderParkingLot(friendLots());
+        if (state.homeNoteTab === 'history') onOpenHistory?.();
 
     } },
     { selector: '[data-friend-id]', run: (friend: HTMLButtonElement) => {

@@ -53,17 +53,17 @@ export function createAccountUi({
 
   async function enterApp() {
     const sessionToken = state.token;
-    const d = await api('/api/me');
-    if (state.token !== sessionToken) return;
-    state.me = d.player;
+    state.currentTab = 'home';
+    await loadAll();
+    if (state.token !== sessionToken || !state.me) {
+      throw new Error('登录已过期');
+    }
     $('#auth').classList.add('hidden');
     $('#admin-page').classList.add('hidden');
     $('#app').classList.remove('hidden');
     updateHeader();
     syncMuteUi();
     switchTab('home');
-    await loadAll();
-    if (state.token !== sessionToken || !state.me) return;
     sync.start();
     checkAnnouncementAndBriefing();
   }

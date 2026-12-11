@@ -51,11 +51,16 @@ async function main() {
     const base = 'http://127.0.0.1:' + port;
     const page = await fetch(base, { signal: AbortSignal.timeout(4000) });
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /src="\/app\.js"/);
+    const html = await page.text();
+    assert.match(html, /src="\/generated\/app\.bundle\.js"/);
+    const bundle = await fetch(new URL('/generated/app.bundle.js', base), { signal: AbortSignal.timeout(4000) });
+    assert.equal(bundle.status, 200, '/generated/app.bundle.js');
+    assert.match(bundle.headers.get('content-type') || '', /javascript/, '/generated/app.bundle.js');
+    assert.ok((await bundle.text()).length > 10000);
     await checkModule(new URL('/app.js', base));
     const cars = await fetch(base + '/api/cars', { signal: AbortSignal.timeout(4000) });
     assert.equal(cars.status, 401);
-    console.log('发布包独立启动通过，已检查 ' + seen.size + ' 个浏览器模块和 API 登录校验。');
+    console.log('发布包独立启动通过，已检查单文件打包产物、' + seen.size + ' 个浏览器源码模块和 API 登录校验。');
   } finally {
     if (server?.pid && server.exitCode === null && server.signalCode === null) {
       const closed = once(server, 'exit');

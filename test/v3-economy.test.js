@@ -383,3 +383,56 @@ test('3h–6h 早报证据不足翻车（5m短冷却、搞笑播报、不给车�
   assert.equal(ok6h.isBigFish, true);
   assert.ok(ok6h.fine > 0 && ok6h.instantReward > 0);
 });
+
+test('8h 生存制衡：稳健车 4.5h 门槛、2/3 号低调位 +1h 门槛与 /api/bootstrap 聚合接口', async t => {
+  const { request, players: [a, b, c], db, adminToken } = await game(t, { fixedRoll: 0.0 });
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('cars/buy', a.token, { modelId: 'm02' }); // 比亚迪海鸥：🛡️ 稳健车
+  const aCars = (await request('cars', a.token)).cars;
+  const balancedCar = aCars.find(car => car.modelId === 'm01');
+  const steadyCar = aCars.find(car => car.modelId === 'm02');
+  const bSlots = (await request('slots', a.token)).slots.filter(s => s.ownerId === b.player.id);
+  const bPrime = bSlots.find(s => s.index === 0);
+  const bQuiet = bSlots.find(s => s.index === 1);
+
+  // 1) 均衡车停 2 号低调位：3.5h 不可举报（门槛 4h），满 4h 可举报
+  await request('park', a.token, { carId: balancedCar.id, slotId: bQuiet.id });
+  const t35h = Date.now() - 210 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t35h, t35h, balancedCar.id);
+  await request('report', c.token, { slotId: bQuiet.id, carId: balancedCar.id }, 400);
+  const t4h = Date.now() - 240 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, balancedCar.id);
+  const repQuiet = await request('report', c.token, { slotId: bQuiet.id, carId: balancedCar.id });
+  assert.ok(repQuiet.fine > 0);
+  assert.equal(repQuiet.isBigFish, false);
+
+  // 2) 稳健车停 1 号旺位：4h 不可举报（门槛 4.5h），满 4.5h 可举报
+  db.run('DELETE FROM lot_cooldowns');
+  db.run('DELETE FROM reports');
+  await request('park', a.token, { carId: steadyCar.id, slotId: bPrime.id });
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, steadyCar.id);
+  await request('report', c.token, { slotId: bPrime.id, carId: steadyCar.id }, 400);
+  const t45h = Date.now() - 270 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t45h, t45h, steadyCar.id);
+  const repSteady = await request('report', c.token, { slotId: bPrime.id, carId: steadyCar.id });
+  assert.ok(repSteady.fine > 0);
+
+  // 3) 验证 /api/bootstrap 聚合接口（完整首页 & scope=core）与精简 ownerCars
+  const boot = await request('bootstrap', a.token);
+  assert.equal(boot.account.player.id, a.player.id);
+  assert.ok(Array.isArray(boot.fleet.cars) && Array.isArray(boot.fleet.models));
+  assert.ok(Array.isArray(boot.lots.slots));
+  assert.ok(Array.isArray(boot.feed.list));
+  assert.ok(Array.isArray(boot.messages.list));
+  assert.ok(Array.isArray(boot.shop.items));
+  // ownerCars 仅携带 modelId 瘦身字段，不重复携带完整 model 对象
+  const sampleOwnerCar = boot.lots.ownerCars[a.player.id][0];
+  assert.ok(sampleOwnerCar.modelId);
+  assert.equal(sampleOwnerCar.model, undefined);
+
+  const bootCore = await request('bootstrap?scope=core', a.token);
+  assert.equal(bootCore.account.player.id, a.player.id);
+  assert.ok(Array.isArray(bootCore.fleet.cars));
+  assert.ok(Array.isArray(bootCore.lots.slots));
+  assert.equal(bootCore.feed, undefined);
+});

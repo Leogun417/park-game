@@ -38,7 +38,12 @@ export function fmtDuration(ms: number) {
   return h ? (h + ' 小时 ' + (m ? m + ' 分钟' : '')) : (m + ' 分钟');
 }
 
-export function createUiShell(state: UiState, parkingScene: ParkingScene, closeDetails: () => void) {
+export function createUiShell(
+  state: UiState,
+  parkingScene: ParkingScene,
+  closeDetails: () => void,
+  onTabChange?: (tab: string) => void
+) {
   function syncMuteUi() {
     parkingScene.setMuted(state.muted);
     localStorage.setItem('q_muted', state.muted ? '1' : '0');
@@ -68,6 +73,7 @@ export function createUiShell(state: UiState, parkingScene: ParkingScene, closeD
     state.currentTab = name;
     $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
     $$('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+    onTabChange?.(name);
   }
 
   function openModal(title: string, content: string) {
@@ -101,7 +107,7 @@ export function createUiShell(state: UiState, parkingScene: ParkingScene, closeD
       const tab = button.dataset.tab;
       if (!tab) return;
       switchTab(tab);
-      if (Date.now() - sync.lastLoadAt > 3000 || tab === 'friends' || tab === 'market') sync.scheduleRefresh();
+      if (Date.now() - sync.lastLoadAt > 5000) sync.scheduleRefresh();
     });
 
     document.addEventListener('visibilitychange', () => {

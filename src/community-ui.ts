@@ -6,10 +6,10 @@ import type { ApiResponses } from './game-api.js';
 import type { UiServices } from './ui-services.js';
 
 export function createCommunityUi({
-  fmt, isActiveOther, nickAction, state
+  fmt, isActiveOther, nickAction, state, onOpenHistory
 }: Pick<UiServices,
   'fmt' | 'isActiveOther' | 'nickAction' | 'state'
->) {
+> & { onOpenHistory?: () => void }) {
   function renderFeed() {
     const rivalEl = $('#rival-banner');
     if (rivalEl) {
@@ -136,6 +136,7 @@ export function createCommunityUi({
     { selector: '[data-ledger-tab]', run: (ledgerTabBtn: HTMLButtonElement) => {
         state.ledgerTab = ledgerTabBtn.dataset.ledgerTab!;
         renderLedger();
+        if (state.ledgerTab === 'history') onOpenHistory?.();
 
     } },
   ];

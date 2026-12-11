@@ -138,6 +138,44 @@ test('防破防违停险：1h内投保、对他人隐身、普通罚单减免60%
   assert.equal(tick2.fine, expected12h);
 });
 
+test('防破防违停险升级：6h 前免疫路人免费举报（不防贴条与随手拍），满 6h 后正常可举报并享 60% 减免', async t => {
+  const { request, players: [a, b, c], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 500000 });
+  await request('shop/buy', a.token, { itemId: 'insure' });
+  await request('shop/buy', a.token, { itemId: 'insure' });
+  await request('shop/buy', c.token, { itemId: 'bounty' });
+
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('items/use', a.token, { itemId: 'insure', targetId: carA.id }, 200);
+
+  // 停满 4 小时：路人 C 免费举报被违停险 6h 免举报拦截（409），车仍在位、保单未消、C 无冷却
+  const t4h = Date.now() - 4 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t4h, t4h, carA.id);
+  await request('report', c.token, { slotId: bSlot0.id, carId: carA.id }, 409);
+  assert.equal((await request('slots', c.token)).reportCooldownUntil, 0);
+  assert.equal((await request('slots', a.token)).slots.find(s => s.id === bSlot0.id).car.myEffect.type, 'INSURE');
+
+  // 随手拍加急单不受违停险 6h 免免费举报拦截，仍可直接执法并按 60% 减免结算
+  const raw4h = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.amount;
+  const bountyRes = await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id });
+  assert.equal(bountyRes.insured, true);
+  assert.equal(bountyRes.fine, Math.round(raw4h * 0.40));
+
+  // 再停一次并投保，停满 6 小时后路人免费举报放行（100% 必成）并按 60% 减免结算
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  await request('items/use', a.token, { itemId: 'insure', targetId: carA.id }, 200);
+  const t6h = Date.now() - 6 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t6h, t6h, carA.id);
+  const raw6h = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.amount;
+  const rep6h = await request('report', c.token, { slotId: bSlot0.id, carId: carA.id });
+  assert.equal(rep6h.insured, true);
+  assert.equal(rep6h.fine, Math.round(raw6h * 0.40));
+});
+
 test('你知道我爸是谁吗：首次免疫贴条/举报并原地开启公开金牌护盾至 8h、48h冷却与8h后自动失效', async t => {
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });

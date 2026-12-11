@@ -12,7 +12,12 @@ export const TICKET_EXTRA_SHARE = 0.15;
 export const INCOME_CURVE = { linear: 0.70, quadratic: 0.30 } as const;
 export const FINE_CURVE = { linear: 0.18, accelerated: 0.82, exponent: 2.4, overtime: 0.35 } as const;
 export const REPORT_MIN_MINUTES = 180;
+export const REPORT_STEADY_BONUS_MINUTES = 90;
+export const REPORT_QUIET_SLOT_BONUS_MINUTES = 60;
+export const REPORT_QUIET_SLOT_RADAR_MINUTES = 300;
 export const REPORT_FULL_FINE_MINUTES = 360;
+export const REPORT_BIG_FISH_CAP_MINUTES = 450;
+export const INSURE_REPORT_IMMUNE_MINUTES = 360;
 export const REPORT_EARLY_MIN_RATE = 0.50;
 export const REPORT_SUCCESS_RATE_3H = 0.55;
 export const REPORT_REWARD_RATE_3H = 0.15;
@@ -59,18 +64,29 @@ export function incomeCurveRates(inc8h: number, boostBps = BOOST_BPS) {
   return { total, start, mid, end };
 }
 
-export function reportQuote(rawFine: number, parkedMs: number) {
+export function reportThresholds(style?: string, isPrime = true) {
+  const steadyBonus = style === 'S' ? REPORT_STEADY_BONUS_MINUTES : 0;
+  const quietBonus = isPrime ? 0 : REPORT_QUIET_SLOT_BONUS_MINUTES;
+  const minMinutes = REPORT_MIN_MINUTES + steadyBonus + quietBonus;
+  const fullMinutes = Math.min(REPORT_BIG_FISH_CAP_MINUTES, REPORT_FULL_FINE_MINUTES + steadyBonus + quietBonus);
+  const radarMinutes = isPrime ? minMinutes : Math.max(minMinutes, REPORT_QUIET_SLOT_RADAR_MINUTES);
+  return { minMinutes, fullMinutes, radarMinutes, steadyBonus, quietBonus };
+}
+
+export function reportQuote(rawFine: number, parkedMs: number, options?: { style?: string; isPrime?: boolean }) {
   const minutes = Math.floor(Math.max(0, parkedMs) / MINUTE_MS);
-  if (minutes < REPORT_MIN_MINUTES) {
+  const { minMinutes, fullMinutes, radarMinutes } = reportThresholds(options?.style, options?.isPrime ?? true);
+  if (minutes < minMinutes) {
     return {
       reportable: false, fineRate: 0, fine: 0, isBigFish: false,
-      successRate: 0, instantRewardRate: 0, instantReward: 0, creditMultiplier: 1, poolCredit: 0
+      successRate: 0, instantRewardRate: 0, instantReward: 0, creditMultiplier: 1, poolCredit: 0,
+      minMinutes, fullMinutes, radarMinutes
     };
   }
-  const isBigFish = minutes >= REPORT_FULL_FINE_MINUTES;
-  const earlyProgress = Math.min(1, (minutes - REPORT_MIN_MINUTES) / (REPORT_FULL_FINE_MINUTES - REPORT_MIN_MINUTES));
+  const isBigFish = minutes >= fullMinutes;
+  const earlyProgress = Math.min(1, (minutes - minMinutes) / Math.max(1, fullMinutes - minMinutes));
   const lateProgress = isBigFish
-    ? Math.min(1, (minutes - REPORT_FULL_FINE_MINUTES) / (CAP_MINUTES - REPORT_FULL_FINE_MINUTES))
+    ? Math.min(1, (minutes - fullMinutes) / Math.max(1, CAP_MINUTES - fullMinutes))
     : 0;
   const fineRate = isBigFish
     ? 1
@@ -89,7 +105,8 @@ export function reportQuote(rawFine: number, parkedMs: number) {
   const poolCredit = Math.round(fine * creditMultiplier);
   return {
     reportable: true, fineRate, fine, isBigFish,
-    successRate, instantRewardRate, instantReward, creditMultiplier, poolCredit
+    successRate, instantRewardRate, instantReward, creditMultiplier, poolCredit,
+    minMinutes, fullMinutes, radarMinutes
   };
 }
 

@@ -157,7 +157,8 @@ export function createGameSync(options: SyncOptions) {
     source.onopen = () => {
       if (!isCurrent()) return;
       lastActivity = Date.now();
-      scheduleRefresh();
+      // 刚完成首屏加载（<5s）时不再重复拉全量，仅断线重连后补拉校准
+      if (!lastLoadAt || Date.now() - lastLoadAt > 5000) scheduleRefresh();
     };
     source.addEventListener('ping', () => {
       if (isCurrent()) lastActivity = Date.now();
