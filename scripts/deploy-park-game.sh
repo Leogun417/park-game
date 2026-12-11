@@ -63,7 +63,7 @@ trap cleanup EXIT
 echo "[1/6] Unpacking and verifying archive..."
 tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
 
-runtime_modules=(runtime/shared/economy.js runtime/server/parking.js)
+runtime_modules=(runtime/shared/economy.js runtime/server/game-services.js runtime/server/parking.js)
 for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js "${runtime_modules[@]}"; do
   if [ ! -f "$STAGE_DIR/$req" ]; then
     echo "Error: missing required file in package: $req" >&2

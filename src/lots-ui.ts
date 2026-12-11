@@ -1,0 +1,310 @@
+import { escapeMarkup as esc } from './parking-scene.js';
+import { $, $$ } from './ui-dom.js';
+import { HOTSPOT_MULTIPLIER, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER } from './shared/economy.js';
+import { renderHistoryItems } from './parking-history.js';
+import type { UiServices } from './ui-services.js';
+import type { GameSlot } from './game-api.js';
+import type { FriendLot } from './ui-services.js';
+
+export function createLotsUi({
+  fmt, parkingScene, scheduleRefresh, state, switchTab, toast, closeModal
+}: Pick<UiServices,
+  'fmt' | 'parkingScene' | 'scheduleRefresh' | 'state' | 'switchTab' | 'toast' | 'closeModal'
+>) {
+  function playerNameToId(username: string | null) {
+    if (!username) return '';
+    const slot = state.slots.find(s => (s.ownerUsername || s.ownerNickname) === username);
+    return slot && slot.ownerId !== state.me?.id ? slot.ownerId : '';
+  }
+
+  function isActiveOther(playerId: string | null) {
+    return Boolean(playerId && playerId !== state.me?.id && state.slots.some(s => s.ownerId === playerId));
+  }
+
+  function nickAction(playerId: string | null, nickname: string | null, label = nickname) {
+    const id = isActiveOther(playerId) ? playerId : playerNameToId(nickname);
+    if (!id) return esc(label);
+    return '<button type="button" class="nick-link" data-visit-player="' + esc(id) + '">' + esc(label) + '</button>';
+  }
+
+  function isSlotReportable(slot: GameSlot) {
+    const minMs = (state.ticketRule?.reportMinMinutes ?? 180) * 60000;
+    return Boolean(slot?.car && slot.ownerId !== state.me?.id && slot.car.playerId !== state.me?.id &&
+      slot.car.parkedAt && Date.now() - slot.car.parkedAt >= minMs);
+  }
+
+  function revengeNicknames() {
+    const set = new Set<string>();
+    for (const l of state.ledger) {
+      if ((l.type === 'TICKET_FINE' || l.type === 'REPORT_FINE') && l.amount < 0 && l.counterpartyNickname) {
+        set.add(l.counterpartyNickname);
+      }
+    }
+    return set;
+  }
+
+  function lotSlots(ownerId: string) {
+    return state.slots.filter(s => s.ownerId === ownerId).sort((a, b) => a.index - b.index);
+  }
+
+  function lotCount(list: GameSlot[]) {
+    const locked = list.filter(s => !s.car && s.cone).length;
+    const free = list.filter(s => !s.car && !s.cone).length;
+    return free + ' 个空位 / ' + list.length + ' 个车位' + (locked ? '（' + locked + ' 个施工锁）' : '');
+  }
+
+  function openParkingLot(ownerId: string) {
+    const animateThumbnail = state.currentTab === 'home' && !$('#friend-carousel').classList.contains('hidden') &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    state.activeLotOwnerId = ownerId;
+    renderParkingLot(friendLots());
+    switchTab('home');
+    centerActiveFriendThumbnail(animateThumbnail ? 'smooth' : 'instant');
+  }
+
+  function renderHotspotBanners() {
+    const html = state.hotspots.length
+      ? '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× 收益）</strong>' + state.hotspots.map(h => {
+        const isMe = state.me && h.id === state.me.id;
+        const label = h.displayParkName + (isMe ? '（我家）' : '');
+        return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
+      }).join('')
+      : '';
+    for (const id of ['#hotspot-banner', '#friends-hotspot-banner']) {
+      const el = $(id);
+      if (!el) continue;
+      el.innerHTML = html;
+      el.classList.toggle('hidden', !html);
+    }
+  }
+
+  function renderParkingLot(friends: FriendLot[]) {
+    const me = state.me;
+    if (!me) return;
+    renderHotspotBanners();
+    const activeIndex = friends.findIndex(friend => friend.id === state.activeLotOwnerId);
+    const visited = friends[activeIndex];
+    const isMine = !visited;
+    state.activeLotOwnerId = visited?.id ?? me.id;
+    const shown = lotSlots(state.activeLotOwnerId);
+    const foreignCount = state.slots.filter(s => s.ownerId === me.id && s.car && s.car.playerId !== me.id).length;
+    const homeBadge = $('#tab-home-badge');
+    if (homeBadge) {
+      homeBadge.textContent = String(foreignCount);
+      homeBadge.classList.toggle('hidden', foreignCount === 0);
+    }
+    const myTitle = me.parkName ? me.parkName : '我的停车场';
+    const isLotHot = state.hotspots.some(h => h.id === state.activeLotOwnerId);
+    $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) + (isLotHot ? ' 🔥' + HOTSPOT_MULTIPLIER + '×' : '');
+    $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
+    $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
+    $<HTMLButtonElement>('#lot-next-smart').disabled = !friends.length;
+    $('#lot-messages').classList.toggle('hidden', !isMine);
+    parkingScene.show(state.activeLotOwnerId, shown, me.id);
+    renderFriendLotNavigation(friends, activeIndex);
+
+    $$('[data-home-note]').forEach(btn => {
+      const active = btn.dataset.homeNote === state.homeNoteTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    $('#home-messages').classList.toggle('hidden', state.homeNoteTab !== 'messages');
+    $('#home-history').classList.toggle('hidden', state.homeNoteTab !== 'history');
+
+    $('#home-messages').innerHTML = state.messages.length
+      ? state.messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + nickAction(m.fromId, m.from) + '</b><p>' +
+        esc(m.text) + '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
+      : '<p class="lot-empty">还没有留言</p>';
+    $('#home-history').innerHTML = renderHistoryItems(state.parkingHistory, 8, fmt, nickAction);
+  }
+
+  function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {
+    const carousel = $('#friend-carousel');
+    const visiting = activeIndex >= 0;
+    $('#lot-scene-arrows').classList.toggle('hidden', !visiting);
+    carousel.classList.toggle('hidden', !visiting);
+    if (!visiting) return;
+
+    const previous = $<HTMLButtonElement>('#lot-previous');
+    const next = $<HTMLButtonElement>('#lot-next');
+    previous.dataset.friendId = friends[activeIndex - 1]?.id ?? '';
+    next.dataset.friendId = friends[activeIndex + 1]?.id ?? '';
+    previous.disabled = !previous.dataset.friendId;
+    next.disabled = !next.dataset.friendId;
+
+    const orderChanged = carousel.childElementCount !== friends.length ||
+      friends.some((friend, index) => (carousel.children[index] as HTMLElement).dataset.friendId !== friend.id);
+    if (orderChanged) {
+      carousel.innerHTML = friends.map(({ id }) =>
+        '<button type="button" class="friend-thumbnail" data-friend-id="' + esc(id) + '">' +
+        '<span class="friend-avatar" aria-hidden="true"></span>' +
+        '<span class="friend-identity"><strong></strong><small></small></span></button>'
+      ).join('');
+    }
+    friends.forEach(({ name, initial, available, spots }, index) => {
+      const card = carousel.children[index];
+      card.setAttribute('aria-current', String(index === activeIndex));
+      card.querySelector('.friend-avatar')!.textContent = initial;
+      card.querySelector('strong')!.textContent = name;
+      card.querySelector('small')!.textContent = '剩余 ' + available + ' / ' + spots.length;
+    });
+    if (orderChanged) centerActiveFriendThumbnail();
+  }
+
+  function centerActiveFriendThumbnail(behavior: ScrollBehavior = 'instant') {
+    const carousel = $('#friend-carousel');
+    const current = carousel.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!current || !carousel.clientWidth) return;
+    const left = current.offsetLeft + (current.offsetWidth - carousel.clientWidth) / 2;
+    carousel.scrollTo({ left, behavior });
+  }
+
+  function friendLots(): FriendLot[] {
+    const me = state.me;
+    if (!me) return [];
+    const grouped = new Map<string, GameSlot[]>();
+    for (const slot of state.slots) {
+      if (slot.ownerId === me.id) continue;
+      if (!grouped.has(slot.ownerId)) grouped.set(slot.ownerId, []);
+      grouped.get(slot.ownerId)!.push(slot);
+    }
+    const revenge = revengeNicknames();
+    return Array.from(grouped, ([id, spots]) => {
+      spots.sort((a, b) => a.index - b.index);
+      const name = spots[0].ownerUsername || spots[0].ownerNickname;
+      const parkName = spots[0].ownerParkName || '';
+      const displayParkName = spots[0].ownerDisplayParkName || (parkName || name + '的停车场');
+      const initial = [...name][0] || '';
+      const available = spots.filter(s => !s.car && !s.cone).length;
+      const primeVacant = Boolean(spots[0] && !spots[0].car && !spots[0].cone);
+      const myParked = spots.filter(s => s.car?.playerId === me.id).length;
+      const reportable = spots.filter(isSlotReportable).length;
+      const isHotspot = spots.some(s => s.isHotspot);
+      const isTopRival = Boolean(state.topRival && state.topRival.id === id);
+      return { id, name, parkName, displayParkName, initial, spots, available, primeVacant, myParked, reportable, isHotspot, isTopRival, isRevenge: revenge.has(name) };
+    });
+  }
+
+  function visitNextFriend() {
+    const entries = [...friendLots()];
+    if (!entries.length) return toast('还没有其他朋友加入', true);
+    entries.sort((a, b) =>
+      Number(b.available > 0) - Number(a.available > 0) ||
+      Number(b.reportable > 0) - Number(a.reportable > 0) ||
+      b.available - a.available ||
+      b.reportable - a.reportable ||
+      a.name.localeCompare(b.name, 'zh'));
+    const currentIdx = entries.findIndex(item => item.id === state.activeLotOwnerId);
+    const next = entries[(currentIdx + 1) % entries.length];
+    openParkingLot(next.id);
+    scheduleRefresh();
+  }
+
+  function renderFriends(allFriends = friendLots()) {
+    $$('[data-friends-filter]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.friendsFilter === state.friendsFilter));
+    });
+    const list = $('#friends-list');
+    if (!allFriends.length) {
+      $('#friends-count').textContent = '';
+      list.innerHTML = '<p class="friends-empty">还没有朋友加入。朋友注册后会出现在这里。</p>';
+      return;
+    }
+
+    let items = [...allFriends];
+    if (state.friendsFilter === 'reportable') items = items.filter(f => f.reportable > 0);
+    else if (state.friendsFilter === 'revenge') items = items.filter(f => f.isRevenge);
+
+    if (state.friendsFilter === 'vacancy') {
+      items.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot) || b.available - a.available || b.reportable - a.reportable || a.name.localeCompare(b.name, 'zh'));
+    } else if (state.friendsFilter === 'reportable') {
+      items.sort((a, b) => b.reportable - a.reportable || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
+    } else if (state.friendsFilter === 'revenge') {
+      items.sort((a, b) => Number(b.isTopRival) - Number(a.isTopRival) || b.available - a.available || a.name.localeCompare(b.name, 'zh'));
+    } else {
+      items.sort((a, b) => Number(b.isHotspot) - Number(a.isHotspot) || a.name.localeCompare(b.name, 'zh'));
+    }
+
+    $('#friends-count').textContent = items.length + ' / ' + allFriends.length + ' 位朋友';
+    if (!items.length) {
+      const msg = state.friendsFilter === 'reportable'
+        ? '暂无可举报车辆的好友（需停满 3 小时）'
+        : state.friendsFilter === 'revenge'
+          ? '近期流水中没有贴过你或举报过你的好友'
+          : '暂无符合条件的朋友';
+      list.innerHTML = '<p class="friends-empty">' + msg + '</p>';
+      return;
+    }
+
+    list.innerHTML = items.map(f => {
+      const initial = [...f.name][0] || '';
+      const tags = [];
+      if (f.isHotspot) tags.push('<span class="badge hot">🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×</span>');
+      if (f.primeVacant) tags.push('<span class="badge hot">👑 1号旺位空</span>');
+      if (f.isTopRival) tags.push('<span class="badge rival">⚔️ 头号宿敌</span>');
+      if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
+      if (f.reportable) tags.push('<span class="badge warn">可举报 ' + f.reportable + '</span>');
+      if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
+      const statuses = f.spots.map(s => {
+        const canReport = isSlotReportable(s);
+        const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
+        return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
+          '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? ' · 可举报' : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
+          '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong></span>';
+      }).join('');
+      return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
+        '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
+        '<span class="friend-identity"><strong>' + esc(f.parkName || f.name) +
+        (f.parkName ? '<span class="park-sub-owner">(' + esc(f.name) + ')</span>' : '') + '</strong>' +
+        '<small>剩余 ' + f.available + ' / ' + f.spots.length + ' 个车位</small></span>' +
+        '<span class="friend-visit">拜访 <span aria-hidden="true">↗</span></span></span>' +
+        (tags.length ? '<span class="friend-tags">' + tags.join('') + '</span>' : '') +
+        '<span class="friend-slots">' + statuses + '</span></button>';
+    }).join('');
+  }
+
+  function bindControls() {
+    $('#lot-next-smart').onclick = visitNextFriend;
+    let carouselWidth = 0;
+    new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (carouselWidth === width) return;
+      carouselWidth = width;
+      centerActiveFriendThumbnail();
+    }).observe($('#friend-carousel'));
+
+    $('#lot-navigation').onclick = () => {
+      if (state.activeLotOwnerId && state.activeLotOwnerId !== state.me!.id) openParkingLot(state.me!.id);
+      else switchTab('friends');
+      scheduleRefresh();
+    };
+
+    $$('[data-friends-filter]').forEach(button => {
+      button.onclick = () => {
+        state.friendsFilter = button.dataset.friendsFilter!;
+        renderFriends();
+      };
+    });
+  }
+
+  const clicks = [
+    { selector: '[data-visit-player]', run: (visitPlayer: HTMLButtonElement) => {
+        closeModal();
+        openParkingLot(visitPlayer.dataset.visitPlayer!);
+        scheduleRefresh();
+
+    } },
+    { selector: '[data-home-note]', run: (homeNoteBtn: HTMLButtonElement) => {
+        state.homeNoteTab = homeNoteBtn.dataset.homeNote!;
+        renderParkingLot(friendLots());
+
+    } },
+    { selector: '[data-friend-id]', run: (friend: HTMLButtonElement) => {
+        openParkingLot(friend.dataset.friendId!);
+        scheduleRefresh();
+
+    } },
+  ];
+
+  return { bindControls, clicks, isActiveOther, nickAction, revengeNicknames, openParkingLot, renderParkingLot, friendLots, renderFriends };
+}

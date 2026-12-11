@@ -1,0 +1,80 @@
+import {
+  CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER,
+  TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, slotMultiplier, parkingIncomeAt
+} from '../shared/economy';
+import { MODELS, nextFleetExpansion, fleetLicenseAssetValue, modelOf, pokedexBonusPct } from './catalog';
+import { carView, carsWithContext, displayParkName, localDayKey, localWeekKey, ticketPenalty } from './vehicle-views';
+import { createParkingRecords } from './parking-records';
+import { createVehicleSettlement } from './vehicle-settlement';
+import { createFleet } from './fleet';
+import { createShop, SHOP_ITEMS, ITEM_MAP } from './shop';
+import { createItemEffects } from './item-effects';
+import { createParkingViews } from './parking-views';
+import { createCommunity } from './community';
+import { createAccounts } from './accounts';
+import { createPlayerAdmin } from './player-admin';
+import { createNotices } from './notices';
+import { createParkingActions } from './parking';
+import * as rules from './rules';
+import type { GameServices } from './service-types';
+
+type Infrastructure = Pick<GameServices,
+  'db' | 'crypto' | 'uid' | 'ok' | 'fail' | 'readBody' | 'getToken' | 'requireUser' |
+  'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES'
+>;
+
+export function createGameServices(infra: Infrastructure, adminPin: string | undefined) {
+  const { db, crypto } = infra;
+  const records = createParkingRecords(infra);
+  const base = {
+    ...infra, ...rules, ...records, MODELS, nextFleetExpansion, fleetLicenseAssetValue, modelOf,
+    pokedexBonusPct, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, ticketPenalty,
+    CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
+    HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE,
+    slotMultiplier, parkingIncomeAt, SHOP_ITEMS, ITEM_MAP
+  };
+
+  const vehicles = createVehicleSettlement(base);
+  const fleet = createFleet({ ...base, ...vehicles });
+  const shop = createShop(base);
+  const items = createItemEffects({ ...base, ...vehicles, ...shop });
+  const views = createParkingViews({ ...base, ...vehicles });
+  const community = createCommunity({ ...base, ...vehicles });
+  const accounts = createAccounts({
+    ...base, ...fleet, getTopRival: views.getTopRival,
+    getAdminPin: () => startup.pin
+  });
+  const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });
+  const notices = createNotices(base);
+  const { seedInvites } = accounts;
+
+  const startup = db.transaction(() => {
+    const time = Date.now();
+    const empty = !db.get('SELECT 1 FROM players LIMIT 1');
+    const activeInvite = db.get('SELECT 1 FROM invites WHERE usedBy IS NULL AND expiresAt > ? LIMIT 1', time);
+    const codes = empty && !activeInvite ? seedInvites(8, time) : [];
+    const previousPin = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'adminPin'")?.value;
+    const generatedPin = !adminPin && !previousPin ? String(crypto.randomInt(100000, 1000000)) : null;
+    if (generatedPin) db.run("INSERT INTO meta VALUES ('adminPin', ?)", generatedPin);
+    return { codes, generatedPin, pin: adminPin || previousPin || generatedPin! };
+  });
+
+  const parking = createParkingActions({
+    ...base, ...vehicles, ...items, getTopRival: views.getTopRival,
+    limits: {
+      parkCooldownMs: rules.PARK_COOLDOWN,
+      ticketCooldownMs: rules.TICKET_COOLDOWN,
+      ledgerMaxRows: rules.LEDGER_MAX_ROWS,
+      messagesMaxRows: rules.MESSAGES_MAX_ROWS,
+      reportMinParkedMs: rules.REPORT_MIN_PARKED,
+      reportBigFishMs: rules.REPORT_BIG_FISH_MS,
+      reportEarlyFineRate: rules.REPORT_EARLY_FINE_RATE,
+      reportStreakMilestone: rules.REPORT_STREAK_MILESTONE,
+      bigFineFeedThreshold: rules.BIG_FINE_FEED_THRESHOLD
+    },
+    playerPokedexBonus: unlocked => pokedexBonusPct(fleet.parseUnlocked(unlocked).length),
+    isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
+  });
+
+  return { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup };
+}

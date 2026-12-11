@@ -1,0 +1,158 @@
+import type { GameServices, Request, Response } from './service-types';
+
+export function createParkingViews(services: Pick<GameServices,
+  'CAP_MINUTES' | 'EXIT_LOT_COOLDOWN_MS' | 'HOTSPOT_COUNT' | 'HOTSPOT_MULTIPLIER' | 'HOTSPOT_REFRESH_HOUR'
+  | 'OVERTIME_CAP_MINUTES' | 'PRIME_SLOT_INDEX' | 'PRIME_SLOT_MULTIPLIER' | 'REPORT_BIG_FISH_MS'
+  | 'REPORT_EARLY_FINE_RATE' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
+  | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
+  | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
+  | 'requireUser' | 'slotMultiplier' | 'ticketPenalty'
+>) {
+  const {
+    CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT, HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR,
+    OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, REPORT_BIG_FISH_MS,
+    REPORT_EARLY_FINE_RATE, REPORT_MIN_PARKED, SAFE_PARK_MINUTES, TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT,
+    TICKET_EXTRA_SHARE, TICKET_HOST_SHARE, carView, carsWithContext, crypto, db, displayParkName,
+    localDayKey, modelOf, ok, purgeExpiredCars, requireUser, slotMultiplier, ticketPenalty
+  } = services;
+
+  function hotspotDayKey(time: number) {
+    return localDayKey(time - HOTSPOT_REFRESH_HOUR * 3600 * 1000);
+  }
+
+  function getDailyHotspots(now = Date.now()) {
+    const dayKey = hotspotDayKey(now);
+    const allActive = db.all("SELECT id, username, parkName, createdAt, lastLoginAt, lastSeenAt FROM players WHERE status = 'active'");
+    if (!allActive.length) return [];
+    const activeMap = new Map(allActive.map(p => [p.id, p]));
+    const storedDay = db.get("SELECT value FROM meta WHERE key = 'hotspotDay'")?.value;
+    const storedRaw = db.get("SELECT value FROM meta WHERE key = 'hotspotIds'")?.value;
+    let pickedIds: string[] = [];
+    if (storedDay === dayKey && storedRaw) {
+      try {
+        const parsed = JSON.parse(storedRaw);
+        if (Array.isArray(parsed)) pickedIds = parsed.filter(id => activeMap.has(id));
+      } catch { /* ignore */ }
+    }
+    const targetCount = Math.min(HOTSPOT_COUNT, allActive.length);
+    if (pickedIds.length < targetCount) {
+      const cutoff = now - 7 * 24 * 3600 * 1000;
+      const recent = allActive.filter(p => Math.max(p.lastSeenAt || 0, p.lastLoginAt || 0, p.createdAt || 0) >= cutoff);
+      const pool = recent.length >= targetCount ? recent : allActive;
+      const ranked = [...pool].sort((a, b) => {
+        const ha = crypto.createHash('sha256').update(dayKey + ':' + a.id).digest('hex');
+        const hb = crypto.createHash('sha256').update(dayKey + ':' + b.id).digest('hex');
+        return ha.localeCompare(hb);
+      });
+      pickedIds = ranked.slice(0, targetCount).map(p => p.id);
+      db.transaction(() => {
+        db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotDay', ?)", dayKey);
+        db.run("INSERT OR REPLACE INTO meta VALUES ('hotspotIds', ?)", JSON.stringify(pickedIds));
+      });
+    }
+    return pickedIds.map(id => {
+      const p = activeMap.get(id)!;
+      return {
+        id: p.id, username: p.username, parkName: p.parkName || '',
+        displayParkName: displayParkName(p.username, p.parkName)
+      };
+    });
+  }
+
+  function getTopRival(playerId: string) {
+    const row = db.get(`SELECT counterpartyNickname AS username, count(*) AS count, sum(-amount) AS totalFine
+      FROM ledger
+      WHERE playerId = ? AND type = 'TICKET_FINE' AND amount < 0 AND counterpartyNickname IS NOT NULL
+      GROUP BY counterpartyNickname
+      ORDER BY totalFine DESC, count DESC LIMIT 1`, playerId);
+    if (!row) return null;
+    const rival = db.get("SELECT id, username, parkName FROM players WHERE username = ? AND status = 'active'", row.username);
+    if (!rival) return null;
+    return {
+      id: rival.id, username: rival.username, parkName: rival.parkName || '',
+      displayParkName: displayParkName(rival.username, rival.parkName),
+      count: row.count, totalFine: row.totalFine
+    };
+  }
+
+  function allSlots(viewerId: string | null = null, hotspotSet: ReadonlySet<string> | null = null) {
+    const time = Date.now();
+    const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
+    const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
+      .map(car => [car.parkedSlotId, carView(car)]));
+    const cones = new Map();
+    for (const row of db.all("SELECT * FROM active_effects WHERE scopeType = 'slot' AND effectType = 'CONE' AND expiresAt > ?", time)) {
+      let payload: { byUsername?: string; message?: string } = {};
+      try { payload = JSON.parse(row.payloadJson || '{}'); } catch { /* ignore */ }
+      cones.set(row.targetId, {
+        id: row.id, ownerId: row.ownerId, byUsername: payload.byUsername || '好友',
+        message: payload.message || '施工中，请绕行', createdAt: row.createdAt, expiresAt: row.expiresAt
+      });
+    }
+    const myCarEffects = new Map();
+    if (viewerId) {
+      for (const row of db.all("SELECT targetId, effectType, expiresAt FROM active_effects WHERE scopeType = 'car' AND ownerId = ? AND expiresAt > ?", viewerId, time)) {
+        myCarEffects.set(row.targetId, { type: row.effectType, expiresAt: row.expiresAt });
+      }
+    }
+    return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName
+      FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.username, s."index"`)
+      .map(slot => {
+        const car = parked.get(slot.id) || null;
+        if (car && car.playerId !== slot.ownerId) car.ticketPenalty = ticketPenalty(car, time);
+        if (car && viewerId && car.playerId === viewerId) {
+          car.myEffect = myCarEffects.get(car.id) || null;
+        }
+        const isHotspot = hSet.has(slot.ownerId);
+        const isPrime = slot.index === PRIME_SLOT_INDEX;
+        return {
+          ...slot,
+          ownerNickname: slot.ownerUsername,
+          ownerDisplayParkName: displayParkName(slot.ownerUsername, slot.ownerParkName),
+          isHotspot,
+          isPrime,
+          slotMultiplier: Number(slotMultiplier(isHotspot, isPrime).toFixed(4)),
+          cone: cones.get(slot.id) || null,
+          car
+        };
+      });
+  }
+
+  function slots(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const time = Date.now();
+    purgeExpiredCars(time);
+    const hotspots = getDailyHotspots(time);
+    const hotspotSet = new Set(hotspots.map(h => h.id));
+    const slots = allSlots(player.id, hotspotSet).sort((a, b) =>
+      Number(b.ownerId === player.id) - Number(a.ownerId === player.id) ||
+      a.ownerUsername.localeCompare(b.ownerUsername, 'zh') || a.index - b.index);
+    const cooldownRows = db.all('SELECT hostId, untilAt FROM lot_cooldowns WHERE playerId = ? AND untilAt > ?', player.id, time);
+    const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
+    return ok(res, {
+      slots, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER, primeSlotMultiplier: PRIME_SLOT_MULTIPLIER,
+      lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      ticketRule: {
+        safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,
+        hostShare: TICKET_HOST_SHARE, extraShare: TICKET_EXTRA_SHARE,
+        dailyFullLimit: TICKET_DAILY_FULL_LIMIT, cooldownSec: Math.round(TICKET_COOLDOWN / 1000),
+        reportMinMinutes: Math.round(REPORT_MIN_PARKED / 60000),
+        reportBigFishMinutes: Math.round(REPORT_BIG_FISH_MS / 60000),
+        reportEarlyRate: REPORT_EARLY_FINE_RATE
+      }
+    });
+  }
+
+  function parkingHistory(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const list = db.all(`SELECT id, slotIndex, visitorId, visitorUsername, modelId, parkedAt, leftAt,
+      durationMin, earnedCoin, fineAmount, exitReason
+      FROM parking_history WHERE hostId = ? ORDER BY leftAt DESC, rowid DESC LIMIT 50`, player.id)
+      .map(r => ({ ...r, modelName: modelOf(r).name }));
+    return ok(res, { list });
+  }
+
+  return { hotspotDayKey, getDailyHotspots, getTopRival, allSlots, slots, parkingHistory };
+}

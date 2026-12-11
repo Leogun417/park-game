@@ -1,0 +1,192 @@
+import type { CarModel, PlayerRow, GameServices, Request, RequestBody, Response } from './service-types';
+
+export function createPlayerAdmin(services: Pick<GameServices,
+  'LEDGER_MAX_ROWS' | 'MAX_PER_MODEL' | 'MODELS' | 'allSlots' | 'countCars' | 'createCar' | 'createStarter'
+  | 'db' | 'fail' | 'ok' | 'purgeExpiredCars' | 'pushLedger' | 'readBody' | 'releaseCar'
+  | 'renamePlayerAccount' | 'requireAdmin' | 'seedInvites' | 'sendSse' | 'settle' | 'settleToWallet'
+  | 'streams' | 'trimHistory'
+>) {
+  const {
+    LEDGER_MAX_ROWS, MAX_PER_MODEL, MODELS, allSlots, countCars, createCar, createStarter, db, fail, ok,
+    purgeExpiredCars, pushLedger, readBody, releaseCar, renamePlayerAccount, requireAdmin, seedInvites,
+    sendSse, settle, settleToWallet, streams, trimHistory
+  } = services;
+
+  function clearPlayerAssets(playerId: string, time: number, affectedIds: ReadonlySet<string>) {
+    for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
+      WHERE s.playerId = ? AND c.playerId != ?`, playerId, playerId)) {
+      if (!affectedIds.has(car.playerId)) settleToWallet(car, time);
+      releaseCar(car.id);
+    }
+    db.run("DELETE FROM active_effects WHERE ownerId = ? OR (scopeType = 'slot' AND targetId IN (SELECT id FROM slots WHERE playerId = ?))", playerId, playerId);
+    db.run('DELETE FROM lot_cooldowns WHERE playerId = ? OR hostId = ?', playerId, playerId);
+    db.run('DELETE FROM parking_history WHERE hostId = ?', playerId);
+    db.run('UPDATE parking_history SET visitorId = NULL WHERE visitorId = ?', playerId);
+    db.run('DELETE FROM player_items WHERE playerId = ?', playerId);
+    db.run('DELETE FROM shop_purchases WHERE playerId = ?', playerId);
+    db.run('DELETE FROM cars WHERE playerId = ?', playerId);
+    db.run('DELETE FROM slots WHERE playerId = ?', playerId);
+    db.run('DELETE FROM ledger WHERE playerId = ?', playerId);
+    db.run('DELETE FROM messages WHERE "to" = ? OR "from" = ?', playerId, playerId);
+  }
+
+  function managePlayers(res: Response, action: unknown, playerIds: unknown, body: RequestBody) {
+    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'rename'].includes(action)) {
+      return fail(res, 400, '请选择有效的管理操作');
+    }
+    if (!Array.isArray(playerIds) || !playerIds.length || playerIds.some(id => typeof id !== 'string' || !id)) {
+      return fail(res, 400, '请选择至少一名玩家');
+    }
+    const ids = new Set<string>(playerIds);
+    const players = [...ids].map(id => db.get<Pick<PlayerRow, 'id' | 'username' | 'coins' | 'pinSalt' | 'usernameChanged'>>('SELECT id, username, coins, pinSalt, usernameChanged FROM players WHERE id = ?', id));
+    const targets = players.filter(player => player !== undefined);
+    if (targets.length !== ids.size) return fail(res, 404, '有玩家已不存在，请刷新管理台');
+
+    const result: { count: number; coins?: number; giftedCount?: number; durationHours?: number; expiresAt?: number; username?: string; nickname?: string; oldUsername?: string } = { count: targets.length };
+    const time = Date.now();
+    if (action === 'settle') {
+      settle(ids);
+      return ok(res, result);
+    }
+
+    let amount = 0, quantity = 0, newUsername = '', durationHours = 0, expiresAt = 0;
+    let model: CarModel | undefined;
+    if (action === 'rename') {
+      if (targets.length !== 1) return fail(res, 400, '修改用户名一次只能选择 1 位玩家');
+      newUsername = String(body.username ?? body.nickname ?? '').trim().slice(0, 12);
+      if (!newUsername) return fail(res, 400, '请输入新用户名（1–12 字）');
+      if (newUsername === targets[0].username) return fail(res, 400, '新用户名与当前相同');
+      if (db.get('SELECT 1 FROM players WHERE username = ? AND id != ?', newUsername, targets[0].id)) {
+        return fail(res, 409, '该用户名已被其他玩家占用');
+      }
+    } else if (action === 'adjust') {
+      amount = Number(body.amount);
+      if (!amount || !Number.isSafeInteger(amount) || targets.some(p => !Number.isSafeInteger(p.coins + amount))) {
+        return fail(res, 400, '请输入有效的非零整数金额');
+      }
+    } else if (action === 'gift') {
+      purgeExpiredCars(time);
+      model = MODELS.find(m => m.id === body.modelId);
+      quantity = Number(body.quantity ?? 1);
+      const rawHours = body.durationHours;
+      durationHours = (rawHours === undefined || rawHours === null || rawHours === '') ? 0 : Number(rawHours);
+      if (!model) return fail(res, 400, '请选择存在的车型');
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PER_MODEL) {
+        return fail(res, 400, '每位玩家的赠送数量必须为 1–' + MAX_PER_MODEL + ' 辆');
+      }
+      if (!Number.isFinite(durationHours) || durationHours < 0 || durationHours > 720) {
+        return fail(res, 400, '临时赠送期限须为 0（永久）或 1–720 小时');
+      }
+      expiresAt = durationHours > 0 ? time + Math.round(durationHours * 3600000) : 0;
+      const modelId = model.id;
+      const full = targets.filter(p => countCars(p.id, modelId) + quantity > MAX_PER_MODEL);
+      if (full.length) return fail(res, 409, full.map(p => p.username).join('、') +
+        '的同款车型将超过 ' + MAX_PER_MODEL + ' 辆，本次未赠送任何车辆');
+    }
+
+    db.transaction(() => {
+      for (const player of targets) {
+        if (action === 'rename') {
+          renamePlayerAccount(player, newUsername, { consumeSelfQuota: false, time });
+        } else if (action === 'adjust') {
+          const coins = player.coins + amount;
+          db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
+          pushLedger(player.id, 'ADMIN_ADJUST', amount, null, time);
+        } else if (action === 'gift' && model) {
+          for (let i = 0; i < quantity; i++) createCar(player.id, model.id, time, expiresAt);
+        } else if (action === 'reset-pin') {
+          db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
+        } else {
+          clearPlayerAssets(player.id, time, ids);
+          if (action === 'reset') {
+            createStarter(player.id, time);
+            db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastSeenAt = ?,
+              unlockedModels = ?, maxActiveCars = 2, dailyTicketCount = 0, dailyTicketDay = '' WHERE id = ?`,
+            time, MODELS[0].id, player.id);
+          } else {
+            db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
+            db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
+            db.run('DELETE FROM meta WHERE key = ?', 'releaseSeen:' + player.id);
+            db.run('UPDATE feed SET actorId = NULL WHERE actorId = ?', player.id);
+            db.run('UPDATE feed SET targetId = NULL WHERE targetId = ?', player.id);
+            db.run('UPDATE invites SET usedBy = NULL WHERE usedBy = ?', player.id);
+            db.run('DELETE FROM players WHERE id = ?', player.id);
+          }
+        }
+      }
+      if (['adjust', 'reset', 'delete'].includes(action)) trimHistory('ledger', LEDGER_MAX_ROWS);
+    });
+
+    if (action === 'adjust') {
+      for (const player of targets) {
+        sendSse({ type: 'adjust', amount, total: player.coins + amount }, player.id);
+      }
+      if (targets.length === 1) result.coins = targets[0].coins + amount;
+    } else if (action === 'gift' && model) {
+      for (const player of targets) {
+        sendSse({ type: 'gift', name: model.name, count: quantity, durationHours, expiresAt }, player.id);
+      }
+      result.giftedCount = targets.length * quantity;
+      result.durationHours = durationHours;
+      result.expiresAt = expiresAt;
+    } else if (action === 'rename') {
+      sendSse({ type: 'refresh' });
+      sendSse({ type: 'feed' });
+      result.username = newUsername;
+      result.nickname = newUsername;
+      result.oldUsername = targets[0].username;
+      return ok(res, result);
+    } else if (action === 'reset' || action === 'delete') {
+      sendSse({ type: 'refresh' });
+      if (action === 'delete') {
+        for (const [res, client] of streams) {
+          if (ids.has(client.playerId)) {
+            streams.delete(res);
+            try { res.end(); } catch { /* ignore */ }
+          }
+        }
+      }
+    }
+    if (targets.length === 1) {
+      result.username = targets[0].username;
+      result.nickname = targets[0].username;
+    }
+    return ok(res, result);
+  }
+
+  async function adminInvites(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    if (!requireAdmin(req, url, res)) return;
+    const count = Math.min(50, Math.max(1, Math.trunc(Number(b.count)) || 1));
+    const codes = db.transaction(() => seedInvites(count, Date.now()));
+    return ok(res, { codes });
+  }
+
+  function adminOverview(req: Request, res: Response, url: URL) {
+    if (!requireAdmin(req, url, res)) return;
+    purgeExpiredCars(Date.now());
+    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
+      (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
+      (SELECT count(*) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0) AS tempCarCount,
+      (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
+      FROM players p ORDER BY p.createdAt, p.id`);
+    const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());
+    return ok(res, { players, slots: allSlots(), invites, models: MODELS, maxPerModel: MAX_PER_MODEL });
+  }
+
+  function adminSettle(req: Request, res: Response, url: URL) {
+    if (!requireAdmin(req, url, res)) return;
+    settle();
+    return ok(res);
+  }
+
+  async function playerActions(req: Request, res: Response, url: URL, match: RegExpMatchArray | null) {
+    if (!requireAdmin(req, url, res)) return;
+    const body = await readBody(req);
+    if (match) return managePlayers(res, match[2], [match[1]], body);
+    if (url.pathname === '/api/admin/reset-pin') return managePlayers(res, 'reset-pin', [body.playerId], body);
+    return managePlayers(res, body.action, body.playerIds, body);
+  }
+
+  return { clearPlayerAssets, managePlayers, adminInvites, adminOverview, adminSettle, playerActions };
+}

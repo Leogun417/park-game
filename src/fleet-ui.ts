@@ -1,0 +1,122 @@
+import { $, $$, errorMessage } from './ui-dom.js';
+import { renderGarageView, renderSellConfirmation } from './garage.js';
+import { renderItemShop } from './item-shop.js';
+import { renderMarketCars } from './car-market.js';
+import type { UiServices } from './ui-services.js';
+
+export function createFleetUi({
+  api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast
+}: Pick<UiServices,
+  'api' | 'closeModal' | 'isCarFull' | 'loadAll' | 'modelStyleBadge' | 'openModal' | 'state' | 'toast'
+>) {
+  function renderGarage() {
+    if (!state.me) return;
+    $('#tab-garage').innerHTML = renderGarageView({
+      me: state.me, cars: state.cars, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, isCarFull, modelStyleBadge
+    });
+  }
+
+  function renderMarket() {
+    if (!state.me) return;
+    $$('[data-market-sub]').forEach(btn => {
+      const active = btn.dataset.marketSub === state.marketSubTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    $('#market-cars-pane').classList.toggle('hidden', state.marketSubTab !== 'cars');
+    $('#market-items-pane').classList.toggle('hidden', state.marketSubTab !== 'items');
+
+    if (state.marketSubTab === 'items') {
+      const { summary, cards } = renderItemShop(state.shopState, state.me.coins);
+      $('#shop-items-sub').textContent = summary;
+      $('#shop-items-grid').innerHTML = cards;
+      return;
+    }
+
+    $$('[data-market-filter]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.marketFilter === state.marketFilter));
+    });
+    const { count, cards } = renderMarketCars({
+      models: state.models, cars: state.cars, coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, modelStyleBadge
+    });
+    $('#market-count').textContent = '共 ' + count + ' 款';
+    $('#market-cars').innerHTML = cards;
+  }
+
+  function openSellModal(carId: string) {
+    const car = state.cars.find(c => c.id === carId && c.status === 'IDLE');
+    if (!car) return toast('只能卖出空闲车辆', true);
+    if (car.expiresAt) return toast('活动体验车不可二手卖出', true);
+    if (state.cars.filter(c => !c.expiresAt).length <= 1) return toast('至少保留 1 辆永久车辆，无法卖出', true);
+    openModal('确认二手卖出', renderSellConfirmation(car, state.sellRefundRate));
+    $('#sell-confirm').onclick = async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      try {
+        const d = await api('/api/cars/sell', { method: 'POST', body: { carId: car.id } });
+        closeModal();
+        toast('已卖出 ' + d.modelName + '，回收 +' + d.refund.toLocaleString('zh-CN') + ' 金币');
+        await loadAll();
+      } catch (err) {
+        btn.disabled = false;
+        toast(errorMessage(err), true);
+      }
+    };
+  }
+
+  function bindControls() {
+    $$('[data-market-filter]').forEach(button => {
+      button.onclick = () => {
+        const filter = button.dataset.marketFilter;
+        if (filter === 'all' || filter === 'available' || filter === 'unavailable') state.marketFilter = filter;
+        renderMarket();
+      };
+    });
+  }
+
+  const clicks = [
+    { selector: '[data-market-sub]', run: (marketSubBtn: HTMLButtonElement) => {
+        state.marketSubTab = marketSubBtn.dataset.marketSub!;
+        renderMarket();
+
+    } },
+    { selector: '[data-buy-item]', run: async (buyItemBtn: HTMLButtonElement) => {
+        buyItemBtn.disabled = true;
+        try {
+          const d = await api('/api/shop/buy', { method: 'POST', body: { itemId: buyItemBtn.dataset.buyItem! } });
+          toast('已购买「' + d.itemName + '」（花费 ' + d.price.toLocaleString('zh-CN') + ' 金币）');
+          await loadAll();
+        } catch (err) {
+          buyItemBtn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+
+    } },
+    { selector: '[data-sell-car]', run: (sellCar: HTMLButtonElement) => {
+        openSellModal(sellCar.dataset.sellCar!);
+
+    } },
+    { selector: '[data-buy]', run: async (buy: HTMLButtonElement) => {
+        try {
+          await api('/api/cars/buy', { method: 'POST', body: { modelId: buy.dataset.buy! } });
+          toast('买车成功，已入库');
+          loadAll();
+        } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '#btn-expand-fleet', run: async (expandFleetBtn: HTMLButtonElement) => {
+        expandFleetBtn.disabled = true;
+        try {
+          const d = await api('/api/me/expand-fleet', { method: 'POST', body: {} });
+          toast('已解锁第 ' + d.maxActiveCars + ' 辆同时出车名额，现在可同时派出 ' + d.maxActiveCars + ' 辆车！');
+          await loadAll();
+        } catch (err) {
+          expandFleetBtn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+
+    } },
+  ];
+
+  return { bindControls, clicks, renderGarage, renderMarket };
+}

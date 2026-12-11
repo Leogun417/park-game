@@ -1,0 +1,110 @@
+import type { GameServices, Request, Response, ShopItem } from './service-types';
+
+export const SHOP_ITEMS: readonly ShopItem[] = [
+  {
+    id: 'insure', name: '防破防违停险', icon: '🧾', mult: 0.25, period: 'day', limit: 2, bagCap: 2,
+    summary: '停入 1 小时内投保，被贴条或被举报时罚单直接减免 60%（不保 8h 后超时加罚），离线生效。'
+  },
+  {
+    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.55, period: 'week', limit: 1, bagCap: 1,
+    summary: '停入 30 分钟内激活，8 小时内被贴条或举报直接免罚并自动平安回库落袋，触发全服爆笑播报（同院 48h 限 1 次）。'
+  },
+  {
+    id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
+    summary: '专抓停满 5 小时以上的外来车，当场立刻赚取 30% 罚金作线人费（最高 3× 购价），不等次日分红；剩余充公计入贡献榜。'
+  },
+  {
+    id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,
+    summary: '往好友空车位插锥锁 2 小时并挂 24 字公开告示上朋友圈；每院最多锁 1 位、每友 24h 限被锁 1 次，1h 后可免费踢飞。'
+  }
+];
+export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));
+export function createShop(services: Pick<GameServices,
+  'BASE_INC8H_ANCHOR' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS' | 'SHOP_ITEMS' | 'db' | 'fail' | 'localDayKey'
+  | 'localWeekKey' | 'modelOf' | 'ok' | 'pushLedger' | 'readBody' | 'requireUser' | 'trimHistory' | 'uid'
+>) {
+  const {
+    BASE_INC8H_ANCHOR, ITEM_MAP, LEDGER_MAX_ROWS, SHOP_ITEMS, db, fail, localDayKey, localWeekKey, modelOf,
+    ok, pushLedger, readBody, requireUser, trimHistory, uid
+  } = services;
+
+  function itemPeriodKey(item: ShopItem, time: number) {
+    return item.period === 'week' ? ('W:' + localWeekKey(time)) : ('D:' + localDayKey(time));
+  }
+
+  function fleetEconomyIndex(playerId: string, maxActiveCars: number) {
+    const cap = maxActiveCars || 2;
+    const cars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
+    if (!cars.length) return BASE_INC8H_ANCHOR;
+    const incList = cars.map(c => modelOf(c).inc8h).sort((a, b) => b - a);
+    const take = Math.min(incList.length, cap);
+    const avg = incList.slice(0, take).reduce((s, v) => s + v, 0) / take;
+    return Math.max(BASE_INC8H_ANCHOR, Math.round(avg / 100) * 100);
+  }
+
+  function itemPriceForPlayer(item: ShopItem, eValue: number) {
+    return Math.max(500, Math.round((eValue * item.mult) / 100) * 100);
+  }
+
+  function shop(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const time = Date.now();
+    const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
+    const invRows = db.all('SELECT itemId, qty, lastPaidPrice FROM player_items WHERE playerId = ?', player.id);
+    const invMap = Object.fromEntries(invRows.map(r => [r.itemId, r]));
+    const items = SHOP_ITEMS.map(item => {
+      const periodKey = itemPeriodKey(item, time);
+      const bought = db.get('SELECT coalesce(sum(qty), 0) AS c FROM shop_purchases WHERE playerId = ? AND itemId = ? AND periodKey = ?',
+        player.id, item.id, periodKey).c;
+      const inv = invMap[item.id] || { qty: 0, lastPaidPrice: 0 };
+      const price = itemPriceForPlayer(item, eValue);
+      return {
+        ...item, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice,
+        boughtInPeriod: bought, remainingLimit: Math.max(0, item.limit - bought)
+      };
+    });
+    return ok(res, {
+      economyIndex: eValue,
+      coneUnlockFee: Math.max(500, Math.round((eValue * 0.05) / 100) * 100),
+      items
+    });
+  }
+
+  async function shopBuy(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const item = ITEM_MAP[String(b.itemId || '')];
+    if (!item) return fail(res, 400, '道具不存在');
+    const time = Date.now();
+    const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
+    const price = itemPriceForPlayer(item, eValue);
+    const periodKey = itemPeriodKey(item, time);
+    const result = db.transaction(() => {
+      const fresh = db.get('SELECT coins FROM players WHERE id = ?', player.id);
+      if (fresh.coins < price) throw Object.assign(new Error('金币不足'), { status: 400 });
+      const inv = db.get('SELECT qty FROM player_items WHERE playerId = ? AND itemId = ?', player.id, item.id);
+      const curQty = inv?.qty || 0;
+      if (curQty >= item.bagCap) throw Object.assign(new Error('背包已满（上限 ' + item.bagCap + ' 个）'), { status: 400 });
+      const bought = db.get('SELECT coalesce(sum(qty), 0) AS c FROM shop_purchases WHERE playerId = ? AND itemId = ? AND periodKey = ?',
+        player.id, item.id, periodKey).c;
+      if (bought >= item.limit) {
+        throw Object.assign(new Error((item.period === 'week' ? '本周' : '今日') + '限购已满（' + item.limit + ' 个）'), { status: 429 });
+      }
+      const coins = fresh.coins - price;
+      db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
+      db.run(`INSERT INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, ?, 1, ?)
+        ON CONFLICT(playerId, itemId) DO UPDATE SET qty = qty + 1, lastPaidPrice = excluded.lastPaidPrice`,
+      player.id, item.id, price);
+      db.run('INSERT INTO shop_purchases (id, playerId, itemId, periodKey, qty, spent, createdAt) VALUES (?, ?, ?, ?, 1, ?, ?)',
+        uid('sp'), player.id, item.id, periodKey, price, time);
+      pushLedger(player.id, 'BUY_ITEM', -price, item.id, time);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      return { coins, price, qty: curQty + 1, itemName: item.name };
+    });
+    return ok(res, result);
+  }
+
+  return { itemPeriodKey, fleetEconomyIndex, itemPriceForPlayer, shop, shopBuy };
+}

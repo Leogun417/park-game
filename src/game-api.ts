@@ -1,10 +1,11 @@
+import type { MovementEvent } from './shared/movement.js';
 import type { CarModel, FleetExpansion, FleetPlayer, OwnedCar } from './garage.js';
 import type { ShopState } from './item-shop.js';
 import type { LedgerEntry } from './ledger.js';
 import type { ParkingHistoryEntry } from './parking-history.js';
 import type { SceneSlot } from './parking-scene.js';
 
-interface GamePlayer extends FleetPlayer {
+export interface GamePlayer extends FleetPlayer {
   id: string;
   username: string;
   nickname: string;
@@ -15,7 +16,7 @@ interface GamePlayer extends FleetPlayer {
   dailyTicketLimit: number;
 }
 
-interface GameCar extends OwnedCar {
+export interface GameCar extends OwnedCar {
   playerId: string;
   ownerNickname: string;
   accruedCoin: number;
@@ -29,7 +30,7 @@ interface GameCar extends OwnedCar {
   lastParkAt: number;
 }
 
-interface TicketPenalty {
+export interface TicketPenalty {
   amount: number;
   refreshInMs: number | null;
   inSafeWindow: boolean;
@@ -37,9 +38,11 @@ interface TicketPenalty {
   isOvertime: boolean;
 }
 
-interface GameSlot extends SceneSlot {
+export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
-  car: (GameCar & Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
+  car: (Pick<GameCar, 'id' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
+    Partial<Pick<GameCar, 'expiresAt' | 'boostBps'>> &
+    Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
 }
 
 interface ParkOwner {
@@ -71,7 +74,57 @@ interface RankedReporter {
 
 interface List<T> { list: T[] }
 
-interface ApiResponses {
+export interface TicketRule {
+  safeMinutes: number;
+  capMinutes: number;
+  overtimeCapMinutes: number;
+  hostShare: number;
+  extraShare: number;
+  dailyFullLimit: number;
+  cooldownSec: number;
+  reportMinMinutes: number;
+  reportBigFishMinutes: number;
+  reportEarlyRate: number;
+}
+
+export interface Release {
+  version: string;
+  date?: string;
+  title: string;
+  subtitle?: string;
+  sections: { heading: string; items: string[] }[];
+}
+
+type Message = { id: string; fromId: string; from: string; text: string; createdAt: number };
+type BriefingFine = { counterpartyNickname: string | null; amount: number; createdAt: number };
+type Login = { token: string; player: GamePlayer };
+export interface AdminOverview {
+  invites: { code: string; usedBy: string | null }[];
+  players: { id: string; nickname: string; coins: number; carCount: number; tempCarCount: number; usedSlots: number }[];
+  models: CarModel[];
+  maxPerModel: number;
+}
+
+export interface ApiResponses {
+  '/api/auth/login': Login;
+  '/api/auth/register': Login;
+  '/api/auth/setup-pin': Login;
+  '/api/admin/login': { token: string };
+  '/api/admin/overview': AdminOverview;
+  '/api/admin/invites': { codes: string[] };
+  '/api/admin/players/batch': { count: number; giftedCount?: number; durationHours?: number; oldUsername?: string; username?: string };
+  '/api/announcement': { latest: Release | null; history: Release[]; seenVersion: string; shouldShow: boolean };
+  '/api/briefing': {
+    hasUpdates: boolean;
+    tickets: BriefingFine[];
+    reports: BriefingFine[];
+    rewards: { amount: number; createdAt: number }[];
+    parkedOnMe: { carOwnerId: string; carOwnerNickname: string; slotIndex: number; modelName: string }[];
+    fullCars: { hostId: string; hostNickname: string; modelName: string; accruedCoin: number }[];
+    messages: Message[];
+  };
+  '/api/me/username': { player: GamePlayer };
+  '/api/me/park-name': { player: GamePlayer };
   '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null };
   '/api/cars': {
     cars: GameCar[];
@@ -85,18 +138,7 @@ interface ApiResponses {
     slots: GameSlot[];
     hotspots: ParkOwner[];
     lotCooldowns: Record<string, number>;
-    ticketRule: {
-      safeMinutes: number;
-      capMinutes: number;
-      overtimeCapMinutes: number;
-      hostShare: number;
-      extraShare: number;
-      dailyFullLimit: number;
-      cooldownSec: number;
-      reportMinMinutes: number;
-      reportBigFishMinutes: number;
-      reportEarlyRate: number;
-    };
+    ticketRule: TicketRule;
   };
   '/api/leaderboard': {
     cash: RankedPlayer[];
@@ -108,13 +150,20 @@ interface ApiResponses {
     reportDailyLimit: number | null;
   };
   '/api/ledger': List<LedgerEntry>;
-  '/api/messages': List<{ id: string; fromId: string; from: string; text: string; createdAt: number }>;
+  '/api/messages': List<Message>;
   '/api/feed': List<{
     id: string; type: string; actorId: string | null; actorNickname: string;
     targetId: string | null; targetNickname: string | null; text: string; createdAt: number; pinned: boolean;
   }>;
   '/api/parking-history': List<ParkingHistoryEntry>;
   '/api/shop': ShopState;
+  '/api/park': { self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
+  '/api/unpark': { income: number; event: MovementEvent<CarModel> };
+  '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
+  '/api/report': { shielded: boolean; consolation?: number; fine: number; todayCount: number; event: MovementEvent<CarModel> };
+  '/api/ticket': { shielded: boolean; consolation?: number; isRevenge?: boolean; insured?: boolean; fine: number; hostReward: number; dailyTicketCount: number; dailyTicketLimit: number; event: MovementEvent<CarModel> };
+  '/api/items/use': { shielded?: boolean; consolation?: number; informantFee?: number; event?: MovementEvent<CarModel> };
+  '/api/slots/unlock': { fee: number; coins: number };
   '/api/cars/buy': { coins: number };
   '/api/cars/sell': { coins: number; refund: number; modelName: string };
   '/api/me/expand-fleet': { coins: number; maxActiveCars: number; nextExpansion: FleetExpansion | null };

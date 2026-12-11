@@ -146,6 +146,32 @@ test('一键回库原子结算，回滚时不发通知，重试后每辆车只�
   assert.equal(events.length, 2);
 });
 
+test('体验车先回库或先到期都只结算一次', async t => {
+  const { request, players: [owner, firstHost, secondHost], db, adminToken } = await game(t);
+  const slots = (await request('slots', owner.token)).slots;
+  const incomeRows = () => db.all("SELECT amount, counterpartyNickname FROM ledger WHERE playerId = ? AND type = 'PARK_INCOME' ORDER BY rowid", owner.player.id);
+  const wallet = () => db.get('SELECT coins FROM players WHERE id = ?', owner.player.id).coins;
+  const before = wallet();
+
+  for (const [host, returnFirst] of [[firstHost, true], [secondHost, false]]) {
+    const slotId = slots.find(slot => slot.ownerId === host.player.id).id;
+    await request('admin/players/batch', adminToken, {
+      action: 'gift', playerIds: [owner.player.id], modelId: 'm26', durationHours: 1
+    });
+    const carId = (await request('cars', owner.token)).cars.find(car => car.modelId === 'm26').id;
+    await request('park', owner.token, { carId, slotId });
+    db.run('UPDATE cars SET accruedCoin = 125, lastSettleAt = ? WHERE id = ?', Date.now(), carId);
+    if (returnFirst) assert.equal((await request('unpark', owner.token, { carId, slotId })).income, 125);
+
+    db.run('UPDATE cars SET expiresAt = ? WHERE id = ?', Date.now() - 1, carId);
+    assert.ok(!(await request('cars', owner.token)).cars.some(car => car.id === carId));
+    await request('unpark', owner.token, { carId, slotId }, 409);
+  }
+
+  assert.equal(wallet(), before + 250);
+  assert.deepEqual(incomeRows().map(row => [row.amount, row.counterpartyNickname]), [[125, '经1'], [125, '经2']]);
+});
+
 test('10 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', async t => {
   const { request, players: [a, b], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });

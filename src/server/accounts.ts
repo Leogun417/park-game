@@ -1,0 +1,242 @@
+import type { GameServices, PlayerRow, Request, Response } from './service-types';
+
+export function createAccounts(services: Pick<GameServices,
+  'MAX_ACTIVE_CARS_LIMIT' | 'MODELS' | 'PARK_NAME_COOLDOWN' | 'SLOT3_PRICE' | 'TICKET_DAILY_FULL_LIMIT'
+  | 'TOKEN_TTL' | 'closeStream' | 'createStarter' | 'crypto' | 'db' | 'displayParkName' | 'fail'
+  | 'getToken' | 'getTopRival' | 'localDayKey' | 'nextFleetExpansion' | 'ok' | 'parseUnlocked'
+  | 'pokedexBonusPct' | 'pushFeed' | 'readBody' | 'requireUser' | 'sendSse' | 'uid' | 'getAdminPin'
+>) {
+  const {
+    MAX_ACTIVE_CARS_LIMIT, MODELS, PARK_NAME_COOLDOWN, SLOT3_PRICE, TICKET_DAILY_FULL_LIMIT, TOKEN_TTL,
+    closeStream, createStarter, crypto, db, displayParkName, fail, getToken, getTopRival, localDayKey,
+    nextFleetExpansion, ok, parseUnlocked, pokedexBonusPct, pushFeed, readBody, requireUser, sendSse, uid,
+    getAdminPin
+  } = services;
+
+  function seedInvites(count: number, time: number) {
+    db.run('DELETE FROM invites WHERE usedBy IS NULL AND expiresAt <= ?', time);
+    const codes = [];
+    while (codes.length < count) {
+      const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+      if (db.run('INSERT OR IGNORE INTO invites VALUES (?, NULL, ?, ?)',
+        code, time, time + TOKEN_TTL).changes) codes.push(code);
+    }
+    return codes;
+  }
+
+  function hashPin(username: string, pin: unknown) {
+    return crypto.scryptSync(String(pin), 'qcw:' + String(username), 16).toString('hex');
+  }
+
+  function newSession(role: 'user' | 'admin', playerId: string | null, time: number) {
+    db.run('DELETE FROM sessions WHERE expiresAt <= ?', time);
+    const token = uid(role === 'admin' ? 'a' : 't');
+    db.run('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)', token, role, playerId, time, time + TOKEN_TTL);
+    return token;
+  }
+
+  function playerPinSalt(player: Pick<PlayerRow, 'username' | 'pinSalt'>) {
+    return player.pinSalt || player.username;
+  }
+
+  function renamePlayerAccount(player: Pick<PlayerRow, 'id' | 'username' | 'pinSalt'>, newUsername: string, { consumeSelfQuota, time }: { consumeSelfQuota: boolean; time: number }) {
+    const oldUsername = player.username;
+    const salt = playerPinSalt(player);
+    db.run(`UPDATE players SET username = ?, pinSalt = ?, usernameChanged = CASE WHEN ? THEN 1 ELSE usernameChanged END
+      WHERE id = ?`, newUsername, salt, consumeSelfQuota ? 1 : 0, player.id);
+    db.run('UPDATE ledger SET counterpartyNickname = ? WHERE counterpartyNickname = ?', newUsername, oldUsername);
+    db.run('UPDATE parking_history SET visitorUsername = ? WHERE visitorId = ?', newUsername, player.id);
+    db.run('UPDATE feed SET actorNickname = ? WHERE actorId = ?', newUsername, player.id);
+    db.run('UPDATE feed SET targetNickname = ? WHERE targetId = ?', newUsername, player.id);
+    pushFeed('RENAME', player.id, newUsername, null, null,
+      `「${oldUsername}」已更名为「${newUsername}」`, time);
+  }
+
+  function publicPlayer(p: PlayerRow) {
+    const unlockedModels = parseUnlocked(p.unlockedModels);
+    const today = localDayKey(Date.now());
+    const maxActiveCars = p.maxActiveCars || 2;
+    const usernameChanged = Number(p.usernameChanged || 0);
+    return {
+      id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
+      displayParkName: displayParkName(p.username, p.parkName),
+      usernameChanged, canChangeUsername: usernameChanged < 1,
+      coins: p.coins, maxActiveCars,
+      maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
+      nextExpansion: nextFleetExpansion(maxActiveCars),
+      slot3Price: SLOT3_PRICE,
+      dailyTicketCount: p.dailyTicketDay === today ? (p.dailyTicketCount || 0) : 0,
+      dailyTicketLimit: TICKET_DAILY_FULL_LIMIT,
+      pokedexBonusPct: pokedexBonusPct(unlockedModels.length),
+      createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt,
+      unlockedModels,
+      lastSeenAt: p.lastSeenAt || 0
+    };
+  }
+
+  async function authRegister(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    const code = String(b.inviteCode || '').trim().toUpperCase();
+    const username = String(b.username ?? b.nickname ?? '').trim().slice(0, 12);
+    if (!username) return fail(res, 400, '请输入用户名');
+    const pin = String(b.pin || '').trim();
+    if (!/^\d{4}$/.test(pin)) return fail(res, 400, '请设置 4 位数字 PIN');
+
+    const time = Date.now();
+    const invite = db.get('SELECT code FROM invites WHERE code = ? AND usedBy IS NULL AND expiresAt > ?', code, time);
+    if (!invite) return fail(res, 400, '邀请码无效或已过期');
+    if (db.get('SELECT 1 FROM players WHERE username = ?', username)) return fail(res, 400, '用户名已被占用');
+    if (db.get('SELECT count(*) AS count FROM players').count >= 30) return fail(res, 409, '朋友局人数已满');
+
+    const id = uid('p');
+    const token = db.transaction(() => {
+      db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, pinSalt, lastSeenAt, unlockedModels)
+        VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?, ?)`,
+      id, username, time, time, hashPin(username, pin), username, time, MODELS[0].id);
+      createStarter(id, time);
+      db.run('UPDATE invites SET usedBy = ? WHERE code = ?', id, code);
+      return newSession('user', id, time);
+    });
+    const player = publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', id)!);
+    sendSse({ type: 'refresh' });
+    return ok(res, { token, player });
+  }
+
+  async function authLogin(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    const username = String(b.username ?? b.nickname ?? '').trim();
+    if (!username) return fail(res, 400, '请输入用户名');
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status = 'active'", username);
+    if (!player) return fail(res, 401, '没有这个用户名，新朋友请填邀请码注册');
+    const time = Date.now();
+    // 老玩家（PIN 上线前注册）首次在新环境登录：先补设 PIN
+    if (!player.pinHash) return fail(res, 409, 'NEED_PIN_SETUP');
+    if (player.pinLockUntil > time) {
+      return fail(res, 429, 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试');
+    }
+    if (hashPin(playerPinSalt(player), String(b.pin || '').trim()) !== player.pinHash) {
+      const fails = player.pinFailCount + 1;
+      const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
+      db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
+      return fail(res, 403, lock ? 'PIN 连续错误 5 次，已锁定 10 分钟' : 'PIN 不正确（' + fails + '/5）');
+    }
+    const token = db.transaction(() => {
+      db.run('UPDATE players SET lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', time, player.id);
+      return newSession('user', player.id, time);
+    });
+    return ok(res, { token, player: publicPlayer(player) });
+  }
+
+  async function authSetupPin(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    const username = String(b.username ?? b.nickname ?? '').trim();
+    const pin = String(b.pin || '').trim();
+    if (!username) return fail(res, 400, '请输入用户名');
+    if (!/^\d{4}$/.test(pin)) return fail(res, 400, 'PIN 需为 4 位数字');
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status = 'active'", username);
+    if (!player) return fail(res, 404, '玩家不存在');
+    if (player.pinHash) return fail(res, 403, '该用户名已设置过 PIN，请直接登录或联系房主重置');
+    const time = Date.now();
+    const salt = playerPinSalt(player);
+    const token = db.transaction(() => {
+      db.run('UPDATE players SET pinHash = ?, pinSalt = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
+        hashPin(salt, pin), salt, time, player.id);
+      return newSession('user', player.id, time);
+    });
+    return ok(res, { token, player: publicPlayer(player) });
+  }
+
+  async function adminLogin(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    if (String(b.pin || '') !== getAdminPin()) return fail(res, 403, '管理员口令不正确');
+    const token = db.transaction(() => newSession('admin', null, Date.now()));
+    return ok(res, { token });
+  }
+
+  function authLogout(req: Request, res: Response, url: URL) {
+    const token = getToken(req, url);
+    const role = url.pathname.startsWith('/api/admin/') ? 'admin' : 'user';
+    if (token) {
+      db.run('DELETE FROM sessions WHERE token = ? AND role = ?', token, role);
+      closeStream(token);
+    }
+    return ok(res);
+  }
+
+  function me(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (player) return ok(res, { player: publicPlayer(player), topRival: getTopRival(player.id) });
+    return;
+  }
+
+  function meNickname(req: Request, res: Response, url: URL) {
+    if (!requireUser(req, url, res)) return;
+    return fail(res, 400, '请在设置页使用「修改用户名」（每人 1 次机会）或「修改停车场名称」');
+  }
+
+  async function meUsername(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    if (Number(player.usernameChanged || 0) >= 1) {
+      return fail(res, 400, '每人仅有 1 次自助修改用户名的机会，如需再次修改请联系管理员');
+    }
+    const newUsername = String(b.username ?? b.nickname ?? '').trim().slice(0, 12);
+    if (!newUsername) return fail(res, 400, '请输入新用户名（1–12 字）');
+    if (newUsername === player.username) return fail(res, 400, '新用户名不能与当前用户名相同');
+    if (db.get('SELECT 1 FROM players WHERE username = ? AND id != ?', newUsername, player.id)) {
+      return fail(res, 409, '该用户名已被占用，请换一个');
+    }
+    const time = Date.now();
+    db.transaction(() => {
+      renamePlayerAccount(player, newUsername, { consumeSelfQuota: true, time });
+    });
+    const updated = db.get('SELECT * FROM players WHERE id = ?', player.id);
+    sendSse({ type: 'refresh' });
+    sendSse({ type: 'feed' });
+    return ok(res, { player: publicPlayer(updated) });
+  }
+
+  async function meParkName(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const time = Date.now();
+    if (player.nicknameChangedAt && time - player.nicknameChangedAt < PARK_NAME_COOLDOWN) {
+      return fail(res, 429, '操作太快了，请稍等几秒再改');
+    }
+    const parkName = String(b.parkName ?? '').trim().slice(0, 16);
+    db.run('UPDATE players SET parkName = ?, nicknameChangedAt = ? WHERE id = ?', parkName, time, player.id);
+    sendSse({ type: 'refresh' });
+    return ok(res, { player: publicPlayer({ ...player, parkName, nicknameChangedAt: time }) });
+  }
+
+  async function mePin(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const time = Date.now();
+    if (player.pinLockUntil > time) {
+      return fail(res, 429, 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试');
+    }
+    if (!player.pinHash) return fail(res, 400, '请先通过登录页设置初始 PIN');
+    const oldPin = String(b.oldPin || '').trim();
+    const newPin = String(b.newPin || '').trim();
+    if (!/^\d{4}$/.test(newPin)) return fail(res, 400, '新 PIN 需为 4 位数字');
+    if (oldPin === newPin) return fail(res, 400, '新 PIN 不能与当前 PIN 相同');
+    const salt = playerPinSalt(player);
+    if (hashPin(salt, oldPin) !== player.pinHash) {
+      const fails = player.pinFailCount + 1;
+      const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
+      db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
+      return fail(res, 403, lock ? '当前 PIN 连续错误 5 次，已锁定 10 分钟' : '当前 PIN 不正确（' + fails + '/5）');
+    }
+    db.transaction(() => {
+      db.run('UPDATE players SET pinHash = ?, pinSalt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
+        hashPin(salt, newPin), salt, player.id);
+    });
+    return ok(res);
+  }
+
+  return { seedInvites, hashPin, newSession, playerPinSalt, renamePlayerAccount, publicPlayer, authRegister, authLogin, authSetupPin, adminLogin, authLogout, me, meNickname, meUsername, meParkName, mePin };
+}
