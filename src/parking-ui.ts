@@ -23,9 +23,11 @@ interface ParkingUiOptions {
   sync: Pick<ReturnType<typeof createGameSync>, 'lotRevision' | 'loadAll' | 'scheduleRefresh'>;
   openModal(title: string, content: string): void;
   closeModal(): void;
+  updateHeader(): void;
   showMovement(event: MovementEvent<CarModel>): void;
-  applyMovement(event: MovementEvent<CarModel>): boolean;
-  finishMovement(event: MovementEvent<CarModel>): void;
+  applyMovement(event: MovementEvent<CarModel>, options?: { deferRender?: boolean; skipInvalidate?: boolean }): boolean;
+  applyMovementsBatch(events: readonly MovementEvent<CarModel>[]): void;
+  finishMovement(event: MovementEvent<CarModel>, options?: { stay?: boolean }): void;
   fmt(time: number): string;
   fmtDuration(ms: number): string;
   toast(message: string, warn?: boolean): void;
@@ -44,7 +46,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function createParkingUi({
-  view, api, sync, openModal, closeModal, showMovement, applyMovement, finishMovement,
+  view, api, sync, openModal, closeModal, updateHeader, showMovement, applyMovement, applyMovementsBatch, finishMovement,
   fmt, fmtDuration, toast, nickAction, modelStyleBadge, revengeNicknames, isCarFull
 }: ParkingUiOptions) {
   const { loadAll, scheduleRefresh } = sync;
@@ -169,7 +171,7 @@ export function createParkingUi({
         if (c.parkedAtOwnerId === lotOwnerId) {
           btnHtml = '<button class="lot-link" type="button" data-car-details="' + esc(c.id) + '">详情</button>';
         } else if (c.parkedAtOwnerId) {
-          btnHtml = '<button class="lot-link" type="button" data-visit-player="' + esc(c.parkedAtOwnerId) + '">定位 ↗</button>';
+          btnHtml = '<button class="lot-link" type="button" data-visit-player="' + esc(c.parkedAtOwnerId) + '" data-locate-back="1">定位 ↗</button>';
         }
       }
 
@@ -187,12 +189,14 @@ export function createParkingUi({
     try {
       const { count, income, events } = await api('/api/unpark-all', { method: 'POST' });
       if (sessionToken !== view().token) return;
-      for (const event of events) {
-        showMovement(event);
-        applyMovement(event);
+      const currentMe = view().me;
+      if (income > 0 && currentMe) {
+        currentMe.coins += income;
+        updateHeader();
       }
+      applyMovementsBatch(events);
       toast(count ? '已回库 ' + count + ' 辆车，结算停车收益 ' + income.toLocaleString('zh-CN') + ' 金币' : '没有待回库的车辆');
-      await loadAll();
+      scheduleRefresh();
     } catch (error) {
       if (sessionToken === view().token) {
         toast(errorMessage(error), true);
@@ -368,7 +372,7 @@ export function createParkingUi({
             : d.isHotspot ? '🔥 停入今日黄金商圈，享 ' + HOTSPOT_MULTIPLIER + '× 收益！'
               : d.isPrime ? '👑 抢到 1 号黄金旺位，享 ' + PRIME_SLOT_MULTIPLIER + '× 收益！'
                 : '停车成功，开始赚金币');
-        finishMovement(d.event);
+        finishMovement(d.event, { stay: !fixedSlot });
       } catch (error) {
         button.disabled = false;
         toast(errorMessage(error), true);
@@ -645,7 +649,7 @@ export function createParkingUi({
       }
       const succPct = Math.round(quote.successRate * 100);
       const repDesc = !ready
-        ? '该车需停满 ' + minHStr + ' 小时才可免费举报（' + (car.model.style === 'S' ? '🛡️稳健车 +1.5h ' : '') + (!isPrime ? '🌿低调位 +1h ' : '') + '还差约 ' + leftMin + ' 分钟）。'
+        ? '该车需停满 ' + minHStr + ' 小时才可免费举报（' + (car.model.style === 'S' ? '🛡️稳健车 +1h ' : '') + (!isPrime ? '🌿低调位 +1h ' : '') + '还差约 ' + leftMin + ' 分钟）。'
         : repCdLeftMin > 0
           ? '免费举报冷却中（还剩约 ' + repCdLeftMin + ' 分钟）；可用「📸 随手拍加急单」100% 必成无视冷却出击！'
           : isBigFish
@@ -731,8 +735,13 @@ export function createParkingUi({
         button.disabled = true;
         try {
           const d = await api('/api/unpark', { method: 'POST', body: { carId: car.id, slotId: slot.id } });
+          const currentMe = view().me;
+          if (d.income > 0 && currentMe) {
+            currentMe.coins += d.income;
+            updateHeader();
+          }
           toast(d.income ? '已回车库，结算停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : '车辆已开回车库');
-          finishMovement(d.event);
+          finishMovement(d.event, { stay: view().activeLotOwnerId !== slot.ownerId });
         } catch (error) {
           button.disabled = false;
           toast(errorMessage(error), true);

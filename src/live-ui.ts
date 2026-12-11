@@ -10,15 +10,36 @@ interface LiveUiOptions extends Pick<UiServices, 'state' | 'parkingScene' | 'syn
   lots: ReturnType<typeof createLotsUi>;
   updateMovedSlot(slot: GameSlot): void;
   renderHomeCars?: () => void;
+  renderGarage?: () => void;
 }
 
-export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lots, updateMovedSlot, renderHomeCars }: LiveUiOptions) {
+export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lots, updateMovedSlot, renderHomeCars, renderGarage }: LiveUiOptions) {
   const { scheduleRefresh } = sync;
   const { friendLots, renderParkingLot, renderFriends, openParkingLot } = lots;
+  const appliedMovementIds = new Set<string>();
+
+  function rememberMovement(id: string) {
+    if (!id) return;
+    appliedMovementIds.add(id);
+    if (appliedMovementIds.size > 120) {
+      const oldest = appliedMovementIds.values().next().value;
+      if (oldest) appliedMovementIds.delete(oldest);
+    }
+  }
+
+  function flushMovementRender() {
+    const friends = friendLots();
+    renderParkingLot(friends);
+    renderHomeCars?.();
+    if (state.currentTab === 'friends') renderFriends(friends);
+    if (state.currentTab === 'garage') renderGarage?.();
+  }
 
   function handleGameEvent(d: GameEvent) {
     if (!state.me) return;
     if (d.type === 'movement') {
+      // 已由本次 HTTP 响应乐观应用过的同 ID 移动事件直接跳过，避免重复 invalidateLots 拖慢刷新
+      if (appliedMovementIds.has(d.id)) return;
       showMovement(d);
       const applied = applyMovement(d);
       if (d.reason === 'park' && d.lotOwnerId === state.me.id && d.carOwnerId !== state.me.id) {
@@ -64,29 +85,63 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     if (!document.hidden && state.currentTab === 'home' && !$('#app').classList.contains('hidden')) parkingScene.play(event);
   }
 
-  function applyMovement(event: MovementEvent<CarModel>) {
-    sync.invalidateLots();
+  function applyMovement(event: MovementEvent<CarModel>, options?: { deferRender?: boolean; skipInvalidate?: boolean }) {
+    rememberMovement(event.id);
+    if (!options?.skipInvalidate) sync.invalidateLots();
     const slot = state.slots.find(s => s.id === event.slotId);
     if (!slot) return false;
     const previous = slot.car?.id;
+    const myCar = event.carOwnerId === state.me?.id ? state.cars.find(c => c.id === event.carId) : undefined;
     if (event.direction === 'in') {
-      if (previous === event.carId) return true;
-      slot.car = {
-        id: event.carId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
-        accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
-        parkedAt: Date.now(), settledMinutes: 0
-      };
+      if (previous !== event.carId) {
+        slot.car = {
+          id: event.carId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
+          accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
+          parkedAt: Date.now(), settledMinutes: 0
+        };
+      }
+      if (myCar) {
+        myCar.status = 'PARKED';
+        myCar.parkedSlotId = event.slotId;
+        myCar.parkedAtOwnerId = event.lotOwnerId;
+        myCar.parkedAtOwner = slot.ownerUsername || slot.ownerNickname;
+        myCar.parkedAtParkName = slot.ownerDisplayParkName || '';
+        myCar.slotIndex = event.slotIndex;
+        myCar.accruedCoin = 0;
+        myCar.settledMinutes = 0;
+        myCar.parkedAt = Date.now();
+        myCar.factor = event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier;
+      }
     } else {
-      if (!previous) return true;
-      if (previous !== event.carId) return false;
+      if (previous && previous !== event.carId) return false;
       slot.car = null;
+      if (myCar) {
+        myCar.status = 'IDLE';
+        myCar.parkedSlotId = null;
+        myCar.parkedAtOwnerId = null;
+        myCar.parkedAtOwner = '';
+        myCar.parkedAtParkName = '';
+        myCar.slotIndex = null;
+        myCar.accruedCoin = 0;
+        myCar.settledMinutes = 0;
+        myCar.parkedAt = 0;
+        myCar.factor = 0;
+        myCar.activeShield = null;
+      }
     }
     updateMovedSlot(slot);
-    const friends = friendLots();
-    renderParkingLot(friends);
-    renderHomeCars?.();
-    renderFriends(friends);
+    if (!options?.deferRender) flushMovementRender();
     return true;
+  }
+
+  function applyMovementsBatch(events: readonly MovementEvent<CarModel>[]) {
+    if (!events.length) return;
+    sync.invalidateLots();
+    for (const event of events) {
+      showMovement(event);
+      applyMovement(event, { deferRender: true, skipInvalidate: true });
+    }
+    flushMovementRender();
   }
 
   function handleForegroundResume() {
@@ -95,13 +150,13 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     sync.resume();
   }
 
-  function finishMovement(event: MovementEvent<CarModel>) {
+  function finishMovement(event: MovementEvent<CarModel>, options?: { stay?: boolean }) {
     closeModal();
-    openParkingLot(event.lotOwnerId);
+    if (!options?.stay) openParkingLot(event.lotOwnerId);
     showMovement(event);
     applyMovement(event);
     scheduleRefresh();
   }
 
-  return { handleGameEvent, showMovement, applyMovement, handleForegroundResume, finishMovement };
+  return { handleGameEvent, showMovement, applyMovement, applyMovementsBatch, handleForegroundResume, finishMovement };
 }

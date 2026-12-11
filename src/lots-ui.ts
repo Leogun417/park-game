@@ -120,6 +120,25 @@ export function createLotsUi({
     $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
     $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
     $<HTMLButtonElement>('#lot-next-smart').disabled = !friends.length;
+    const backBtn = $('#lot-back');
+    if (backBtn) {
+      while (state.lotBackStack.length) {
+        const top = state.lotBackStack[state.lotBackStack.length - 1];
+        const valid = top !== state.activeLotOwnerId && (top === me.id || friends.some(f => f.id === top));
+        if (valid) break;
+        state.lotBackStack.pop();
+      }
+      const prevId = state.lotBackStack[state.lotBackStack.length - 1];
+      if (prevId) {
+        const prevFriend = friends.find(f => f.id === prevId);
+        const rawName = prevId === me.id ? '我家' : (prevFriend?.name || '上一家');
+        const shortName = rawName.length > 6 ? rawName.slice(0, 6) + '…' : rawName;
+        backBtn.textContent = '← 返回 ' + shortName;
+        backBtn.classList.remove('hidden');
+      } else {
+        backBtn.classList.add('hidden');
+      }
+    }
     $('#lot-messages').classList.toggle('hidden', !isMine);
     parkingScene.show(state.activeLotOwnerId, shown, me.id);
     renderFriendLotNavigation(friends, activeIndex);
@@ -221,6 +240,7 @@ export function createLotsUi({
       a.name.localeCompare(b.name, 'zh'));
     const currentIdx = entries.findIndex(item => item.id === state.activeLotOwnerId);
     const next = entries[(currentIdx + 1) % entries.length];
+    state.lotBackStack = [];
     openParkingLot(next.id);
     scheduleRefresh();
   }
@@ -304,7 +324,15 @@ export function createLotsUi({
       centerActiveFriendThumbnail();
     }).observe($('#friend-carousel'));
 
+    $('#lot-back').onclick = () => {
+      const prevId = state.lotBackStack.pop();
+      if (!prevId) return;
+      openParkingLot(prevId);
+      scheduleRefresh();
+    };
+
     $('#lot-navigation').onclick = () => {
+      state.lotBackStack = [];
       if (state.activeLotOwnerId && state.activeLotOwnerId !== state.me!.id) openParkingLot(state.me!.id);
       else switchTab('friends');
       scheduleRefresh();
@@ -320,8 +348,15 @@ export function createLotsUi({
 
   const clicks = [
     { selector: '[data-visit-player]', run: (visitPlayer: HTMLButtonElement) => {
+        const targetId = visitPlayer.dataset.visitPlayer!;
+        if (visitPlayer.dataset.locateBack === '1' && state.activeLotOwnerId && targetId !== state.activeLotOwnerId) {
+          if (state.lotBackStack[state.lotBackStack.length - 1] !== state.activeLotOwnerId) {
+            state.lotBackStack.push(state.activeLotOwnerId);
+            if (state.lotBackStack.length > 10) state.lotBackStack.shift();
+          }
+        }
         closeModal();
-        openParkingLot(visitPlayer.dataset.visitPlayer!);
+        openParkingLot(targetId);
         scheduleRefresh();
 
     } },
@@ -332,6 +367,7 @@ export function createLotsUi({
 
     } },
     { selector: '[data-friend-id]', run: (friend: HTMLButtonElement) => {
+        state.lotBackStack = [];
         openParkingLot(friend.dataset.friendId!);
         scheduleRefresh();
 

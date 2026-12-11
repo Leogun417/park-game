@@ -62,6 +62,7 @@ interface ParkingDependencies {
     ticketCooldownMs: number;
     ledgerMaxRows: number;
     messagesMaxRows: number;
+    historyMaxRows: number;
     reportMinParkedMs: number;
     reportBigFishMs: number;
     reportCooldownMs: number;
@@ -79,9 +80,9 @@ interface ParkingDependencies {
   playerPokedexBonus(unlocked: string): number;
   isHotspotHost(playerId: string, time: number): boolean;
   settleToWallet(car: CarRow, time: number): number;
-  trimHistory(table: 'messages' | 'ledger', maxRows: number): void;
+  trimHistory(table: 'messages' | 'ledger' | 'parking_history', maxRows: number): void;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
-  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: ExitReason): void;
+  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: ExitReason, skipTrim?: boolean): void;
   releaseCar(carId: string): void;
   movement(slot: SlotRow, car: CarRow, direction: Movement['direction'], reason: Movement['reason']): Movement;
   sendSse(event: ParkingEvent, playerId?: string): void;
@@ -108,13 +109,13 @@ export function createParkingActions({
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, ticketPenalty, applyInsuranceDiscount, modelOf,
   getTopRival, pushLedger, pushFeed
 }: ParkingDependencies) {
-  function unparkCar(car: CarRow, time: number, username: string) {
+  function unparkCar(car: CarRow, time: number, username: string, skipHistoryTrim = false) {
     const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
     if (!slot) throw new Error('车辆引用的车位不存在');
     const income = settleToWallet(car, time);
     if (slot.playerId !== car.playerId) {
       recordExitCooldown(car.playerId, slot.playerId, time);
-      recordParkingHistory(slot, car, username, time, income, 0, 'unpark');
+      recordParkingHistory(slot, car, username, time, income, 0, 'unpark', skipHistoryTrim);
     }
     releaseCar(car.id);
     const event = { ...movement(slot, car, 'out', 'unpark'), by: username };
@@ -191,11 +192,12 @@ export function createParkingActions({
       const events: ReturnType<typeof unparkCar>['event'][] = [];
       let income = 0;
       for (const car of cars) {
-        const returned = unparkCar(car, time, player.username);
+        const returned = unparkCar(car, time, player.username, true);
         income += returned.income;
         events.push(returned.event);
       }
       if (income) trimHistory('ledger', limits.ledgerMaxRows);
+      if (events.length) trimHistory('parking_history', limits.historyMaxRows);
       return { count: events.length, income, events };
     });
     for (const event of result.events) sendSse(event);

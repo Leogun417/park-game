@@ -26,7 +26,7 @@ export function createParkingRecords({ db, uid }: Pick<GameServices, 'db' | 'uid
     playerId, hostId, time + EXIT_LOT_COOLDOWN_MS);
   }
 
-  function recordParkingHistory(slot: SlotRow, car: CarRow, visitorUsername: string, time: number, earnedCoin: number, fineAmount: number, exitReason: string) {
+  function recordParkingHistory(slot: SlotRow, car: CarRow, visitorUsername: string, time: number, earnedCoin: number, fineAmount: number, exitReason: string, skipTrim = false) {
     if (!slot || !car || slot.playerId === car.playerId) return;
     const durationMin = Math.max(0, Math.floor((time - (car.parkedAt || time)) / 60000));
     db.run(`INSERT INTO parking_history
@@ -35,7 +35,7 @@ export function createParkingRecords({ db, uid }: Pick<GameServices, 'db' | 'uid
     uid('h'), slot.playerId, slot.id, slot.index, car.playerId, visitorUsername,
     car.id, car.modelId, car.parkedAt || time, time, durationMin,
     Math.max(0, Math.floor(earnedCoin || 0)), Math.max(0, Math.floor(fineAmount || 0)), exitReason);
-    trimHistory('parking_history', HISTORY_MAX_ROWS);
+    if (!skipTrim) trimHistory('parking_history', HISTORY_MAX_ROWS);
   }
 
   return { trimHistory, pushLedger, pushFeed, recordExitCooldown, recordParkingHistory };

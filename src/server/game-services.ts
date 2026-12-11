@@ -67,6 +67,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
       ticketCooldownMs: rules.TICKET_COOLDOWN,
       ledgerMaxRows: rules.LEDGER_MAX_ROWS,
       messagesMaxRows: rules.MESSAGES_MAX_ROWS,
+      historyMaxRows: rules.HISTORY_MAX_ROWS,
       reportMinParkedMs: rules.REPORT_MIN_PARKED,
       reportBigFishMs: rules.REPORT_BIG_FISH_MS,
       reportCooldownMs: rules.REPORT_COOLDOWN_MS,

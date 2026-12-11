@@ -31,6 +31,7 @@ export function createAccountUi({
     sync.stop();
     closeModal();
     state.activeLotOwnerId = '';
+    state.lotBackStack = [];
     state.hotspots = [];
     state.topRival = null;
     state.lotCooldowns = {};

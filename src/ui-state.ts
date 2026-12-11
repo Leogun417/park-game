@@ -41,6 +41,7 @@ export interface UiState {
   announcementChecked: boolean;
   modalCloseHook: (() => void) | null;
   activeLotOwnerId: string;
+  lotBackStack: string[];
   ticketRule: TicketRule | null;
 }
 
@@ -84,6 +85,7 @@ export function createUiState(): UiState {
     announcementChecked: false,
     modalCloseHook: null,
     activeLotOwnerId: '',
+    lotBackStack: [],
     ticketRule: null
   };
 }

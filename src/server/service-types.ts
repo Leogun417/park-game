@@ -194,7 +194,7 @@ export interface GameServices {
   pushLedger(playerId: string, type: string, amount: number, ref: string | null, time: number, counterparty?: string | null): void;
   readBody(req: Request): Promise<RequestBody>;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
-  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string): void;
+  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string, skipTrim?: boolean): void;
   releaseCar(carId: string): void;
   renamePlayerAccount(player: Pick<PlayerRow, 'id' | 'username' | 'pinSalt'>, username: string, options: { consumeSelfQuota: boolean; time: number }): void;
   requireAdmin(req: Request, url: URL, res: Response): object | undefined;

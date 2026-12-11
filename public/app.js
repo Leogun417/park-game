@@ -99,10 +99,11 @@ const noticesUi = createNoticesUi({
 const liveUi = createLiveUi({
   state, parkingScene, sync, toast, closeModal, lots: lotsUi,
   updateMovedSlot: slot => parkingUi.updateMovedSlot(slot),
-  renderHomeCars: () => parkingUi.renderHomeCars()
+  renderHomeCars: () => parkingUi.renderHomeCars(),
+  renderGarage: () => fleetUi.renderGarage()
 });
 const parkingUi = createParkingUi({
-  view: () => state, api, sync, openModal, closeModal, ...liveUi,
+  view: () => state, api, sync, openModal, closeModal, updateHeader, ...liveUi,
   fmt, fmtDuration, toast, nickAction, modelStyleBadge, revengeNicknames, isCarFull
 });
 const snapshots = createSnapshotRenderer(state, {
