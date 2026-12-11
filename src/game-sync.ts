@@ -1,19 +1,9 @@
 import type { CoreSnapshot, GameSnapshot } from './game-api.js';
 import type { CarModel } from './garage.js';
-import type { VehicleMovement } from './parking-scene.js';
+import type { MovementEvent } from './shared/movement.js';
 
-interface MovementEvent extends VehicleMovement {
-  type: 'movement';
-  reason: string;
-  carId: string;
-  carOwnerId: string;
-  model: CarModel;
-  by: string;
-  message?: string;
-}
-
-type GameEvent =
-  | MovementEvent
+export type GameEvent =
+  | MovementEvent<CarModel>
   | { type: 'income' | 'adjust'; amount: number }
   | { type: 'gift'; name: string; count: number; durationHours: number }
   | { type: 'car-expired'; modelName: string; income: number }
@@ -38,7 +28,7 @@ function parseEvent(raw: string): GameEvent | null {
             .every(value => typeof value === 'string') &&
           isRecord(model) && typeof model.name === 'string' && typeof model.image === 'string' &&
           typeof model.multiplier === 'number') {
-        return data as unknown as MovementEvent;
+        return data as unknown as MovementEvent<CarModel>;
       }
       break;
     }

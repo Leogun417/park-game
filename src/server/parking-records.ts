@@ -1,0 +1,42 @@
+import { EXIT_LOT_COOLDOWN_MS, FEED_MAX_ROWS, HISTORY_MAX_ROWS } from './rules';
+import type { CarRow, GameServices, SlotRow } from './service-types';
+
+export function createParkingRecords({ db, uid }: Pick<GameServices, 'db' | 'uid'>) {
+  function trimHistory(table: string, maxRows: number) {
+    db.run(`DELETE FROM ${table} WHERE rowid <=
+      (SELECT rowid FROM ${table} ORDER BY rowid DESC LIMIT 1 OFFSET ?)`, maxRows);
+  }
+
+  function pushLedger(playerId: string, type: string, amount: number, ref: string | null, time: number, counterpartyNickname: string | null = null) {
+    db.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, uid('l'), playerId, type, amount, ref, time, counterpartyNickname);
+  }
+
+  function pushFeed(type: string, actorId: string | null, actorNickname: string, targetId: string | null, targetNickname: string | null, text: string, time: number) {
+    db.run(`INSERT INTO feed (id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    uid('f'), type, actorId || null, actorNickname, targetId || null, targetNickname || null, text, time);
+    trimHistory('feed', FEED_MAX_ROWS);
+  }
+
+  function recordExitCooldown(playerId: string, hostId: string, time: number) {
+    if (!playerId || !hostId || playerId === hostId) return;
+    db.run(`INSERT INTO lot_cooldowns (playerId, hostId, untilAt) VALUES (?, ?, ?)
+      ON CONFLICT(playerId, hostId) DO UPDATE SET untilAt = excluded.untilAt`,
+    playerId, hostId, time + EXIT_LOT_COOLDOWN_MS);
+  }
+
+  function recordParkingHistory(slot: SlotRow, car: CarRow, visitorUsername: string, time: number, earnedCoin: number, fineAmount: number, exitReason: string) {
+    if (!slot || !car || slot.playerId === car.playerId) return;
+    const durationMin = Math.max(0, Math.floor((time - (car.parkedAt || time)) / 60000));
+    db.run(`INSERT INTO parking_history
+      (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    uid('h'), slot.playerId, slot.id, slot.index, car.playerId, visitorUsername,
+    car.id, car.modelId, car.parkedAt || time, time, durationMin,
+    Math.max(0, Math.floor(earnedCoin || 0)), Math.max(0, Math.floor(fineAmount || 0)), exitReason);
+    trimHistory('parking_history', HISTORY_MAX_ROWS);
+  }
+
+  return { trimHistory, pushLedger, pushFeed, recordExitCooldown, recordParkingHistory };
+}

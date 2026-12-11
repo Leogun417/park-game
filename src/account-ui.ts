@@ -1,0 +1,227 @@
+import { $, $$, errorMessage, formField } from './ui-dom.js';
+import { escapeMarkup as esc } from './parking-scene.js';
+import type { UiServices } from './ui-services.js';
+
+export function createAccountUi({
+  api, checkAnnouncementAndBriefing, closeModal, loadAll, state, switchTab, sync, syncMuteUi, updateHeader, toast, openModal, scheduleRefresh
+}: Pick<UiServices,
+  'api' | 'checkAnnouncementAndBriefing' | 'closeModal' | 'loadAll' | 'state' | 'switchTab' | 'sync' | 'syncMuteUi' | 'updateHeader' | 'toast' | 'openModal' | 'scheduleRefresh'
+>) {
+  function authMsg(msg: string) {
+    $('#auth-msg').textContent = msg || '';
+  }
+
+  function setAuthTab(name: string) {
+    $$('[data-auth]').forEach(b => b.classList.toggle('active', b.dataset.auth === name));
+    ['enter', 'admin'].forEach(n => {
+      $('#form-' + n).classList.toggle('hidden', n !== name);
+    });
+    authMsg('');
+  }
+
+  function localLogout() {
+    state.token = '';
+    state.adminToken = '';
+    state.me = null;
+    state.cars = [];
+    state.slots = [];
+    state.adminSelected.clear();
+    localStorage.removeItem('q_token');
+    localStorage.removeItem('q_admin_token');
+    sync.stop();
+    closeModal();
+    state.activeLotOwnerId = '';
+    state.hotspots = [];
+    state.topRival = null;
+    state.lotCooldowns = {};
+    state.parkingHistory = [];
+    state.shopState = { economyIndex: 16000, coneUnlockFee: 800, items: [] };
+    state.marketSubTab = 'cars';
+    state.marketFilter = 'all';
+    state.friendsFilter = 'vacancy';
+    state.homeNoteTab = 'messages';
+    state.rankTab = 'asset';
+    state.ledgerTab = 'ledger';
+    state.feed = [];
+    state.briefingShown = false;
+    state.announcementState = null;
+    state.announcementChecked = false;
+    $('#app').classList.add('hidden');
+    $('#admin-page').classList.add('hidden');
+    $('#auth').classList.remove('hidden');
+  }
+
+  async function enterApp() {
+    const sessionToken = state.token;
+    const d = await api('/api/me');
+    if (state.token !== sessionToken) return;
+    state.me = d.player;
+    $('#auth').classList.add('hidden');
+    $('#admin-page').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    updateHeader();
+    syncMuteUi();
+    switchTab('home');
+    await loadAll();
+    if (state.token !== sessionToken || !state.me) return;
+    sync.start();
+    checkAnnouncementAndBriefing();
+  }
+
+  function renderSettings() {
+    if (!state.me) return;
+    const uname = state.me.username || state.me.nickname;
+    const canRename = state.me.canChangeUsername ?? !(state.me.usernameChanged >= 1);
+    const renameBlock = canRename
+      ? '<div class="sub">当前登录用户名：<b>' + esc(uname) + '</b>（新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变）</div>' +
+        '<div class="actions"><input id="new-username" class="inline-input wide" maxlength="12" placeholder="输入新用户名（1–12字）" value="' + esc(uname) + '">' +
+        '<button class="btn primary" id="btn-change-username">修改用户名 (仅1次)</button></div>'
+      : '<div class="sub">登录用户名（已使用改名机会，如需再改请联系管理员）：<b>' + esc(uname) + '</b></div>';
+    $('#tab-settings').innerHTML =
+      '<h2>设置</h2><div class="card" style="max-width:460px">' +
+      '<div class="title">登录用户名（身份标识）</div>' +
+      renameBlock +
+      '</div>' +
+      '<div class="card" style="max-width:460px;margin-top:12px">' +
+      '<div class="title">停车场名称</div>' +
+      '<div class="sub">可随时修改（最多 16 字，留空恢复默认“' + esc(uname) + '的停车场”）</div>' +
+      '<div class="actions"><input id="new-park-name" class="inline-input wide" maxlength="16" placeholder="' + esc(uname) + '的停车场" value="' + esc(state.me.parkName || '') + '">' +
+      '<button class="btn primary" id="btn-park-name">保存</button></div>' +
+      '</div>' +
+      '<div class="card" style="max-width:460px;margin-top:12px">' +
+      '<div class="title">修改登录 PIN</div>' +
+      '<div class="sub">输入当前 4 位 PIN 并设置新 PIN</div>' +
+      '<form id="form-change-pin" class="settings-pin-form">' +
+      '<input name="oldPin" type="password" inputmode="numeric" maxlength="4" placeholder="当前 PIN" required>' +
+      '<input name="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="新 4 位 PIN" required>' +
+      '<input name="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="确认新 PIN" required>' +
+      '<button class="btn primary" type="submit">更新 PIN</button></form></div>' +
+      '<div class="card" style="max-width:460px;margin-top:12px">' +
+      '<div class="title">音效设置</div>' +
+      '<div class="sub" id="settings-mute-state">' +
+      (state.muted ? '当前：已静音（点击开启进出场提示音）' : '当前：已开启（停车与离场播放提示音）') + '</div>' +
+      '<div class="actions"><button type="button" class="btn" id="btn-toggle-mute">' +
+      (state.muted ? '开启音效' : '关闭音效') + '</button></div></div>' +
+      '<div class="card" style="max-width:460px;margin-top:12px">' +
+      '<div class="title">版本与更新公告</div>' +
+      '<div class="sub">' + (state.announcementState?.latest ? '当前版本 v' + esc(state.announcementState.latest.version) + ' · ' + esc(state.announcementState.latest.date) : '随时查看最新玩法说明与更新内容') + '</div>' +
+      '<div class="actions"><button type="button" class="btn" id="btn-view-announcement">📜 查看更新公告</button></div></div>' +
+      (state.adminToken ? '<div class="card" style="max-width:460px;margin-top:12px"><div class="title">管理台</div>' +
+        '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
+        '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
+  }
+
+  function bindControls() {
+    $$('[data-auth]').forEach(button => {
+      button.onclick = () => {
+        const tab = button.dataset.auth;
+        if (tab) setAuthTab(tab);
+      };
+    });
+    let pinSetupMode = false;
+    const pinLabel = $<HTMLInputElement>('#pin-label input');
+    $<HTMLFormElement>('#form-enter').addEventListener('input', () => {
+      const body = Object.fromEntries(new FormData($<HTMLFormElement>('#form-enter')).entries());
+      const isNew = !!String(body.inviteCode || '').trim();
+      pinLabel.placeholder = pinSetupMode ? '设定 4 位数字 PIN'
+        : isNew ? '新朋友在此设定你的 4 位 PIN' : '输入你的 4 位数字 PIN';
+      $('#enter-btn').textContent = pinSetupMode ? '设置 PIN 并进入' : '进入';
+    });
+    $<HTMLFormElement>('#form-enter').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement).entries());
+      const isNew = !!String(body.inviteCode || '').trim();
+      try {
+        const path = pinSetupMode ? '/api/auth/setup-pin' : isNew ? '/api/auth/register' : '/api/auth/login';
+        const d = await api(path, { method: 'POST', body });
+        state.token = d.token;
+        localStorage.setItem('q_token', state.token);
+        pinSetupMode = false;
+        await enterApp();
+        toast(isNew && !pinSetupMode ? '欢迎加入，先去抢个车位吧' : '欢迎回来');
+      } catch (err) {
+        if (errorMessage(err) === 'NEED_PIN_SETUP') {
+          // 老玩家首次在新环境登录：锁定用户名，转入补设 PIN 模式
+          pinSetupMode = true;
+          $<HTMLInputElement>('#form-enter input[name="username"]').readOnly = true;
+          $('#form-enter input[name="inviteCode"]').closest('label')?.classList.add('hidden');
+          pinLabel.focus();
+          authMsg('该用户名首次在此设备登录，请设置 4 位 PIN 后进入');
+          return;
+        }
+        authMsg(errorMessage(err));
+      }
+    };
+
+    $('#btn-logout').onclick = async () => {
+      try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
+      localLogout();
+    };
+
+    document.addEventListener('submit', async (e) => {
+      if (!(e.target instanceof HTMLFormElement) || e.target.id !== 'form-change-pin') return;
+      e.preventDefault();
+      const form = e.target;
+      const oldPin = formField(form, 'oldPin').value.trim();
+      const newPin = formField(form, 'newPin').value.trim();
+      const confirmPin = formField(form, 'confirmPin').value.trim();
+      if (!/^\d{4}$/.test(newPin)) return toast('新 PIN 需为 4 位数字', true);
+      if (newPin !== confirmPin) return toast('两次输入的新 PIN 不一致', true);
+      const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      btn.disabled = true;
+      try {
+        await api('/api/me/pin', { method: 'POST', body: { oldPin, newPin } });
+        form.reset();
+        toast('PIN 已修改，下次登录请使用新 PIN');
+      } catch (err) {
+        toast(errorMessage(err), true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  const clicks = [
+    { selector: '#btn-change-username', run: async () => {
+        const nextName = ($<HTMLInputElement>('#new-username')?.value || '').trim().slice(0, 12);
+        const curName = state.me?.username || state.me?.nickname || '';
+        if (!nextName) return toast('请输入新用户名（1–12 字）', true);
+        if (nextName === curName) return toast('新用户名不能与当前用户名相同', true);
+        openModal('确认修改登录用户名',
+          '<p>确定将登录用户名从 <b>「' + esc(curName) + '」</b> 修改为 <b>「' + esc(nextName) + '」</b> 吗？</p>' +
+          '<p class="vehicle-status-note">每人仅有 <b>1 次</b>自助修改机会；修改后下次登录请使用新用户名，原有 4 位 PIN 保持不变。</p>' +
+          '<footer class="parking-dialog-footer"><button type="button" class="btn" id="rename-cancel">再想想</button>' +
+          '<button type="button" class="dialog-action" id="rename-confirm">确认修改</button></footer>');
+        $('#rename-cancel').onclick = closeModal;
+        $('#rename-confirm').onclick = async (ev) => {
+          const btn = ev.currentTarget as HTMLButtonElement;
+          btn.disabled = true;
+          try {
+            const d = await api('/api/me/username', { method: 'POST', body: { username: nextName } });
+            state.me = d.player;
+            closeModal();
+            updateHeader();
+            renderSettings();
+            toast('用户名已修改为「' + state.me.username + '」（原 PIN 保持不变）');
+            scheduleRefresh();
+          } catch (err) {
+            btn.disabled = false;
+            toast(errorMessage(err), true);
+          }
+        };
+
+    } },
+    { selector: '#btn-park-name', run: async () => {
+        try {
+          const d = await api('/api/me/park-name', { method: 'POST', body: { parkName: $<HTMLInputElement>('#new-park-name').value } });
+          state.me = d.player;
+          updateHeader();
+          renderSettings();
+          toast(state.me.parkName ? '停车场名称已改为「' + state.me.parkName + '」' : '已恢复默认停车场名称');
+          scheduleRefresh();
+        } catch (err) { toast(errorMessage(err), true); }
+    } },
+  ];
+
+  return { bindControls, clicks, authMsg, setAuthTab, localLogout, enterApp, renderSettings };
+}

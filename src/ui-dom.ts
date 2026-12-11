@@ -1,0 +1,33 @@
+export function $<Node extends HTMLElement = HTMLElement>(selector: string): Node {
+  return document.querySelector<Node>(selector)!;
+}
+
+export function $$<Node extends HTMLElement = HTMLElement>(selector: string): Node[] {
+  return Array.from(document.querySelectorAll<Node>(selector));
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : '请求失败';
+}
+
+export function formField(form: HTMLFormElement, name: string): HTMLInputElement {
+  return form.querySelector<HTMLInputElement>('[name="' + name + '"]')!;
+}
+
+interface ClickAction {
+  selector: string;
+  run(control: HTMLButtonElement): void | Promise<void>;
+}
+
+export function bindDelegatedClicks(actions: readonly ClickAction[]) {
+  document.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    for (const action of actions) {
+      const control = event.target.closest<HTMLButtonElement>(action.selector);
+      if (!control) continue;
+      if (action.selector === '[data-friend-id]' && !control.dataset.friendId) continue;
+      void action.run(control);
+      break;
+    }
+  });
+}

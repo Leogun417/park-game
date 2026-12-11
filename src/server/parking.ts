@@ -3,6 +3,8 @@ import {
   parkingBoostBps, slotMultiplier, ticketHostReward
 } from '../shared/economy';
 
+import type { CarRow, SlotRow } from './service-types';
+
 interface PlayerRow {
   id: string;
   username: string;
@@ -10,27 +12,6 @@ interface PlayerRow {
   unlockedModels: string;
   dailyTicketDay: string;
   dailyTicketCount: number;
-}
-
-interface CarRow {
-  id: string;
-  playerId: string;
-  modelId: string;
-  parkedSlotId: string | null;
-  parkedAt: number;
-  lastSlotId: string | null;
-  lastParkAt: number;
-  lastSettleAt: number;
-  settledMinutes: number;
-  accruedCoin: number;
-  factor: number;
-}
-
-interface SlotRow {
-  id: string;
-  playerId: string;
-  index: number;
-  lastTicketAt: number;
 }
 
 interface ParkingInput {

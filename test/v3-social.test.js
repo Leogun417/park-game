@@ -167,14 +167,14 @@ test('每周一朋友局小报自动生成并在 48 小时内置顶展示', asyn
   db.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname) VALUES ('lw2', ?, 'TICKET_FINE', 12000, 'c2', ?, '社2')", b.player.id, lastWeekTs);
   db.run("INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname) VALUES ('lw3', ?, 'TICKET_FINE', -15000, 'c2', ?, '社1')", c.player.id, lastWeekTs);
 
-  const reportText = ctx.settleWeeklyReport(now);
+  const reportText = vm.runInContext('settleWeeklyReport', ctx)(now);
   assert.ok(reportText && reportText.includes('本周朋友局小报'));
   assert.ok(reportText.includes('社0(+88,000)'));
   assert.ok(reportText.includes('社1(1单/+12,000)'));
   assert.ok(reportText.includes('社2(-15,000)'));
 
   // 同一周重复触发应幂等返回 null
-  assert.equal(ctx.settleWeeklyReport(now + 60000), null);
+  assert.equal(vm.runInContext('settleWeeklyReport', ctx)(now + 60000), null);
 
   // 后续再插入一条普通动态，GET /api/feed 依然将 48h 内的周报置顶到第 0 条
   db.run("INSERT INTO feed (id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt) VALUES ('f_later', 'BIG_TICKET', ?, '社0', NULL, NULL, '后来的一条动态', ?)",
