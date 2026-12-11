@@ -1,5 +1,5 @@
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
-import type { CarModel, OwnedCar } from './garage.js';
+import { carStyleDesc, type CarModel, type OwnedCar } from './garage.js';
 import { incomeCurveRates } from './shared/economy.js';
 
 export type MarketFilter = 'all' | 'available' | 'unavailable';
@@ -36,6 +36,7 @@ export function renderMarketCars({
     const { start: rStart, end: rEnd } = incomeCurveRates(inc8h);
     cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
       '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
+      '<div class="car-style-desc style-' + esc(m.style || 'B') + '">' + carStyleDesc(m.style) + '</div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
       '<div class="sub">递增时薪：起步 ' + rStart.toLocaleString('zh-CN') + '/时 → 8h 满速 ' + rEnd.toLocaleString('zh-CN') + '/时</div>' +

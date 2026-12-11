@@ -230,16 +230,18 @@ export class ParkingScene {
       const tag = slotTag(slot);
       const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
       const isHotspot = Boolean(slot.isHotspot);
-      const primeBadge = isPrime ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>` : '';
+      const slotBadge = isPrime
+        ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>`
+        : '<span class="slot-tag is-quiet">🌿低调位</span>';
       const subject = cone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : (isPrime ? '👑 黄金旺位' : '空车位');
       const info = cone
         ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
         : car
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
-          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '🌿 低调位 · 路人举报门槛 +1h');
+          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 5h前不上雷达');
       const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
       return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
-        <span class="detail-index">${slot.index + 1}号位 ${primeBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
+        <span class="detail-index">${slot.index + 1}号位 ${slotBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
         <span class="detail-name">${subject}</span><small>${info}</small>
         <span class="detail-action">${action} <span aria-hidden="true">↗</span></span>
       </button>`;

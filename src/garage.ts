@@ -49,6 +49,12 @@ interface GarageViewData {
   modelStyleBadge: (model: CarModel) => string;
 }
 
+export function carStyleDesc(style?: string): string {
+  if (style === 'S') return '🛡️ 抗揍省心：罚金 -32% · 路人举报 4.5h 起（大肥鱼 7.5h）· 收益 -7%';
+  if (style === 'A') return '⚡ 高产招恨：收益 +12% · 罚金 +32% · 路人举报 3h 起（大肥鱼 6h）';
+  return '⚖️ 昼夜通吃：收益与罚金标准 · 路人举报 3h 起（大肥鱼 6h）';
+}
+
 export function tempCarBadge(car: OwnedCar): string {
   if (!car?.expiresAt) return '';
   const leftMs = Math.max(0, car.expiresAt - Date.now());
@@ -125,6 +131,7 @@ export function renderGarageView({
       (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
       '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
       (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
+      '<div class="car-style-desc style-' + esc(c.model.style || 'B') + '">' + carStyleDesc(c.model.style) + '</div>' +
       '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
       '<span>8h 罚金 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
       '<div class="actions"><button class="btn" ' +
