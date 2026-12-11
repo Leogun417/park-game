@@ -209,7 +209,10 @@ export function holdIncentiveQuote(params: {
       };
     }
     const rem = CAP_MINUTES - curMin;
-    const waitMinutes = rem <= 30 ? rem : (curMin < 60 ? 15 : curMin < 240 ? 20 : 30);
+    // 建议步长按档位给出，但在档内用 curMin 取模换算成「距下一次提醒」的真实剩余分钟，
+    // 使预告随停放时长逐分钟递减，而不是长时间卡在同一个整数上。
+    const step = curMin < 60 ? 15 : curMin < 240 ? 20 : 30;
+    const waitMinutes = rem <= 30 ? rem : (step - (curMin % step));
     const targetMin = Math.min(CAP_MINUTES, curMin + waitMinutes);
     const curInc = parkingIncomeAt(inc8h, boostBps, curMin, style);
     const targetInc = parkingIncomeAt(inc8h, boostBps, targetMin, style);
@@ -259,8 +262,9 @@ export function holdIncentiveQuote(params: {
     const curReward = ticketHostReward(curFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
     const capTarget = curMin < CAP_MINUTES ? CAP_MINUTES : OVERTIME_CAP_MINUTES;
     const rem = capTarget - curMin;
-    const waitMinutes = curMin < 120 ? 20 : (rem <= 45 ? rem : 30);
-    const targetMin = curMin + waitMinutes;
+    const step = curMin < 120 ? 20 : 30;
+    const waitMinutes = rem <= 45 ? rem : (step - (curMin % step));
+    const targetMin = Math.min(capTarget, curMin + waitMinutes);
     const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
     const targetReward = ticketHostReward(targetFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
     const deltaCoins = Math.max(0, targetReward - curReward);
@@ -306,8 +310,8 @@ export function holdIncentiveQuote(params: {
   const curQ = reportQuote(curFine, parkedMs, { style, isPrime });
   if (curMin < th.fullMinutes) {
     const remBig = th.fullMinutes - curMin;
-    const waitMinutes = remBig <= 45 ? remBig : 30;
-    const targetMin = curMin + waitMinutes;
+    const waitMinutes = remBig <= 45 ? remBig : (30 - (curMin % 30));
+    const targetMin = Math.min(th.fullMinutes, curMin + waitMinutes);
     const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
     const targetQ = reportQuote(targetFine, targetMin * MINUTE_MS, { style, isPrime });
     const deltaCoins = Math.max(0, targetQ.instantReward - curQ.instantReward);
@@ -324,8 +328,8 @@ export function holdIncentiveQuote(params: {
   }
   const capTarget = curMin < CAP_MINUTES ? CAP_MINUTES : OVERTIME_CAP_MINUTES;
   const rem = capTarget - curMin;
-  const waitMinutes = rem <= 45 ? rem : 30;
-  const targetMin = curMin + waitMinutes;
+  const waitMinutes = rem <= 45 ? rem : (30 - (curMin % 30));
+  const targetMin = Math.min(capTarget, curMin + waitMinutes);
   const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
   const targetQ = reportQuote(targetFine, targetMin * MINUTE_MS, { style, isPrime });
   const deltaCoins = Math.max(0, targetQ.instantReward - curQ.instantReward);
