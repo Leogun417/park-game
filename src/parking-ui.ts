@@ -16,7 +16,7 @@ import {
 interface ParkingUiOptions {
   view: () => {
     token: string; me: GamePlayer | null; cars: GameCar[]; models: CarModel[]; slots: GameSlot[];
-    ownerCars: Record<string, GameCar[]>; activeLotOwnerId: string;
+    ownerCars: Record<string, GameCar[]>; activeLotOwnerId: string; currentTab: string;
     lotCooldowns: Record<string, number>; reportCooldownUntil: number; shopState: ShopState;
   };
   api: ReturnType<typeof createGameApi>['request'];
@@ -52,6 +52,7 @@ export function createParkingUi({
   const { loadAll, scheduleRefresh } = sync;
   let vehicleDetail: { slotId: string; carId: string } | null = null;
   let detailTimer: ReturnType<typeof setTimeout>;
+  let previewTimer: ReturnType<typeof setInterval> | undefined;
   let ticketRule: TicketRule | null = null;
   let unparkingAll = false;
   const shopItem = (id: string) => view().shopState.items.find(item => item.id === id);
@@ -441,6 +442,9 @@ export function createParkingUi({
     if (!me || !vehicleDetail) return;
     const car = slot?.car;
     const current = slot && car && car.id === vehicleDetail.carId;
+    // 详情面板可能已被 openModal 的其他弹窗替换（openModal 不经过 closeDetails），
+    // 此时直接返回，避免对已不存在的 #vehicle-detail-stats 赋值报错。
+    if (!$('#vehicle-detail-stats')) return;
     const actions = $('#vehicle-detail-actions');
     if (actions) actions.classList.toggle('hidden', !current);
     if (!current) {
@@ -877,8 +881,39 @@ export function createParkingUi({
   }
 
 
+  // 收益预告的分钟数完全由本地 Date.now() 与车辆 parkedAt 推算，无需请求服务器。
+  // 用一个轻量本地定时器驱动重绘，让「再等 N 分钟」逐分钟实时递减，而不是等 45s 轮询。
+  // 开销控制：仅在「我的车辆」视图重绘，且只有停放的分钟数变化时才重建列表 DOM，
+  // 避免每 10s 无条件 innerHTML 替换导致的流光/脉冲动画重启与跨重绘点击失效。
+  let lastPreviewKey = '';
+  function tickPreview() {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const { me, cars, slots, activeLotOwnerId, currentTab } = view();
+    if (!me) return;
+    try {
+      if (vehicleDetail) {
+        const slot = slots.find(s => s.id === vehicleDetail?.slotId);
+        if (slot) updateVehicleDetail(slot);
+      }
+      if (currentTab === 'home' && (activeLotOwnerId || me.id) === me.id) {
+        const now = Date.now();
+        const key = cars.map(c => c.status === 'PARKED' ? Math.floor((now - (c.parkedAt || 0)) / MINUTE_MS) : 'x').join(',');
+        if (key !== lastPreviewKey) {
+          lastPreviewKey = key;
+          renderHomeCars();
+        }
+      }
+    } catch { /* 预览刷新失败不应影响主流程，等待下一个 tick 或轮询自愈 */ }
+  }
+
+  function startPreviewTicker() {
+    if (previewTimer) return;
+    previewTimer = setInterval(tickPreview, 10000);
+  }
+
   function bindControls() {
     $<HTMLButtonElement>('#unpark-all').onclick = unparkAll;
+    startPreviewTicker();
   }
 
   const clicks = [

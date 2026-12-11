@@ -205,3 +205,39 @@ test('车辆详情搏一搏收益增长提示：覆盖车主/车位主/举报人
   });
   assert.equal(rep12h.urgent, true);
 });
+
+test('收益预告：阶段内逐分钟递减、跨阶段重新计数', async () => {
+  const browser = await import('../public/generated/shared/economy.js');
+  const ownerBase = { role: 'owner', inc8h: 38800, fine8h: 23590, boostBps: 11500, style: 'B', isPrime: true };
+  const hostBase = { role: 'host', inc8h: 38800, fine8h: 23590, boostBps: 10000, style: 'B', isPrime: true };
+  const repBase = { role: 'reporter', inc8h: 38800, fine8h: 23590, boostBps: 10000, style: 'B', isPrime: true };
+  const w = (api, base, min) => api.holdIncentiveQuote({ ...base, parkedMs: min * economy.MINUTE_MS }).waitMinutes;
+
+  for (const api of [economy, browser]) {
+    // 车主 [60,240) 档：120 起步 20，逐分钟 -1，139 到 1，140 进入下一轮重新计数
+    assert.equal(w(api, ownerBase, 120), 20);
+    assert.equal(w(api, ownerBase, 135), 5);
+    assert.equal(w(api, ownerBase, 139), 1);
+    assert.equal(w(api, ownerBase, 140), 20);
+    for (let m = 121; m <= 139; m++) assert.equal(w(api, ownerBase, m), w(api, ownerBase, m - 1) - 1);
+    // 车主 [240,480) 档：240 起步 30，逐分钟递减
+    assert.equal(w(api, ownerBase, 240), 30);
+    assert.equal(w(api, ownerBase, 241), 29);
+    // 满仓前最后一次对齐封顶重置：449→1、450→30（按产品要求保留）
+    assert.equal(w(api, ownerBase, 449), 1);
+    assert.equal(w(api, ownerBase, 450), 30);
+    // 车位主：180 档内递减；435 处对齐封顶重置 16→45（保留）
+    assert.equal(w(api, hostBase, 180), 30);
+    assert.equal(w(api, hostBase, 185), 25);
+    assert.equal(w(api, hostBase, 434), 16);
+    assert.equal(w(api, hostBase, 435), 45);
+    // 举报人：大肥鱼养成段（180~360）逐分钟递减
+    assert.equal(w(api, repBase, 200), 10);
+    assert.equal(w(api, repBase, 201), 9);
+    // 全域不变量：车主非 urgent 时等待分钟恒在 1..30，绝不出现 0 或负值
+    for (let m = 1; m < 480; m++) {
+      const q = api.holdIncentiveQuote({ ...ownerBase, parkedMs: m * economy.MINUTE_MS });
+      assert.ok(q.waitMinutes >= 1 && q.waitMinutes <= 30, 'owner wait 越界 @' + m + 'min = ' + q.waitMinutes);
+    }
+  }
+});
