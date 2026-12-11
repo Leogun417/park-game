@@ -1525,7 +1525,77 @@ td .btn { padding: 4px 9px; }
   50% { transform: scale(1.045); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tempt-card::after, .tempt-gain { animation: none; }
+  .tempt-card::after, .tempt-gain, .fleet-tempt-strip::after, .lot-car-tempt { animation: none; }
+}
+.fleet-tempt-strip {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 4px 0 6px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid #34a85370;
+  background: linear-gradient(135deg, #f2fbf5 0%, #e4f7ea 55%, #fff7d6 100%);
+  color: #166534;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.fleet-tempt-strip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .6) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: tempt-sheen 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.fleet-tempt-strip.is-urgent {
+  border-color: #dc262688;
+  background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 70%, #fef3c7 100%);
+  color: #b91c1c;
+  font-weight: 700;
+}
+.fleet-tempt-text { min-width: 0; }
+.tempt-inline-gain {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #16a34a, #0f766e);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  box-shadow: 0 1px 5px rgba(22, 163, 74, .28);
+}
+.fleet-tempt-note {
+  flex-basis: 100%;
+  color: #92400e;
+  font-size: 11px;
+}
+.lot-car-tempt {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  max-width: 100%;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid #34a85366;
+  background: linear-gradient(135deg, #edfbf1, #fff7d6);
+  color: #166534;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+  animation: tempt-pulse 2.6s ease-in-out infinite;
+}
+.lot-car-tempt b { display: inline; overflow: visible; color: #0f766e; font-weight: 900; }
+.lot-car-tempt.is-urgent {
+  border-color: #dc262677;
+  background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+  color: #b91c1c;
 }
 .formula-box {
   margin: 8px 0 12px;
@@ -1580,4 +1650,8 @@ td .btn { padding: 4px 9px; }
   .settings-pin-form { grid-template-columns: 1fr; }
   .vehicle-metrics { grid-template-columns: 1fr 1fr; }
   .vehicle-metrics .metric-earned { grid-column: 1 / -1; }
+  .lot-car { gap: 6px; }
+  .lot-car-art { width: 46px; height: 26px; }
+  .lot-car-tempt { font-size: 10.5px; padding: 1px 6px; }
+  .fleet-tempt-strip { padding: 5px 8px; font-size: 11.5px; }
 }
