@@ -1371,6 +1371,18 @@ td .btn { padding: 4px 9px; }
   color: var(--muted);
 }
 .release-detail-box li + li { margin-top: 3px; }
+.guide-section b { color: var(--brand-dark); }
+.auth-guide-wrap {
+  margin: 8px 0 0;
+  text-align: center;
+}
+.auth-guide-link {
+  color: var(--brand-dark);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .release-history {
   margin-top: 8px;
   font-size: 12px;
@@ -1438,10 +1450,10 @@ td .btn { padding: 4px 9px; }
 }
 
 @media (max-width: 520px) {
-  #app .topbar { padding-inline: 12px; }
+  #app .topbar { padding-inline: 10px; }
   #app .brand span { display: none; }
-  #app .me { gap: 8px; }
-  #app #me-nick { max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #app .me { gap: 6px; }
+  #app #me-nick { max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #app main { padding-inline: 12px; padding-top: 18px; }
   #app .tabs { gap: 2px; padding-inline: 8px; }
   #app .tabs button { padding: 9px 5px; font-size: 12px; }

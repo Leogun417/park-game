@@ -132,7 +132,63 @@ export function createNoticesUi({
     } catch { /* ignore */ }
   }
 
+  function openGuideModal() {
+    const sections = [
+      {
+        heading: '🎯 1. 一句话看懂怎么玩',
+        items: [
+          '把车开进<b>好友家的空车位</b>就能自动赚金币（停满 8 小时封顶；停自家院子不赚钱）。',
+          '趁好友还没发现，随时点<b>「开回车库」</b>把赚到的金币稳稳装进口袋——停越久赚越快，但也越容易挨贴条或被举报！'
+        ]
+      },
+      {
+        heading: '⚔️ 2. 三大核心互动：抢位 · 贴条 · 举报',
+        items: [
+          '<b>抢车位</b>：每家院子 3 个车位——<b>👑 1 号旺位</b>赚得更多、<b>🌿 2/3 号低调位</b>更隐蔽难被举报；每天还会抽 2 家<b>🔥 黄金商圈</b>，去停收益翻倍爽！',
+          '<b>贴条（守自家）</b>：外车停进你家，过完刚停入的保护期就能随时<b>贴条赶走并收走罚金</b>，顺便留句骚话。',
+          '<b>举报（抓外车）</b>：看到别人停在<b>其他好友家</b>太久的车，可以<b>举报当场领现金赏金</b>，次日还能全员分红；车停越久越稳越肥（太早举报容易证据不足翻车）。'
+        ]
+      },
+      {
+        heading: '🏎️ 3. 三类车型 & 整活道具怎么选',
+        items: [
+          '<b>🛡️ 稳健车</b>：罚金最轻、更难被路人举报——适合<b>白天没空盯手机</b>时稳挂保底。',
+          '<b>⚖️ 均衡车</b>：起步赚钱快、刚停入保护期更长——适合<b>白天短线游击、抢热门 1 号旺位</b>。',
+          '<b>⚡ 激进车</b>：停满赚最多、越到后半程飙越猛，但被抓最疼——适合<b>晚上睡前长挂</b>或<b>配道具</b>搏高回报。',
+          '<b>🎁 商店道具</b>：保车用 <b>🧾 违停险</b>（前期免路人举报 + 罚单大打折）或 <b>👑 你知道我爸是谁吗</b>（挨打原地开无敌护盾护送到 8 小时）；整活用 <b>📸 随手拍</b>（无视冷却秒抓肥鱼）和 <b>🚧 路霸反光锥</b>（锁好友空位挂挑衅牌，不占出车位）。'
+        ]
+      },
+      {
+        heading: '💡 4. 新手马上能用的 5 条实用小策略',
+        items: [
+          '<b>开局先挑软柿子</b>：优先把车停进<b>平时不常上线的好友院子</b>，或者蹭今日 <b>🔥 黄金商圈</b>；前期攒够钱先多买几款不同车，凑满 3 款起就能去「车库」领<b>图鉴金币和永久收益加成</b>。',
+          '<b>白天游击、晚上挂大车</b>：白天大家都在刷手机，派 <b>⚖️ 均衡车抢旺位</b>见好就收，或把 <b>🛡️ 稳健车藏进 2/3 号低调位</b>安心摸鱼；睡前再把 <b>⚡ 激进车</b>开出去挂通宵。',
+          '<b>学会「养鱼」别秒举报</b>：刚到举报门槛的车赏金很少还容易翻车，忍一忍等它再多停一会儿变肥鱼，一次赏金翻好几倍！',
+          '<b>善用筛选与一键「定位」</b>：「朋友列表」顶部可一键筛出<b>空位优先 / 可举报 / 曾贴过我 / 曾举报过我</b>；逛别人家时右侧能看到对方每辆车在哪，点<b>「定位 ↗」</b>直接上门反击。',
+          '<b>满载记得收菜</b>：停满 8 小时收益不再涨，超时罚金还会继续飙，看到「已满载」提示记得顺手点<b>「一键回库」</b>！'
+        ]
+      }
+    ];
+    const body =
+      '<div class="release-meta"><span class="badge parked">1 分钟上手</span>' +
+      '<span class="release-sub">极简规则 + 实用小策略 · 不看复杂公式也能玩明白</span></div>' +
+      '<div class="release-body">' +
+      sections.map(sec =>
+        '<div class="release-section guide-section"><h3>' + sec.heading + '</h3><ul>' +
+        sec.items.map(line => '<li>' + line + '</li>').join('') +
+        '</ul></div>'
+      ).join('') +
+      '</div>' +
+      '<footer class="parking-dialog-footer"><p>随时可点击顶部「📖」或在「设置」页重看</p>' +
+      '<button type="button" class="dialog-action" id="guide-ack">学会了，去抢车位！</button></footer>';
+    openModal('📖 抢车位 · 新手玩法教学', body);
+    $('#guide-ack').onclick = closeModal;
+  }
+
   const clicks = [
+    { selector: '#btn-guide, #btn-view-guide, #btn-auth-guide', run: () => {
+        openGuideModal();
+    } },
     { selector: '#btn-view-announcement, #btn-announcement', run: async () => {
         try {
           const d = state.announcementState || await api('/api/announcement');

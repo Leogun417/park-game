@@ -103,9 +103,10 @@ export function createAccountUi({
       '<div class="actions"><button type="button" class="btn" id="btn-toggle-mute">' +
       (state.muted ? '开启音效' : '关闭音效') + '</button></div></div>' +
       '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">版本与更新公告</div>' +
-      '<div class="sub">' + (state.announcementState?.latest ? '当前版本 v' + esc(state.announcementState.latest.version) + ' · ' + esc(state.announcementState.latest.date) : '随时查看最新玩法说明与更新内容') + '</div>' +
-      '<div class="actions"><button type="button" class="btn" id="btn-view-announcement">📜 查看更新公告</button></div></div>' +
+      '<div class="title">玩法教学与更新公告</div>' +
+      '<div class="sub">' + (state.announcementState?.latest ? '当前版本 v' + esc(state.announcementState.latest.version) + ' · ' + esc(state.announcementState.latest.date) + ' · 随时重温新手教程与版本变动' : '随时查看新手玩法教学与最新更新内容') + '</div>' +
+      '<div class="actions"><button type="button" class="btn primary" id="btn-view-guide">📖 玩法教学</button>' +
+      '<button type="button" class="btn" id="btn-view-announcement">📜 更新公告</button></div></div>' +
       (state.adminToken ? '<div class="card" style="max-width:460px;margin-top:12px"><div class="title">管理台</div>' +
         '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
         '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
