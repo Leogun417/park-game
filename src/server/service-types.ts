@@ -16,6 +16,7 @@ export interface CarRow {
   id: string;
   playerId: string;
   modelId: string;
+  driftUntil: number;
   hiddenUntil?: number;
   valetAt: number;
   parkingId: string | null;
@@ -110,6 +111,7 @@ type ParkingOwner = { id: string; username: string; parkName: string; displayPar
 type TicketPenalty = ReturnType<typeof enforcementQuote>;
 type CarView = Pick<CarRow, 'id' | 'playerId' | 'modelId' | 'parkedAt'> & {
   boostBps: number;
+  driftUntil: number;
   hiddenUntil?: number;
   ticketPenalty?: TicketPenalty;
   myEffect?: { type: string; expiresAt: number } | null;

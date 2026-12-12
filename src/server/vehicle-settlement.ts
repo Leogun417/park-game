@@ -3,7 +3,7 @@ import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
 export function clearParking(db: GameServices['db'], carId: string) {
-  db.run(`UPDATE cars SET valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+  db.run(`UPDATE cars SET driftUntil = 0, valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
     settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
   db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
 }

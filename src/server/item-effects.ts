@@ -1,5 +1,5 @@
 import { reportPoolBasis } from '../shared/report-pool';
-import { MINUTE_MS, PRIME_SLOT_INDEX, enforcementQuote } from '../shared/economy';
+import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote } from '../shared/economy';
 import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
 export function createItemEffects(services: Pick<GameServices,
@@ -180,7 +180,7 @@ export function createItemEffects(services: Pick<GameServices,
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
         const { bountyFine: amount, insured, report: quote } = enforcementQuote({
-          ...modelOf(car), parkedMs, isPrime: slot.index === PRIME_SLOT_INDEX, boostBps: car.factor, income,
+          ...modelOf(car), parkedMs, lightMinutes: daylightMinutes(time), isPrime: slot.index === PRIME_SLOT_INDEX, boostBps: car.factor, income,
           insured: existingEffect?.effectType === 'INSURE'
         });
         const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);

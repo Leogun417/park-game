@@ -1,4 +1,4 @@
-import { enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { daylightMinutes, enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
@@ -154,12 +154,12 @@ export function createParkingViews(services: Pick<GameServices,
       .map(slot => {
         const car = parked.get(slot.id) || null;
         if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
-          ...modelOf(car), reporterIndex, parkedMs: time - car.parkedAt, boostBps: car.boostBps,
+          ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
           insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
         });
         if (car) {
           const q = car.ticketPenalty?.report;
-          if (q && (car.hiddenUntil || 0) > time) q.reportable = false;
+          if (q && Math.max(car.hiddenUntil || 0, car.driftUntil) > time) q.reportable = false;
           if (q?.reportable && estimate && viewerId !== car.playerId && viewerId !== slot.ownerId) {
             q.estimatedDividendDelta = estimate(q.poolBasis, q.poolCredit);
           }
@@ -219,7 +219,7 @@ export function createParkingViews(services: Pick<GameServices,
       const lean = {
         id: row.id, playerId: row.playerId, modelId: row.modelId,
         status: row.parkedSlotId ? 'PARKED' : 'IDLE',
-        hiddenUntil: row.hiddenUntil || 0, valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
+        driftUntil: row.driftUntil, hiddenUntil: row.hiddenUntil || 0, valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
         parkedAtOwnerId: row.parkedAtOwnerId || null,
         parkedAtOwner: row.parkedAtOwner || '',
         slotIndex: row.slotIndex ?? null,

@@ -492,11 +492,13 @@ test('v10 增补隐匿记录，重启保留配对与时间', t => {
   const old = openStore(dir);
   try {
     old.run('DROP TABLE report_hides');
+    old.run('ALTER TABLE cars DROP COLUMN driftUntil');
     old.run('PRAGMA user_version = 10');
   } finally { old.close(); }
   for (let restart = 0; restart < 2; restart++) {
     const db = openStore(dir);
     try {
+      assert.equal(db.get("SELECT driftUntil FROM cars WHERE id = 'car_a'").driftUntil, 0);
       if (!restart) db.run("INSERT INTO report_hides VALUES ('park', 'p_c', 'p_a', ?, ?)", time, time + 3600000);
       assert.equal(db.get("SELECT hiddenUntil FROM report_hides WHERE reporterId = 'p_c' AND ownerId = 'p_a'").hiddenUntil, time + 3600000);
     } finally { db.close(); }

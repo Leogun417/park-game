@@ -294,6 +294,9 @@ function openStore(dir) {
         ) STRICT;
       `);
       function upgradeParking() {
+        if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'driftUntil')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN driftUntil INTEGER NOT NULL DEFAULT 0');
+        }
         connection.exec(`CREATE TABLE IF NOT EXISTS item_returns (
           id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
           itemId TEXT NOT NULL, paid INTEGER NOT NULL, claimedAt INTEGER

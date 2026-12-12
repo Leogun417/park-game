@@ -151,8 +151,15 @@ export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
   };
 }
 
+export function daylightMinutes(time: number) {
+  const minute = (Math.floor(time / MINUTE_MS) + 480) % 1440;
+  if (minute >= 1380) return 1440 - minute;
+  return Math.min(60, Math.max(0, minute - 450));
+}
+
 interface EnforcementParams {
   parkedMs: number; inc8h: number; fine8h: number; boostBps: number; style?: string;
+  driftUsed?: boolean;
   reporterIndex?: number;
   insured?: boolean; income?: number; isPrime?: boolean;
   /** 白天权重的整数分子，0 为深夜，60 为白天。 */
@@ -207,12 +214,20 @@ export function enforcementQuote(params: EnforcementParams) {
   const relief = minutes >= first && minutes < OVERTIME_CAP_MINUTES ? reportRelief(params, first, minutes) : 0;
   const fine = immune ? 0 : Math.max(0, charge(quote.fine, income, 'bystander', overtime, params) - relief);
   const denominator = 100 * (quote.isBigFish ? CAP_MINUTES - quote.fullMinutes : quote.fullMinutes - quote.minMinutes);
-  const failureRate = quote.reportable && !immune ? 1 - quote.successRate : 0;
+  const light = params.lightMinutes ?? 60;
+  const nightMultiplier = (180 + light) / 240;
+  const reportable = quote.reportable && !immune;
+  const driftRate = quote.isBigFish && style === 'A' && !params.driftUsed ? light / 240 : 0;
+  const nightFailure = (60 - light) * 45 / 6000;
+  const successRate = !reportable ? 0 : quote.isBigFish
+    ? 1 - driftRate - nightFailure
+    : Math.min(quote.successRate, 1 - nightFailure);
+  const failureRate = !reportable ? 0 : quote.isBigFish ? nightFailure : 1 - successRate;
   const report = {
-    ...quote, fine, immune, failureRate,
+    ...quote, fine, immune, successRate, failureRate, driftRate, nightMultiplier,
     failureFine: failureRate > 0 && params.reporterIndex
       ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0,
-    estimatedDividendDelta: 0, reportable: quote.reportable && !immune,
+    estimatedDividendDelta: 0, reportable,
     ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
       Math.round(quote.creditMultiplier * denominator), denominator)
   };
@@ -253,6 +268,8 @@ export function holdIncentiveQuote(params: {
   style?: string;
   isPrime?: boolean;
   insured?: boolean;
+  time?: number;
+  driftUsed?: boolean;
   dailyTicketCount?: number;
   dailyFullLimit?: number;
   hostShare?: number;
@@ -305,7 +322,10 @@ export function holdIncentiveQuote(params: {
     };
   }
 
-  const quoteAt = (ms: number) => enforcementQuote({ ...params, parkedMs: ms });
+  const quoteAt = (ms: number) => enforcementQuote({
+    ...params, parkedMs: ms,
+    lightMinutes: params.time === undefined ? 60 : daylightMinutes(params.time + Math.max(0, ms - parkedMs))
+  });
   if (role === 'host') {
     if (curMin >= OVERTIME_CAP_MINUTES) {
       const maxFine = quoteAt(OVERTIME_CAP_MINUTES * MINUTE_MS).hostFine;
@@ -393,7 +413,7 @@ export function holdIncentiveQuote(params: {
       badge: hitsBig ? '🐟 冲刺大肥鱼' : '🎣 忍一手更肥',
       headline: hitsBig ? '再养 ' + waitMinutes + ' 分钟成大肥鱼' : '再养 ' + waitMinutes + ' 分钟',
       extraTag: '成功率 ' + Math.round(curQ.successRate * 100) + '% → ' + Math.round(targetQ.successRate * 100) + '% · 共 +' + targetQ.instantReward.toLocaleString('zh-CN'),
-      subline: '现在早报可能翻车且赏金少，多养一会赏金与成功率一起飙升！'
+      subline: '以上为成功时的现场赏金，等待期间成功率会随时段变化。'
     };
   }
   const capTarget = curMin < CAP_MINUTES ? CAP_MINUTES : OVERTIME_CAP_MINUTES;

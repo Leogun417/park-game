@@ -145,6 +145,7 @@ test('防破防违停险：1h内投保、对他人隐身、普通罚单减免60%
 });
 
 test('防破防违停险升级：6h 前免疫路人免费举报（不防贴条与随手拍），满 6h 后正常可举报并享 60% 减免', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 500000 });
@@ -183,6 +184,7 @@ test('防破防违停险升级：6h 前免疫路人免费举报（不防贴条�
 });
 
 test('你知道我爸是谁吗：首次免疫贴条/举报并原地开启公开金牌护盾至 8h、48h冷却与8h后自动失效', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 500000 });
@@ -263,6 +265,7 @@ test('你知道我爸是谁吗：首次免疫贴条/举报并原地开启公开�
 });
 
 test('随手拍加急单：满3h可用、无视30m举报冷却、全额执法现拿50%线人费且总返还<=70%', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
   const buy = await request('shop/buy', c.token, { itemId: 'bounty' });
@@ -456,6 +459,7 @@ test('仅有体验车时按下限报价，余额不足、限购和满包都不�
 });
 
 test('随手拍先买先用，补购不改旧单购价', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   const bag = async () => (await request('shop', c.token)).items.find(i => i.id === 'bounty');
   for (const p of [a, c]) await request('admin/players/' + p.player.id + '/adjust', adminToken, { amount: 3000000 });
@@ -496,6 +500,7 @@ test('随手拍先买先用，补购不改旧单购价', async t => {
 });
 
 test('旧随手拍升级，重启补购后先消耗旧单，暗盾仍扣单', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db, adminToken, restart } = await game(t);
   const bag = async () => (await request('shop', c.token)).items.find(i => i.id === 'bounty');
   db.run('ALTER TABLE player_items DROP COLUMN bountyPrices');

@@ -222,6 +222,7 @@ test('均衡车 20 分钟落位保护、贴条 15% 市政税与每日 6 次全�
 });
 
 test('3 小时养鱼举报（现场赏金 12%→45%、30m冷却、严格总返还<=70%）与次日分红池', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c, d], db, adminToken, ctx, setRoll } = await game(t, { fixedRoll: 0.0 });
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 10000 });
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
@@ -680,6 +681,7 @@ test('A 车主动拜访在雷达曝光前开放早报，旺位与低调位分别
 });
 
 test('分红估计只计本次成功后自己的份额增量，实际举报与预览一致', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c, d], db } = await game(t, { fixedRoll: 0 });
   const carId = (await request('cars', a.token)).cars[0].id;
   const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0).id;
@@ -699,6 +701,7 @@ test('分红估计只计本次成功后自己的份额增量，实际举报与�
 });
 
 test('同一次停放跨过大肥鱼门槛，旧早报确认失效，重新确认后才扣款', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db } = await game(t, { fixedRoll: 0 });
   const carId = (await request('cars', a.token)).cars[0].id;
   const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0).id;
@@ -809,4 +812,125 @@ test('普通失败回滚后可重试，隐匿跨重启、每次停放最多两�
   assert.equal(await wallet(c), 100000 - first.failureFine - paired.failureFine);
   assert.ok((await request('report', e.token, target)).hiddenUntil > Date.now());
   assert.ok((await request('ticket', b.token, target)).fine > 0);
+});
+
+async function parkedAggressiveCar(t, hour, roll, shield = false) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T' + hour + ':00+08:00') });
+  const fixture = await game(t, { fixedRoll: roll });
+  const { request, players: [owner, host, reporter], adminToken } = fixture;
+  await request('admin/players/' + owner.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('cars/buy', owner.token, { modelId: 'm17' });
+  const carId = (await request('cars', owner.token)).cars.find(c => c.modelId === 'm17').id;
+  const slotId = (await request('slots', owner.token)).slots.find(s => s.ownerId === host.player.id && s.index === 0).id;
+  const target = { carId, slotId };
+  await request('park', owner.token, target);
+  if (shield) {
+    await request('shop/buy', owner.token, { itemId: 'shield' });
+    await request('items/use', owner.token, { itemId: 'shield', targetId: carId });
+  }
+  const car = async () => (await request('slots', reporter.token)).slots.find(s => s.id === slotId).car;
+  return { ...fixture, target, car };
+}
+
+test('夜班入夜和清晨逐分钟仅影响路人，旺位 A 车 08:29 至 08:30 成功率平滑升至 75%', async t => {
+  const { request, car, target, players: [, host] } = await parkedAggressiveCar(t, '00:30', 0);
+  t.mock.timers.tick(420 * 60000);
+  const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-9, value + ' vs ' + expected);
+  for (const morning of [true, false]) {
+    for (let i = 0; i <= 60; i++) {
+      const { report: q, hostFine, bountyFine } = (await car()).ticketPenalty;
+      const a = (morning ? i : 60 - i) / 60;
+      near(q.successRate + q.failureRate + q.driftRate, 1);
+      near(q.successRate, 0.55 + 0.20 * a);
+      near(q.nightMultiplier, 0.75 + 0.25 * a);
+      if (morning && i === 59) assert.equal((q.successRate * 100).toFixed(2), '74.67');
+      if (!morning) {
+        assert.equal(bountyFine, Math.round(hostFine * q.nightMultiplier));
+        if (i === 60) assert.equal((await request('ticket', host.token, target)).fine, hostFine);
+      }
+      if (i !== 60) t.mock.timers.tick(60000);
+    }
+    if (morning) t.mock.timers.tick(870 * 60000);
+  }
+});
+
+test('甩尾只发生一次，重启保留 60 分钟免疫和 15 分钟冷却，零余额无扣款或安慰金', async t => {
+  const { request, car, target, players: [a, , c, d], restart } = await parkedAggressiveCar(t, '01:30', 0.95);
+  t.mock.timers.tick(420 * 60000);
+  const current = await car();
+  assert.equal(current.ticketPenalty.report.failureFine, 0);
+  const result = await request('report', c.token, target);
+  assert.equal(result.drifted, true);
+  assert.equal(result.reportCooldownUntil, Date.now() + 900000);
+  assert.equal(result.driftUntil, Date.now() + 3600000);
+  restart();
+  assert.equal((await request('slots', c.token)).reportCooldownUntil, result.reportCooldownUntil);
+  assert.deepEqual((await request('ledger', c.token)).list, []);
+  assert.equal((await request('me', c.token)).player.coins, 0);
+  assert.equal((await request('cars', a.token)).cars.find(r => r.id === target.carId).driftUntil, result.driftUntil);
+  assert.deepEqual((await request('leaderboard', c.token)).todayReports, []);
+  assert.equal((await car()).hiddenUntil, 0);
+  assert.equal((await car()).ticketPenalty.report.reportable, false);
+  await request('report', c.token, target, 429);
+  t.mock.timers.tick(3599999);
+  await request('report', d.token, target, 409);
+  t.mock.timers.tick(1);
+  assert.equal((await car()).parkingId, current.parkingId);
+  assert.equal((await car()).ticketPenalty.report.successRate, 1);
+  const ok = await request('report', c.token, target);
+  assert.ok(ok.instantReward > 0);
+  assert.equal(await car(), null);
+  t.mock.timers.tick(300000);
+  await request('park', a.token, target);
+  t.mock.timers.tick(420 * 60000);
+  assert.equal((await car()).ticketPenalty.report.driftRate, 0.25);
+});
+
+test('夜班大肥鱼抽中普通失败仍保留甩尾，不影响车位主贴条', async t => {
+  const { request, car, target, players: [, b, c, d], adminToken, setRoll } = await parkedAggressiveCar(t, '15:30', 0.70);
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 100000 });
+  t.mock.timers.tick(480 * 60000);
+  const q = (await car()).ticketPenalty.report;
+  assert.equal(q.successRate, 0.65);
+  assert.equal(q.driftRate, 0.125);
+  assert.equal(q.failureRate, 0.225);
+  const failed = await request('report', c.token, target);
+  assert.equal(failed.failureFine, q.failureFine);
+  assert.equal((await car()).driftUntil, 0);
+  t.mock.timers.tick(8.5 * 3600000);
+  await request('report', d.token, target, 400);
+  await request('admin/players/' + d.player.id + '/adjust', adminToken, { amount: 100000 });
+  setRoll(0.95);
+  assert.equal((await request('report', d.token, target)).drifted, true);
+  const fine = (await car()).ticketPenalty.hostFine;
+  assert.equal((await request('ticket', b.token, target)).fine, fine);
+});
+
+test('夜班早报成功率封顶 55%，暗盾不改变公开报价且优先于甩尾', async t => {
+  const { request, car, target, players: [,, c] } = await parkedAggressiveCar(t, '01:00', 0.95, true);
+  t.mock.timers.tick(389 * 60000);
+  assert.equal((await car()).ticketPenalty.report.successRate, 0.55);
+  t.mock.timers.tick(61 * 60000);
+  const before = await car();
+  assert.equal(before.activeShield, null);
+  assert.equal(before.ticketPenalty.report.driftRate, 0.25);
+  const shield = await request('report', c.token, target);
+  assert.equal(shield.shielded, true);
+  assert.ok(shield.consolation > 0);
+  assert.equal((await car()).driftUntil, 0);
+  assert.equal((await request('slots', c.token)).reportCooldownUntil, 0);
+});
+
+test('夜班随手拍绕过甩尾免疫和举报冷却，按夜间报价实扣', async t => {
+  const { request, car, target, players: [,, c], adminToken } = await parkedAggressiveCar(t, '15:30', 0.95);
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 100000 });
+  await request('shop/buy', c.token, { itemId: 'bounty' });
+  t.mock.timers.tick(480 * 60000);
+  assert.ok((await request('report', c.token, target)).drifted);
+  const penalty = (await car()).ticketPenalty;
+  assert.equal(penalty.report.nightMultiplier, 0.875);
+  assert.equal(penalty.report.reportable, false);
+  const result = await request('items/use', c.token, { itemId: 'bounty', targetId: target.slotId });
+  assert.equal(result.fine, penalty.bountyFine);
+  assert.equal(await car(), null);
 });

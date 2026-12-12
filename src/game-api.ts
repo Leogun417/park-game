@@ -39,7 +39,7 @@ export type TicketPenalty = ReturnType<typeof enforcementQuote>;
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
   car: (Pick<GameCar, 'id' | 'valetAt' | 'parkingId' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
-    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'hiddenUntil' | 'activeShield'>> &
+    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'driftUntil' | 'hiddenUntil' | 'activeShield'>> &
     Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
 }
 
@@ -191,6 +191,8 @@ export interface ApiResponses {
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
   '/api/report': {
+    driftUntil?: number;
+    drifted?: boolean;
     failed?: boolean;
     failureFine?: number;
     compensation?: number;

@@ -57,7 +57,7 @@ export function carView(car: CarRow) {
     status: car.parkedSlotId ? 'PARKED' : 'IDLE', accruedCoin: car.accruedCoin,
     settledMinutes: car.settledMinutes, factor: car.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
     boostBps: car.factor || 0, parkedAt: car.parkedAt,
-    hiddenUntil: car.hiddenUntil || 0, valetAt: car.valetAt, parkingId: car.parkingId, parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
+    driftUntil: car.driftUntil, hiddenUntil: car.hiddenUntil || 0, valetAt: car.valetAt, parkingId: car.parkingId, parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
     parkedAtOwner: car.parkedAtOwner || '',
     parkedAtParkName: car.parkedAtOwner ? displayParkName(car.parkedAtOwner, car.parkedAtParkName) : '',
     slotIndex: car.slotIndex,
