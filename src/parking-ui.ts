@@ -1,4 +1,4 @@
-import { VALET_HOURS, VALET_LIMIT, valetTime, valetFee } from './shared/valet.js';
+import { VALET_HOURS, VALET_LIMIT, valetClock, valetTime, valetFee } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 import { styleCopy, tempCarBadge, type CarModel } from './garage.js';
 import type { createGameApi, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
@@ -140,7 +140,7 @@ export function createParkingUi({
           '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
           (c.driftUntil && c.driftUntil > Date.now() ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - Date.now()) + '</small>' : '') +
           (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - Date.now()) + '</small>' : '') +
-          (c.valetAt ? '<small>⏰ 代驾 ' + valetTime(c.valetAt) + ' 回库（扣 12%）</small>' : '') +
+          (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
           temptChip + '</div>' +
           '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
           (parked ? '详情' : '去停车') + '</button></div>';
@@ -233,7 +233,7 @@ export function createParkingUi({
         (badges.length ? ' ' + badges.join(' ') : '') + '</b><small>' + locText + '</small>' +
         (c.driftUntil && c.driftUntil > Date.now() ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - Date.now()) + '</small>' : '') +
         (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - Date.now()) + '</small>' : '') +
-        (c.valetAt ? '<small>⏰ 代驾 ' + valetTime(c.valetAt) + ' 回库（扣 12%）</small>' : '') +
+        (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
         subLine + '</div>' + btnHtml + '</div>';
     }).join('') || '<p class="lot-empty">对方暂无车辆</p>';
   }
@@ -574,13 +574,12 @@ export function createParkingUi({
           '、赏金 ' + money(q.instantReward) + '（实扣的 ' + pct(q.instantRewardRate) + '）']);
       }
 
-      if (car.model.style === 'A' && q.isBigFish && q.driftRate > 0) {
+      if (car.model.style === 'A' && q.driftRate > 0) {
         facts.push(['甩尾', '现在有 ' + pct(q.driftRate) + ' 概率甩尾逃跑：举报人白跑一趟、15 分钟不能再举报，这辆车 60 分钟免疫免费举报（每次停放最多一次）']);
-      } else if (car.model.style === 'A' && !q.isBigFish) {
-        facts.push(['甩尾', '长成大肥鱼后，每次停放最多甩尾一次（白天最高 25%），让举报人白跑一趟']);
+      } else if (car.model.style === 'A') {
+        facts.push(['甩尾', '长成大肥鱼后白天最高 25% 概率甩尾（夜里不会甩尾），让举报人白跑一趟，每次停放最多一次']);
       }
 
-      if (!q.reportable && q.immune) facts.push(['违停险', '停满 6 小时前免疫免费举报']);
       if (car.playerId === me.id && q.reportable) {
         facts.push(['你的到手', '被成功举报扣 ' + money(q.fine) + ' 后到手约 ' + money(car.accruedCoin - q.fine) +
           '；8 小时前只会越停越多，过了 8 小时才开始变少']);
@@ -607,7 +606,7 @@ export function createParkingUi({
     $('#vehicle-detail-stats').innerHTML = '<dl class="vehicle-metrics">' +
       '<div class="metric-earned"><dt>当前挂账收益</dt><dd>' + car.accruedCoin.toLocaleString('zh-CN') + ' <small>金币（回库入账）</small></dd></div>' +
       '<div><dt>当前实时时薪</dt><dd>' + curRate.toLocaleString('zh-CN') + ' <small>金币/时</small></dd></div>' +
-      '<div class="' + (full ? 'metric-warn' : '') + '"><dt>已停放</dt><dd>' + ((car.settledMinutes ?? 0) / 60).toFixed(1) + ' <small>/ 8 小时</small></dd></div></dl>' +
+      '<div class="' + (full ? 'metric-warn' : '') + '"><dt>已停放</dt><dd>' + (parkedMs / 3600000).toFixed(1) + ' <small>/ 8 小时</small></dd></div></dl>' +
       '<p class="vehicle-parked-at">停入时间 <time>' + time + '</time></p>' + factsHtml;
     const temptEl = $('#vehicle-tempt-banner');
     if (temptEl) {
