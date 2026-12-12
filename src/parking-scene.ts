@@ -34,6 +34,7 @@ export interface SceneSlot {
     parkedAt?: number;
     settledMinutes?: number;
     myEffect?: { type: string; expiresAt: number } | null;
+    ticketPenalty?: { report: { immune: boolean } };
     activeShield?: { expiresAt: number } | null;
   } | null;
 }
@@ -190,11 +191,11 @@ export class ParkingScene {
       if (isForeign) return { text: '可贴条', short: '可贴', kind: 'alert' };
       const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
         car.playerId !== currentUserId && car.parkedAt);
-      if (isOtherForeign) {
+      if (isOtherForeign && slot.ownerId !== car.playerId && !car.ticketPenalty?.report.immune) {
         const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
         const th = reportThresholds(car.model.style, isPrime);
         if (parkedMs >= th.fullMinutes * MINUTE_MS) return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
-        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '可举报', short: '举报', kind: 'alert' };
+        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '早报·可举报', short: '早报', kind: 'alert' };
       }
       const isFull = Boolean(car.factor > 0 &&
         ((car.settledMinutes ?? 0) >= CAP_MINUTES || (car.parkedAt && parkedMs >= CAP_MINUTES * MINUTE_MS)));

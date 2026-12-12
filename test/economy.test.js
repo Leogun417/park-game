@@ -37,25 +37,25 @@ test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', ()
 
   const q3h = economy.reportQuote(10000, 180 * economy.MINUTE_MS);
   assert.equal(q3h.reportable, true);
-  assert.equal(q3h.fineRate, 0.5);
-  assert.equal(q3h.successRate, 0.55);
-  assert.equal(q3h.fine, 5000);
-  assert.equal(q3h.instantRewardRate, 0.15);
-  assert.equal(q3h.instantReward, 750);
-  assert.equal(q3h.creditMultiplier, 1);
+  assert.equal(q3h.fineRate, 0.45);
+  assert.equal(q3h.successRate, 0.40);
+  assert.equal(q3h.fine, 4500);
+  assert.equal(q3h.instantRewardRate, 0.12);
+  assert.equal(q3h.instantReward, 540);
+  assert.equal(q3h.creditMultiplier, 0);
 
   const q4h = economy.reportQuote(10000, 240 * economy.MINUTE_MS);
-  assert.ok(Math.abs(q4h.successRate - 0.70) < 1e-9);
+  assert.ok(Math.abs(q4h.successRate - 0.485919202) < 1e-9);
 
   const q45h = economy.reportQuote(10000, 270 * economy.MINUTE_MS);
-  assert.equal(q45h.fineRate, 0.75);
-  assert.ok(Math.abs(q45h.successRate - 0.775) < 1e-9);
-  assert.equal(q45h.fine, 7500);
-  assert.equal(q45h.instantRewardRate, 0.25);
-  assert.equal(q45h.instantReward, 1875);
+  assert.equal(q45h.fineRate, 0.725);
+  assert.ok(Math.abs(q45h.successRate - 0.551571657) < 1e-9);
+  assert.equal(q45h.fine, 7250);
+  assert.equal(q45h.instantRewardRate, 0.21);
+  assert.equal(q45h.instantReward, 1522);
 
   const q5h = economy.reportQuote(10000, 300 * economy.MINUTE_MS);
-  assert.ok(Math.abs(q5h.successRate - 0.85) < 1e-9);
+  assert.ok(Math.abs(q5h.successRate - 0.626742133) < 1e-9);
 
   const q6h = economy.reportQuote(10000, 360 * economy.MINUTE_MS);
   assert.equal(q6h.isBigFish, true);
@@ -64,15 +64,15 @@ test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', ()
   assert.equal(q6h.fine, 10000);
   assert.equal(q6h.instantRewardRate, 0.35);
   assert.equal(q6h.instantReward, 3500);
-  assert.equal(q6h.creditMultiplier, 1.15);
-  assert.equal(q6h.poolCredit, 11500);
+  assert.equal(q6h.creditMultiplier, 1.2);
+  assert.equal(q6h.poolCredit, 6000);
 
   const q8h = economy.reportQuote(10000, 480 * economy.MINUTE_MS);
   assert.equal(q8h.successRate, 1);
   assert.equal(q8h.instantRewardRate, 0.45);
   assert.equal(q8h.instantReward, 4500);
-  assert.equal(q8h.creditMultiplier, 1.5);
-  assert.equal(q8h.poolCredit, 15000);
+  assert.equal(q8h.creditMultiplier, 1.65);
+  assert.equal(q8h.poolCredit, 5892);
 });
 
 test('罚金跨越保护期、收益封顶时间和超时上限', () => {
@@ -117,24 +117,24 @@ test('图鉴绝对数量阶梯奖励：新增新车永不倒退且自动延展�
 test('8h 生存制衡：稳健车 +60m / 低调位 +60m / 5h 雷达门槛与大肥鱼线封顶 7.5h', () => {
   // 1 号旺位 + 均衡/激进车：3h 起、6h 大肥鱼、3h 上雷达
   assert.deepEqual(economy.reportThresholds('B', true), { minMinutes: 180, fullMinutes: 360, radarMinutes: 180, steadyBonus: 0, quietBonus: 0 });
-  assert.deepEqual(economy.reportThresholds('A', true), { minMinutes: 180, fullMinutes: 360, radarMinutes: 180, steadyBonus: 0, quietBonus: 0 });
+  assert.deepEqual(economy.reportThresholds('A', true), { minMinutes: 180, fullMinutes: 420, radarMinutes: 300, steadyBonus: 0, quietBonus: 0 });
   // 2/3 号低调位 + 均衡/激进车：4h 起、7h 大肥鱼、5h 才上雷达
   assert.deepEqual(economy.reportThresholds('B', false), { minMinutes: 240, fullMinutes: 420, radarMinutes: 300, steadyBonus: 0, quietBonus: 60 });
   // 1 号旺位 + 稳健车：4h 起、7h 大肥鱼
   assert.deepEqual(economy.reportThresholds('S', true), { minMinutes: 240, fullMinutes: 420, radarMinutes: 240, steadyBonus: 60, quietBonus: 0 });
-  // 2/3 号低调位 + 稳健车：5h 起、7.5h 大肥鱼封顶（早报窗口 2.5h，仍从 55% 连续涨到 100%）
+  // 2/3 号低调位 + 稳健车：5h 起、7.5h 大肥鱼封顶（早报窗口 2.5h，仍从 40% 连续涨至接近 80%）
   assert.deepEqual(economy.reportThresholds('S', false), { minMinutes: 300, fullMinutes: 450, radarMinutes: 300, steadyBonus: 60, quietBonus: 60 });
 
-  // 稳健车在低调位：4.5h 不可举报，5h 起步 55%，6.25h 中点 77.5%，7.5h 大肥鱼 100%
+  // 稳健车在低调位：4.5h 不可举报，5h 起步 40%，6.25h 中点约 55.16%，7.5h 大肥鱼 100%
   const q45h = economy.reportQuote(10000, 270 * economy.MINUTE_MS, { style: 'S', isPrime: false });
   assert.equal(q45h.reportable, false);
   const q5h = economy.reportQuote(10000, 300 * economy.MINUTE_MS, { style: 'S', isPrime: false });
   assert.equal(q5h.reportable, true);
-  assert.equal(q5h.fineRate, 0.5);
-  assert.ok(Math.abs(q5h.successRate - 0.55) < 1e-9);
+  assert.equal(q5h.fineRate, 0.45);
+  assert.ok(Math.abs(q5h.successRate - 0.40) < 1e-9);
   const q625h = economy.reportQuote(10000, 375 * economy.MINUTE_MS, { style: 'S', isPrime: false });
-  assert.ok(Math.abs(q625h.fineRate - 0.75) < 1e-9);
-  assert.ok(Math.abs(q625h.successRate - 0.775) < 1e-9);
+  assert.ok(Math.abs(q625h.fineRate - 0.725) < 1e-9);
+  assert.ok(Math.abs(q625h.successRate - 0.551571657) < 1e-9);
   const q75h = economy.reportQuote(10000, 450 * economy.MINUTE_MS, { style: 'S', isPrime: false });
   assert.equal(q75h.isBigFish, true);
   assert.equal(q75h.fineRate, 1);

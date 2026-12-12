@@ -1,4 +1,3 @@
-import { reportPoolBasis } from '../shared/report-pool';
 import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
   enforcementQuote, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
@@ -16,6 +15,7 @@ interface PlayerRow {
 }
 
 interface ParkingInput {
+  reportStage?: unknown;
   parkingId?: unknown;
   parkingIds?: unknown;
   carId?: unknown;
@@ -305,7 +305,6 @@ export function createParkingActions({
     };
   }
 
-  // 满 3 小时可举报：3–6h 充公折算 50%→100%，6h+ 全额且享 1.15×→1.50× 养鱼贡献权重；免费举报冷却 30 分钟
   function report(player: PlayerRow, input: ParkingInput) {
     const time = Date.now();
     purgeExpiredCars(time);
@@ -315,6 +314,7 @@ export function createParkingActions({
     const car = db.get<CarRow>('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
     if (!car?.parkingId || input.parkingId !== car.parkingId || input.carId !== car.id) reject(409, '停放状态已变化，请刷新');
     if (car.playerId === player.id) reject(400, '不能举报自己的车');
+    if (car.playerId === slot.playerId) reject(400, '自家车位不接受举报');
     const parkedMs = time - car.parkedAt;
     const isPrime = slot.index === PRIME_SLOT_INDEX;
     const carModel = modelOf(car);
@@ -359,9 +359,9 @@ export function createParkingActions({
       player.id, dayStartMs)?.c ?? 0;
     const quoteOpts = { ...carModel, parkedMs, isPrime, boostBps: car.factor, insured: activeEffect?.effectType === 'INSURE' };
     const previewQuote = enforcementQuote(quoteOpts).report;
+    if (input.reportStage !== previewQuote.stage) reject(409, '举报阶段已变化，请重新确认报价');
     const isBigFish = previewQuote.isBigFish;
 
-    // 仅在早报阶段（minMinutes → fullMinutes）存在「证据不足」翻车概率（55%→100%）；满大肥鱼线永远 100% 必成！
     // 失败时不扣钱、不给车主发钱、不触动暗盾，仅触发 5 分钟短冷却并发一条朋友圈搞笑播报
     if (previewQuote.successRate < 1 && randomInt(0, 10000) / 10000 >= previewQuote.successRate) {
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
@@ -389,7 +389,7 @@ export function createParkingActions({
         isBigFish: false, successRate: previewQuote.successRate,
         todayCount: usedToday, creditsLeft: null,
         reportCooldownUntil: failUntil,
-        message: '证据模糊举报失败（当前成功率 ' + Math.round(previewQuote.successRate * 100) + '%），冷静 5 分钟后再盯，或养到 ' + bigFishH + 'h+ 100% 必成！'
+        message: '证据模糊举报失败（当前成功率 ' + Math.round(previewQuote.successRate * 100) + '%），冷静 5 分钟后再盯，或养到 ' + bigFishH + 'h 再争取分红！'
       };
     }
 
@@ -402,9 +402,8 @@ export function createParkingActions({
       const { report: quote, insured } = enforcementQuote({ ...quoteOpts, income });
       const amount = quote.fine;
       const instantReward = quote.instantReward;
-      const poolBasis = reportPoolBasis(amount, instantReward);
+      const { poolBasis, poolCredit } = quote;
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
-      const poolCredit = isBigFish ? Math.round(poolBasis * quote.creditMultiplier) : 0;
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);
@@ -418,7 +417,7 @@ export function createParkingActions({
           `${player.username} 今日已完成 ${limits.reportStreakMilestone} 次举报，达成社区秩序五杀！`, time);
       } else if (amount >= limits.bigFineFeedThreshold) {
         pushFeed('BIG_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
-          `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '超时 '}${modelOf(car).name}（扣罚 ${amount.toLocaleString('zh-CN')}，现场赏金 +${instantReward.toLocaleString('zh-CN')}）`, time);
+          `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '早报 '}${modelOf(car).name}（扣罚 ${amount.toLocaleString('zh-CN')}，现场赏金 +${instantReward.toLocaleString('zh-CN')}）`, time);
       }
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'report');

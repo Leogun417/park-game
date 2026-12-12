@@ -9,7 +9,7 @@ export function createParkingViews(services: Pick<GameServices,
   | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
   | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
   | 'requireUser' | 'slotMultiplier'
->) {
+> & { dividendEstimate(viewerId: string, time: number): (basis: number, credit: number) => number }) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
     HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
@@ -123,6 +123,7 @@ export function createParkingViews(services: Pick<GameServices,
 
   function allSlots(viewerId: string | null = null, hotspotSet: ReadonlySet<string> | null = null) {
     const time = Date.now();
+    const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
     const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
       .map(car => [car.parkedSlotId, carView(car)]));
@@ -155,6 +156,10 @@ export function createParkingViews(services: Pick<GameServices,
           insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
         });
         if (car) {
+          const q = car.ticketPenalty?.report;
+          if (q?.reportable && estimate && viewerId !== car.playerId && viewerId !== slot.ownerId) {
+            q.estimatedDividendDelta = estimate(q.poolBasis, q.poolCredit);
+          }
           car.activeShield = activeShields.get(car.id) || null;
           if (viewerId && car.playerId === viewerId) {
             car.myEffect = myCarEffects.get(car.id) || null;
