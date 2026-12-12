@@ -201,13 +201,13 @@ test('均衡车 20 分钟落位保护、贴条 15% 市政税与每日 6 次全�
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', fifteenMinAgo, fifteenMinAgo, aCar.id);
   await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id }, 400);
 
-  // 模拟停满 8 小时，第 1 次贴条车位主拿 85%，15% 市政税销毁（均衡车 risk=0.95 -> m01 fine8h=8210）
+  // 模拟停满 8 小时，第 1 次贴条车位主拿 85%，15% 市政税销毁（均衡车 risk=0.90 -> m01 fine8h=7290）
   const eightHoursAgo = Date.now() - 8 * 60 * 60 * 1000;
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aCar.id);
   const t1 = await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id });
-  assert.equal(t1.fine, 8210);
-  assert.equal(t1.hostReward, Math.floor(8210 * 0.85));
-  assert.equal(t1.taxBurned, 8210 - t1.hostReward);
+  assert.equal(t1.fine, 7290);
+  assert.equal(t1.hostReward, Math.floor(7290 * 0.85));
+  assert.equal(t1.taxBurned, 7290 - t1.hostReward);
   assert.equal(t1.dailyTicketCount, 1);
 
   // 模拟今日已贴满 6 次后，第 7 次仅得 15%
@@ -217,7 +217,7 @@ test('均衡车 20 分钟落位保护、贴条 15% 市政税与每日 6 次全�
   await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aCar.id);
   const t7 = await request('ticket', b.token, { slotId: bSlot.id, carId: aCar.id });
-  assert.equal(t7.hostReward, Math.floor(8210 * 0.15));
+  assert.equal(t7.hostReward, Math.floor(7290 * 0.15));
   assert.equal(t7.dailyTicketCount, 7);
 });
 
@@ -261,8 +261,8 @@ test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返�
   const dWalletBefore8 = (await request('me', d.token)).player.coins;
   const r8 = await request('report', d.token, { slotId: bSlot.id, carId: aCar.id });
   assert.equal(r8.isBigFish, true);
-  assert.equal(r8.fine, 8210);
-  assert.equal(r8.instantReward, Math.floor(8210 * 0.45));
+  assert.equal(r8.fine, 7290);
+  assert.equal(r8.instantReward, Math.floor(7290 * 0.45));
   assert.equal((await request('me', d.token)).player.coins, dWalletBefore8 + r8.instantReward);
   assert.equal(r8.creditMultiplier, 1.5);
   const r8Row = db.get('SELECT fineAmount, poolCredit FROM reports WHERE reporterId = ?', d.player.id);
@@ -513,6 +513,82 @@ test('分红完成标记写入失败，重启回滚重试，旧权益不重发�
     const rank = await request('leaderboard', p.token);
     assert.equal(rank.todayPoolSummary.opening, 1);
     assert.equal(rank.yesterdayPoolSummary.closing, 1);
+  }
+});
+
+test('25 万均衡车普通位 4 小时分段计息和一次结清均为 15933', async t => {
+  const { request, players: [a,b], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
+  await request('cars/buy', a.token, { modelId: 'm04' });
+  const car = (await request('cars', a.token)).cars.find(c => c.modelId === 'm04');
+  const slot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 1);
+  const target = { carId: car.id, slotId: slot.id };
+  for (const split of [false, true]) {
+    db.run('DELETE FROM lot_cooldowns');
+    await request('park', a.token, target);
+    const start = Date.now() - (split ? 90 : 240) * 60000;
+    db.run('UPDATE cars SET parkedAt=?, lastSettleAt=?, factor=10000 WHERE id=?', start, start, car.id);
+    if (split) {
+      await request('admin/settle', adminToken, {});
+      assert.equal((await request('cars', a.token)).cars.find(c => c.id === car.id).settledMinutes, 90);
+      db.run('UPDATE cars SET parkedAt=parkedAt-9000000, lastSettleAt=lastSettleAt-9000000 WHERE id=?', car.id);
+    }
+    assert.equal((await request('unpark', a.token, target)).income, 15933);
+  }
+});
+
+test('激进车贴条止损按本次收入封顶，报价、分成、钱包与流水一致', async t => {
+  const { request, players: [a,b], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 3000000 });
+  await request('cars/buy', a.token, { modelId: 'm26' });
+  const car = (await request('cars', a.token)).cars.find(c => c.modelId === 'm26');
+  const slot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 1);
+  const target = { carId: car.id, slotId: slot.id };
+  for (const [hours, expected] of [[8,83925], [10,97912], [12,111900], [15,111900]]) {
+    db.run('DELETE FROM lot_cooldowns');
+    db.run('UPDATE slots SET lastTicketAt=0 WHERE id=?', slot.id);
+    await request('park', a.token, target);
+    const start = Date.now() - hours * 3600000;
+    db.run('UPDATE cars SET parkedAt=?, lastSettleAt=?, factor=10000 WHERE id=?', start, start, car.id);
+    const preview = (await request('slots', b.token)).slots.find(s => s.id === slot.id).car.ticketPenalty;
+    const before = (await request('me', a.token)).player.coins;
+    const result = await request('ticket', b.token, target);
+    assert.equal(result.fine, expected);
+    assert.equal(preview.hostFine, expected);
+    assert.equal(result.hostReward, Math.floor(expected * 0.85));
+    assert.equal((await request('me', a.token)).player.coins, before + 111900 - expected);
+    const ledger = (await request('ledger', a.token)).list;
+    assert.equal(ledger.find(e => e.type === 'TICKET_FINE').amount, -expected);
+    assert.equal(ledger.find(e => e.type === 'PARK_INCOME').amount, 111900);
+  }
+});
+
+test('路人免费举报与随手拍按止损后金额扣款，现场奖励以实扣为准', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
+  const { request, players: [a,b,c,d], db, adminToken } = await game(t, { fixedRoll: 0.5 });
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 3000000 });
+  await request('admin/players/' + d.player.id + '/adjust', adminToken, { amount: 100000 });
+  await request('shop/buy', d.token, { itemId: 'bounty' });
+  await request('cars/buy', a.token, { modelId: 'm26' });
+  const car = (await request('cars', a.token)).cars.find(c => c.modelId === 'm26');
+  const slot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 1);
+  const target = { carId: car.id, slotId: slot.id };
+  for (const [hours, expected] of [[8,67140], [10,89520]]) {
+    db.run('DELETE FROM lot_cooldowns');
+    await request('park', a.token, target);
+    const start = Date.now() - hours * 3600000;
+    db.run('UPDATE cars SET parkedAt=?, lastSettleAt=?, factor=10000 WHERE id=?', start, start, car.id);
+    const preview = (await request('slots', c.token)).slots.find(s => s.id === slot.id).car.ticketPenalty;
+    const before = (await request('me', a.token)).player.coins;
+    const result = hours === 8 ? await request('report', c.token, target)
+      : await request('items/use', d.token, { itemId: 'bounty', targetId: slot.id, carId: car.id });
+    assert.equal(result.fine, expected);
+    if (hours === 8) {
+      assert.equal(preview.report.fine, expected);
+      assert.equal(result.instantReward, preview.report.instantReward);
+    } else assert.equal(preview.bountyFine, expected);
+    assert.equal((await request('me', a.token)).player.coins, before + 111900 - expected);
+    assert.ok((await request('ledger', a.token)).list.some(e => e.type === 'REPORT_FINE' && e.amount === -expected));
   }
 });
 

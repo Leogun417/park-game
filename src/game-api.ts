@@ -1,3 +1,4 @@
+import type { enforcementQuote } from './shared/economy.js';
 import type { MovementEvent } from './shared/movement.js';
 import type { CarModel, FleetExpansion, FleetPlayer, OwnedCar } from './garage.js';
 import type { ShopState } from './item-shop.js';
@@ -33,13 +34,7 @@ export interface GameCar extends OwnedCar {
   activeShield?: { expiresAt: number } | null;
 }
 
-export interface TicketPenalty {
-  amount: number;
-  refreshInMs: number | null;
-  inSafeWindow: boolean;
-  safeLeftMs: number;
-  isOvertime: boolean;
-}
+export type TicketPenalty = ReturnType<typeof enforcementQuote>;
 
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
