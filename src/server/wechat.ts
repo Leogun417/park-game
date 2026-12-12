@@ -21,7 +21,7 @@
  * 密钥安全：access_token 与 secret 只出现在出站 URL，日志绝不输出 URL 与密钥。
  */
 
-import type { Request, Response } from './service-types';
+import type { Request, RequestBody, Response } from './service-types';
 
 export interface FeedEvent {
   type: string;
@@ -60,6 +60,7 @@ export interface WechatChannelOptions {
   requireUser(req: Request, url: URL, res: Response): { id: string } | undefined;
   ok(res: Response, data?: object): void;
   fail(res: Response, status: number, message: string): void;
+  readBody(req: Request): Promise<RequestBody>;
   /** 生成 8 位绑定码（外部注入 crypto.randomBytes(4).toString('hex').toUpperCase()） */
   makeCode(): string;
   /** sha1 十六进制（外部注入 crypto.createHash） */
@@ -81,6 +82,8 @@ export interface WechatChannel {
   notifyGameUpdate(info: { version: string; title?: string }): void;
   meBindCode(req: Request, res: Response, url: URL): void;
   meUnbind(req: Request, res: Response, url: URL): void;
+  /** 保存玩家级提醒开关（wxNotifyOff CSV），合法值见 NOTIFY_TYPES */
+  mePrefs(req: Request, res: Response, url: URL): Promise<void>;
 }
 
 // 定向推送路由：target=事件受害玩家；all=全体已绑定玩家
@@ -93,6 +96,9 @@ const PUSH_ROUTES: Record<string, { title: string; to: 'target' | 'all' }> = {
   REPORT_REWARD: { title: '💰 昨日举报分红揭晓', to: 'all' },
   WEEKLY_REPORT: { title: '📰 朋友局小报出炉', to: 'all' }
 };
+
+/** 玩家可单独开关的提醒类型（设置页勾选组与 wxNotifyOff CSV 的合法值） */
+export const NOTIFY_TYPES: readonly string[] = [...Object.keys(PUSH_ROUTES), 'GAME_UPDATE'];
 
 const WELCOME_TEXT = '🅿️ 欢迎关注「抢车位·朋友局」速报！\n' +
   '① 打开游戏 → 设置 → 微信通知，点「绑定微信」获取绑定码\n' +
@@ -127,6 +133,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   const templateMap = options.templateMap || {};
   const gameUrl = String(options.gameUrl || '').trim();
   const { db, requireUser, ok, fail, makeCode, sha1 } = options;
+  const readBody = options.readBody;
   const now = options.now || (() => Date.now());
   const log = options.log || (() => {});
   const flushDelayMs = options.flushDelayMs ?? 1500;
@@ -268,6 +275,16 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     return ok(res);
   }
 
+  async function mePrefs(req: Request, res: Response, url: URL): Promise<void> {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const body = await readBody(req);
+    const raw = Array.isArray(body.off) ? body.off : [];
+    const off = [...new Set(raw.map(t => String(t).trim().toUpperCase()).filter(t => NOTIFY_TYPES.includes(t)))];
+    db.run('UPDATE players SET wxNotifyOff = ? WHERE id = ?', off.join(','), player.id);
+    return ok(res, { off });
+  }
+
   // ---------------- 模板消息推送（事务外异步） ----------------
 
   function scheduleFlush(delay: number): void {
@@ -342,17 +359,25 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     }
   }
 
+  function offHas(csv: string | undefined, type: string): boolean {
+    return String(csv || '').split(',').includes(type);
+  }
+
   function onFeedEvent(event: FeedEvent): void {
     if (!pushEnabled) return;
     const route = PUSH_ROUTES[event.type];
     if (!route || !templateIdFor(event.type)) return;
     if (route.to === 'all') {
-      for (const row of db.all<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE wxOpenid != '' AND status = 'active'")) {
-        queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
+      for (const row of db.all<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE wxOpenid != '' AND status = 'active'")) {
+        if (!offHas(row.wxNotifyOff, event.type)) {
+          queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
+        }
       }
     } else if (event.targetId) {
-      const row = db.get<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE id = ? AND status = 'active'", event.targetId);
-      if (row && row.wxOpenid) queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
+      const row = db.get<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE id = ? AND status = 'active'", event.targetId);
+      if (row && row.wxOpenid && !offHas(row.wxNotifyOff, event.type)) {
+        queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
+      }
     }
     if (queue.length > MAX_PENDING_SENDS) queue.splice(0, queue.length - MAX_PENDING_SENDS);
     if (queue.length) scheduleFlush(flushDelayMs);
@@ -365,7 +390,8 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     // 先落盘再入队：崩溃最多漏发一次，绝不因重启对同一版本重复轰炸
     db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', UPDATE_NOTIFIED_KEY, info.version);
     const time = now();
-    for (const row of db.all<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE wxOpenid != '' AND status = 'active'")) {
+    for (const row of db.all<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE wxOpenid != '' AND status = 'active'")) {
+      if (offHas(row.wxNotifyOff, 'GAME_UPDATE')) continue;
       queue.push({
         openid: row.wxOpenid, type: 'GAME_UPDATE',
         title: '游戏更新到 v' + info.version,
@@ -377,5 +403,5 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (queue.length) scheduleFlush(flushDelayMs);
   }
 
-  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind };
+  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs };
 }

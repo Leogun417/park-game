@@ -15,6 +15,7 @@ export interface GamePlayer extends FleetPlayer {
   dailyTicketCount: number;
   dailyTicketLimit: number;
   wxBound?: boolean;
+  wxNotifyOff?: string[];
 }
 
 export interface GameCar extends OwnedCar {
@@ -139,6 +140,7 @@ export interface ApiResponses {
   '/api/me/park-name': { player: GamePlayer };
   '/api/me/wechat-bind-code': { code: string; expiresAt: number };
   '/api/me/wechat-unbind': { ok: true };
+  '/api/me/wechat-prefs': { ok: true; off: string[] };
   '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null };
   '/api/bootstrap': {
     account: ApiResponses['/api/me'];

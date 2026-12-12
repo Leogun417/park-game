@@ -60,6 +60,7 @@ export interface PlayerRow {
   unlockedModels: string;
   pokedexClaimed?: string;
   wxOpenid?: string;
+  wxNotifyOff?: string;
 }
 
 export interface CarModel {

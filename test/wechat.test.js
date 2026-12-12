@@ -38,6 +38,7 @@ function makeChannel(db, clock, options = {}) {
     requireUser: () => ({ id: 'p1' }),
     ok: (res, data) => res.end(JSON.stringify(Object.assign({ ok: true }, data))),
     fail: (res, status, message) => res.end(JSON.stringify({ ok: false, status, error: message })),
+    readBody: options.readBody || (async () => ({})),
     makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
     sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
     fetchImpl: async (url, init) => {
@@ -71,6 +72,13 @@ function callHandler(handler) {
   let payload = null;
   const res = { writeHead() {}, end(raw) { payload = JSON.parse(String(raw)); } };
   handler({ method: 'POST' }, res, new URL('http://localhost/api/me/wechat-bind-code'));
+  return payload;
+}
+
+async function callHandlerAsync(handler, body) {
+  let payload = null;
+  const res = { writeHead() {}, end(raw) { payload = JSON.parse(String(raw)); } };
+  await handler({ method: 'POST' }, res, new URL('http://localhost/api/me/wechat-prefs'));
   return payload;
 }
 
@@ -291,4 +299,32 @@ test('游戏更新提醒：每个版本只推送一次，推给全部绑定玩�
   assert.equal(sends.length, 4);
   assert.ok(sends[2].body.data.keyword1.value.includes('体验优化'), '空标题用兜底文案');
   assert.equal(db.get("SELECT value FROM meta WHERE key = 'wxUpdateNotifiedVersion'").value, '3.6.0');
+});
+
+test('提醒偏好 API：保存合法列表、过滤非法值', async t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock, { readBody: async () => ({ off: ['big_ticket', 'WEEKLY_REPORT', 'HACK'] }) });
+  const res = await callHandlerAsync(channel.mePrefs);
+  assert.deepEqual(res.off, ['BIG_TICKET', 'WEEKLY_REPORT']);
+  assert.equal(db.get("SELECT wxNotifyOff FROM players WHERE id = 'p1'").wxNotifyOff, 'BIG_TICKET,WEEKLY_REPORT');
+});
+
+test('玩家级提醒开关：定向与广播均按偏好过滤', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, calls } = makeChannel(db, clock, { readBody: async () => ({}) });
+  db.run("UPDATE players SET wxNotifyOff = 'WEEKLY_REPORT,BIG_TICKET,GAME_UPDATE' WHERE id = 'p1'");
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: '贴条详情', time: clock.now });
+  await sleep(40);
+  assert.equal(calls.filter(c => c.url.includes('template/send')).length, 0, '被关闭的定向类型不推送');
+  channel.onFeedEvent({ type: 'CONE_LOCK', actorId: 'p2', targetId: 'p1', text: '锁位详情', time: clock.now });
+  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: '周报详情', time: clock.now });
+  await sleep(60);
+  const sends = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends.length, 2, '锁位推 p1（1条）+ 周报广播仅推未关闭的 p3（1条）');
+  const weekly = sends.find(s => s.body.data.keyword1.value === '周报详情');
+  assert.equal(weekly.body.touser, 'openid_c', '关闭周报的 p1 不收广播');
+  channel.notifyGameUpdate({ version: '3.6.0', title: '' });
+  await sleep(80);
+  const updateSends = calls.filter(c => c.body && c.body.data && String(c.body.data.keyword1.value).includes('3.6.0'));
+  assert.deepEqual(updateSends.map(s => s.body.touser).sort(), ['openid_c'], '关闭更新提醒的 p1 不收更新推送');
 });

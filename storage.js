@@ -24,7 +24,7 @@ const schema = `
     maxActiveCars INTEGER NOT NULL DEFAULT 2, dailyTicketCount INTEGER NOT NULL DEFAULT 0,
     dailyTicketDay TEXT NOT NULL DEFAULT '', pinSalt TEXT NOT NULL DEFAULT '',
     usernameChanged INTEGER NOT NULL DEFAULT 0, pokedexClaimed TEXT NOT NULL DEFAULT '',
-    wxOpenid TEXT NOT NULL DEFAULT ''
+    wxOpenid TEXT NOT NULL DEFAULT '', wxNotifyOff TEXT NOT NULL DEFAULT ''
   ) STRICT;
   CREATE TABLE wx_bind_codes (
     code TEXT PRIMARY KEY,
@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
-      if (version === 11) return;
+      if (version < 0 || version > 12) throw new Error('数据库版本比当前程序更新');
+      if (version === 12) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -296,7 +296,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 11');
+        connection.exec('PRAGMA user_version = 12');
         return;
       }
       if (version < 2) {
@@ -370,7 +370,11 @@ function openStore(dir) {
         ) STRICT`);
         connection.exec('CREATE INDEX wx_bind_codes_player ON wx_bind_codes(playerId, expiresAt)');
       }
-      connection.exec('PRAGMA user_version = 11');
+      if (version < 12) {
+        // 微信提醒的玩家级开关：wxNotifyOff 为逗号分隔的“不接收类型”列表（空 = 全部接收）
+        connection.exec("ALTER TABLE players ADD COLUMN wxNotifyOff TEXT NOT NULL DEFAULT ''");
+      }
+      connection.exec('PRAGMA user_version = 12');
     });
     return db;
   } catch (error) {

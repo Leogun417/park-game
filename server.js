@@ -261,7 +261,8 @@ const routes = new Map([
   ['POST /api/auth/logout', accounts.authLogout],
   ['POST /api/admin/logout', accounts.authLogout],
   ['POST /api/me/wechat-bind-code', wechat.meBindCode],
-  ['POST /api/me/wechat-unbind', wechat.meUnbind]
+  ['POST /api/me/wechat-unbind', wechat.meUnbind],
+  ['POST /api/me/wechat-prefs', wechat.mePrefs]
 ]);
 
 async function handleApi(req, res, url) {

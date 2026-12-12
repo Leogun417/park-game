@@ -69,9 +69,21 @@ export function createAccountUi({
     checkAnnouncementAndBriefing();
   }
 
+  const WX_NOTIFY_TYPES = [
+    { key: 'BIG_TICKET', label: '车被贴条' },
+    { key: 'REVENGE_TICKET', label: '宿敌复仇贴条' },
+    { key: 'BIG_REPORT', label: '车被举报拖走' },
+    { key: 'REPORT_FAIL', label: '举报翻车播报' },
+    { key: 'CONE_LOCK', label: '空位被路霸锁' },
+    { key: 'REPORT_REWARD', label: '每日举报分红' },
+    { key: 'WEEKLY_REPORT', label: '每周小报' },
+    { key: 'GAME_UPDATE', label: '游戏更新提醒' }
+  ];
+
   function renderSettings() {
     if (!state.me) return;
     const uname = state.me.username || state.me.nickname;
+    const wxNotifyOff = state.me.wxNotifyOff || [];
     const canRename = state.me.canChangeUsername ?? !(state.me.usernameChanged >= 1);
     const renameBlock = canRename
       ? '<div class="sub">当前登录用户名：<b>' + esc(uname) + '</b>（新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变）</div>' +
@@ -103,9 +115,17 @@ export function createAccountUi({
       (state.me.wxBound
         ? '当前：<b>已绑定</b>微信。被贴条、被举报、空位被锁、周报分红会通过公众号私信提醒。'
         : '绑定后，被贴条、被举报、空位被锁、周报分红会通过公众号（房主的测试号）私信提醒到微信。') + '</div>' +
+      '<div class="sub" style="margin-top:10px">提醒类型（勾选 = 接收）</div>' +
+      '<div>' +
+      WX_NOTIFY_TYPES.map(t =>
+        '<label style="display:inline-flex;align-items:center;gap:4px;margin:4px 10px 4px 0;white-space:nowrap">' +
+        '<input type="checkbox" class="wx-type-check" data-wxtype="' + t.key + '"' +
+        (wxNotifyOff.includes(t.key) ? '' : ' checked') + '>' + t.label + '</label>').join('') +
+      '</div>' +
       '<div class="actions">' +
       '<button type="button" class="btn primary" id="btn-wechat-bind">' + (state.me.wxBound ? '重新绑定' : '绑定微信') + '</button>' +
       (state.me.wxBound ? '<button type="button" class="btn" id="btn-wechat-unbind">解绑</button>' : '') +
+      '<button type="button" class="btn" id="btn-wechat-prefs">保存提醒偏好</button>' +
       '</div></div>' +
       '<div class="card" style="max-width:460px;margin-top:12px">' +
       '<div class="title">音效设置</div>' +
@@ -251,6 +271,17 @@ export function createAccountUi({
           if (state.me) state.me.wxBound = false;
           renderSettings();
           toast('已解绑微信通知');
+        } catch (err) { toast(errorMessage(err), true); }
+    } },
+    { selector: '#btn-wechat-prefs', run: async () => {
+        const off = $$<HTMLInputElement>('.wx-type-check')
+          .filter(c => !c.checked)
+          .map(c => c.dataset.wxtype!)
+          .filter(Boolean);
+        try {
+          const d = await api('/api/me/wechat-prefs', { method: 'POST', body: { off } });
+          if (state.me) state.me.wxNotifyOff = d.off;
+          toast('提醒偏好已保存');
         } catch (err) { toast(errorMessage(err), true); }
     } },
   ];
