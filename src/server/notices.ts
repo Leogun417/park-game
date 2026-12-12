@@ -55,16 +55,21 @@ export function createNotices(services: Pick<GameServices,
     return ok(res, { lastSeenAt });
   }
 
+  // 同一版本号可能只改文案再发一次：已读键带上 revision，旧读者会重新看到一次公告。
+  const noticeKey = (rel: { version: string; revision?: number }) =>
+    (rel.revision ?? 1) > 1 ? rel.version + '#' + rel.revision : rel.version;
+  const versionOfKey = (key: string) => key.split('#')[0];
+
   function announcement(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
     const latest = RELEASES[0] || null;
-    const seenVersion = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
+    const seenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
     return ok(res, {
       latest,
       history: RELEASES,
-      seenVersion,
-      shouldShow: Boolean(latest && seenVersion !== latest.version)
+      seenVersion: versionOfKey(seenKey),
+      shouldShow: Boolean(latest && seenKey !== noticeKey(latest))
     });
   }
 
@@ -73,10 +78,11 @@ export function createNotices(services: Pick<GameServices,
     if (!player) return;
     const b = await readBody(req);
     const reqVersion = String(b.version || RELEASES[0]?.version || '').trim();
-    if (!reqVersion || !RELEASES.some(r => r.version === reqVersion)) {
+    const rel = RELEASES.find(r => r.version === reqVersion);
+    if (!reqVersion || !rel) {
       return fail(res, 400, '公告版本号无效');
     }
-    db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, reqVersion);
+    db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, noticeKey(rel));
     return ok(res, { seenVersion: reqVersion });
   }
 

@@ -105,9 +105,13 @@ export interface TicketRule {
 
 export interface Release {
   version: string;
+  /** 同一版本号的第几次发布。>1 时会让已读过旧文案的玩家重新看到公告。 */
+  revision?: number;
   date?: string;
   title: string;
   subtitle?: string;
+  /** 公告顶部的一行提示，例如「本次仅修订文案」。 */
+  notice?: string;
   sections: { heading: string; items: string[]; details?: { title: string; items: string[] }[] }[];
   details?: { title: string; items: string[] }[];
 }
