@@ -121,7 +121,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
@@ -178,7 +178,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -218,7 +218,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -244,7 +244,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const car = upgraded.get("SELECT id, expiresAt FROM cars WHERE id = 'car_a'");
     assert.equal(car.expiresAt, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
@@ -269,7 +269,7 @@ test('v8 升级到 v10：无损补齐 reports.poolCredit 与 players.pokedexClai
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const rep = upgraded.get("SELECT fineAmount, poolCredit FROM reports WHERE id = 'r_old'");
     assert.equal(rep.fineAmount, 4321);
     assert.equal(rep.poolCredit, 4321);
@@ -322,5 +322,37 @@ test('备份可打开且保留数据，重复使用路径时不覆盖文件', t 
     }
   } finally {
     live.close();
+  }
+});
+
+test('版本 10 在停车辆补发唯一身份，重启保持身份、余额和凭据', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const previous = openStore(dir);
+  try {
+    previous.run('DROP INDEX cars_parking_id');
+    previous.run('ALTER TABLE cars DROP COLUMN parkingId');
+    previous.run('PRAGMA user_version = 10');
+  } finally {
+    previous.close();
+  }
+  let first;
+  for (let restart = 0; restart < 2; restart++) {
+    const store = openStore(dir);
+    try {
+      const car = store.get("SELECT * FROM cars WHERE id = 'car_a'");
+      assert.ok(car.parkingId);
+      if (restart === 0) first = car.parkingId;
+      assert.equal(car.parkingId, first);
+      assert.equal(car.parkedSlotId, 'slot_b');
+      assert.equal(car.accruedCoin, 58);
+      assert.equal(store.get("SELECT parkingId FROM cars WHERE id = 'car_b'").parkingId, null);
+      assert.equal(store.get("SELECT coins FROM players WHERE id = 'p_a'").coins, 101);
+      assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
+      assert.equal(store.get('SELECT amount FROM ledger').amount, 58);
+      assert.equal(store.get('PRAGMA user_version').user_version, 11);
+    } finally {
+      store.close();
+    }
   }
 });

@@ -55,7 +55,7 @@ async function game(t) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, username: '社' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken, ctx };
+  return { request: require('./parking-request')(request), players, db, adminToken, ctx };
 }
 
 test('每日热门商圈与 1 号黄金旺位倍率叠加（1.00× / 1.15× / 1.25× / 1.44×）', async t => {

@@ -23,6 +23,7 @@ export interface GameCar extends OwnedCar {
   accruedCoin: number;
   boostBps: number;
   createdAt: number;
+  parkingId: string | null;
   parkedSlotId: string | null;
   parkedAtOwnerId?: string | null;
   parkedAtOwner: string;
@@ -37,7 +38,7 @@ export type TicketPenalty = ReturnType<typeof enforcementQuote>;
 
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
-  car: (Pick<GameCar, 'id' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
+  car: (Pick<GameCar, 'id' | 'parkingId' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
     Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'activeShield'>> &
     Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
 }
@@ -175,7 +176,7 @@ export interface ApiResponses {
   }>;
   '/api/parking-history': List<ParkingHistoryEntry>;
   '/api/shop': ShopState;
-  '/api/park': { self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
+  '/api/park': { parkingId: string; self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
   '/api/report': {

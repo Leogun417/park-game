@@ -66,7 +66,7 @@ async function game(t, { fixedRoll = null } = {}) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, username: '经' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken, ctx, setRoll: v => { rollOverride = v; } };
+  return { request: require('./parking-request')(request), players, db, adminToken, ctx, setRoll: v => { rollOverride = v; } };
 }
 
 test('同时出车上限（2→3→4 含自停）与 12 万 / 45 万解锁计入总资产榜', async t => {
@@ -512,4 +512,61 @@ test('路人免费举报与随手拍按止损后金额扣款，现场奖励以�
     assert.equal((await request('me', a.token)).player.coins, before + 111900 - expected);
     assert.ok((await request('ledger', a.token)).list.some(e => e.type === 'REPORT_FINE' && e.amount === -expected));
   }
+});
+
+test('同车重停后旧页面的取车、执法和加急单均不能操作新停放', async t => {
+  const { request, players: [a,b,c], db, adminToken } = await game(t);
+  const carId = (await request('cars', a.token)).cars[0].id;
+  const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id).id;
+  const target = { carId, slotId };
+  const { parkingId, event } = await request('park', a.token, target);
+  assert.equal(event.parkingId, parkingId);
+  assert.ok(parkingId);
+  const stale = { ...target, parkingId };
+  await request('unpark', a.token, stale);
+  await request('unpark', a.token, stale, 409);
+  db.run('DELETE FROM lot_cooldowns');
+  const next = await request('park', a.token, target);
+  assert.notEqual(next.parkingId, parkingId);
+  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', Date.now() - 9*3600000, carId);
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 100000 });
+  await request('shop/buy', c.token, { itemId: 'bounty' });
+  const balances = () => Promise.all([a,b,c].map(async p => (await request('me',p.token)).player.coins));
+  const before = await balances();
+  for (const id of [parkingId, undefined]) {
+    const body = { ...target, parkingId: id };
+    await request('unpark', a.token, body, 409);
+    await request('unpark-all', a.token, { parkingIds: id && [id] }, 409);
+    await request('ticket', b.token, body, 409);
+    await request('report', c.token, body, 409);
+    await request('items/use', c.token, { itemId: 'bounty', targetId: slotId, parkingId: id }, 409);
+  }
+  assert.deepEqual(await balances(), before);
+  const lots = await request('slots', c.token);
+  assert.equal(lots.reportCooldownUntil, 0);
+  assert.equal(lots.slots.find(s => s.id === slotId).car.parkingId, next.parkingId);
+  assert.equal((await request('cars', a.token)).cars[0].parkingId, next.parkingId);
+  await request('items/use', c.token, { itemId: 'bounty', targetId: slotId, parkingId: next.parkingId });
+  await request('park', c.token, { slotId, carId: (await request('cars', c.token)).cars[0].id });
+  await request('ticket', b.token, { ...target, parkingId: next.parkingId }, 409);
+});
+
+test('迟到的取车请求先按体验车到期时刻结算，拒绝请求也不撤销回收', async t => {
+  const { request, players: [owner, host], db, adminToken } = await game(t);
+  await request('admin/players/batch', adminToken, {
+    action: 'gift', playerIds: [owner.player.id], modelId: 'm26', durationHours: 1
+  });
+  const carId = (await request('cars', owner.token)).cars.find(car => car.modelId === 'm26').id;
+  const slotId = (await request('slots', owner.token)).slots.find(s => s.ownerId === host.player.id).id;
+  const { parkingId } = await request('park', owner.token, { carId, slotId });
+  const expiry = Date.now() - 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ?, accruedCoin = 125, expiresAt = ? WHERE id = ?',
+    expiry - 59000, expiry - 59000, expiry, carId);
+  const body = { carId, slotId, parkingId };
+  await request('unpark', owner.token, body, 409);
+  await request('unpark', owner.token, body, 409);
+  const rows = (await request('ledger', owner.token)).list.filter(row => row.type === 'PARK_INCOME');
+  assert.deepEqual(rows.map(row => [row.amount, row.createdAt]), [[125, expiry]]);
+  assert.equal((await request('parking-history', host.token)).list[0].leftAt, expiry);
+  assert.ok(!(await request('cars', owner.token)).cars.some(car => car.id === carId));
 });

@@ -89,6 +89,7 @@ function findSession(req, url) {
 function requireUser(req, url, res) {
   const s = findSession(req, url);
   if (s?.role === 'user') {
+    purgeExpiredCars();
     const player = db.get("SELECT * FROM players WHERE id = ? AND status = 'active'", s.playerId);
     if (player) return player;
   }
@@ -165,11 +166,13 @@ const { purgeExpiredCars, settle } = vehicles;
 if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.join('\n'));
 if (startup.generatedPin) console.log('初始管理员口令：' + startup.generatedPin);
 
+settle();
 try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
 
 try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
 
 setInterval(() => {
+  try { settle(); } catch (error) { console.error('[settle]', error); return; }
   try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
   try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
 }, 60 * 1000).unref();
@@ -184,15 +187,6 @@ setInterval(() => {
     }
   }
 }, 25000).unref();
-
-setInterval(() => {
-  try { purgeExpiredCars(); } catch (error) { console.error('[purgeExpiredCars]', error); }
-  try { settle(); } catch (error) { console.error('[settle]', error); }
-}, 60000).unref();
-
-purgeExpiredCars();
-
-settle();
 
 const routes = new Map([
   ['POST /api/auth/register', accounts.authRegister],
@@ -252,9 +246,10 @@ async function handleApi(req, res, url) {
   }
 
   if (pathname === '/api/unpark-all' && method === 'POST') {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    return ok(res, parking.unparkAll(player));
+    return ok(res, parking.unparkAll(player, b));
   }
 
   if (pathname === '/api/ticket' && method === 'POST') {

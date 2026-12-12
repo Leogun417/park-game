@@ -86,6 +86,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
   }
 
   function applyMovement(event: MovementEvent<CarModel>, options?: { deferRender?: boolean; skipInvalidate?: boolean }) {
+    if (appliedMovementIds.has(event.id)) return false;
     rememberMovement(event.id);
     if (!options?.skipInvalidate) sync.invalidateLots();
     const slot = state.slots.find(s => s.id === event.slotId);
@@ -93,15 +94,15 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     const previous = slot.car?.id;
     const myCar = event.carOwnerId === state.me?.id ? state.cars.find(c => c.id === event.carId) : undefined;
     if (event.direction === 'in') {
-      if (previous !== event.carId) {
-        slot.car = {
-          id: event.carId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
-          accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
-          parkedAt: Date.now(), settledMinutes: 0
-        };
-      }
+      if (slot.car || myCar?.parkingId) return false;
+      slot.car = {
+        id: event.carId, parkingId: event.parkingId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
+        accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
+        parkedAt: Date.now(), settledMinutes: 0
+      };
       if (myCar) {
         myCar.status = 'PARKED';
+        myCar.parkingId = event.parkingId;
         myCar.parkedSlotId = event.slotId;
         myCar.parkedAtOwnerId = event.lotOwnerId;
         myCar.parkedAtOwner = slot.ownerUsername || slot.ownerNickname;
@@ -113,10 +114,12 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
         myCar.factor = event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier;
       }
     } else {
-      if (previous && previous !== event.carId) return false;
+      if (previous !== event.carId || slot.car?.parkingId !== event.parkingId ||
+          (myCar && myCar.parkingId !== event.parkingId)) return false;
       slot.car = null;
       if (myCar) {
         myCar.status = 'IDLE';
+        myCar.parkingId = null;
         myCar.parkedSlotId = null;
         myCar.parkedAtOwnerId = null;
         myCar.parkedAtOwner = '';

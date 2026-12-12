@@ -37,13 +37,14 @@ export function createPlayerAdmin(services: Pick<GameServices,
     if (!Array.isArray(playerIds) || !playerIds.length || playerIds.some(id => typeof id !== 'string' || !id)) {
       return fail(res, 400, '请选择至少一名玩家');
     }
+    const time = Date.now();
+    purgeExpiredCars(time);
     const ids = new Set<string>(playerIds);
     const players = [...ids].map(id => db.get<Pick<PlayerRow, 'id' | 'username' | 'coins' | 'pinSalt' | 'usernameChanged'>>('SELECT id, username, coins, pinSalt, usernameChanged FROM players WHERE id = ?', id));
     const targets = players.filter(player => player !== undefined);
     if (targets.length !== ids.size) return fail(res, 404, '有玩家已不存在，请刷新管理台');
 
     const result: { count: number; coins?: number; giftedCount?: number; durationHours?: number; expiresAt?: number; username?: string; nickname?: string; oldUsername?: string } = { count: targets.length };
-    const time = Date.now();
     if (action === 'settle') {
       settle(ids);
       return ok(res, result);
@@ -65,7 +66,6 @@ export function createPlayerAdmin(services: Pick<GameServices,
         return fail(res, 400, '请输入有效的非零整数金额');
       }
     } else if (action === 'gift') {
-      purgeExpiredCars(time);
       model = MODELS.find(m => m.id === body.modelId);
       quantity = Number(body.quantity ?? 1);
       const rawHours = body.durationHours;
