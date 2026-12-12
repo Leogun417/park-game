@@ -1,0 +1,224 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { openStore } = require('../storage');
+const { createWechatChannel } = require('../runtime/server/wechat.js');
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-wechat-test-'));
+  const db = openStore(dir);
+  // 先关库再删目录：Windows 下 SQLite 文件未释放时 rmSync 会 EPERM
+  t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const clock = { now: 1_700_000_000_000 };
+  for (const [id, username, openid] of [
+    ['p1', '甲', 'openid_a'],
+    ['p2', '乙', ''],
+    ['p3', '丙', 'openid_c']
+  ]) {
+    db.run("INSERT INTO players (id, username, coins, status, createdAt, lastLoginAt) VALUES (?, ?, 100, 'active', 0, 0)", id, username);
+    if (openid) db.run('UPDATE players SET wxOpenid = ? WHERE id = ?', openid, id);
+  }
+  return { dir, db, clock };
+}
+
+function makeChannel(db, clock, options = {}) {
+  const calls = [];
+  const logs = [];
+  const state = Object.assign({ sendErrcode: 0, tokenFail: false }, options.state);
+  const channel = createWechatChannel({
+    callbackToken: 'test-token', appid: 'wxappid', secret: 'wxsecret-value', templateId: 'tpl1',
+    db,
+    requireUser: () => ({ id: 'p1' }),
+    ok: (res, data) => res.end(JSON.stringify(Object.assign({ ok: true }, data))),
+    fail: (res, status, message) => res.end(JSON.stringify({ ok: false, status, error: message })),
+    makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
+    sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
+    fetchImpl: async (url, init) => {
+      calls.push({
+        url: url.replace(/access_token=[^&]+/, 'access_token=***'),
+        body: init && init.body ? JSON.parse(init.body) : null
+      });
+      if (url.includes('/cgi-bin/token')) {
+        return { ok: true, status: 200, json: async () => state.tokenFail ? ({ errcode: 40013 }) : ({ access_token: 'TOKEN', expires_in: 7200 }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ errcode: state.sendErrcode, errmsg: state.sendErrcode === 0 ? 'ok' : 'mock error' }) };
+    },
+    log: (...args) => logs.push(args.join(' ')),
+    now: () => clock.now,
+    flushDelayMs: 5
+  });
+  return { channel, calls, logs, state };
+}
+
+function subscribeXml(openid) {
+  return '<xml><ToUserName><![CDATA[gh_test]]></ToUserName><FromUserName><![CDATA[' + openid +
+    ']]></FromUserName><CreateTime>1</CreateTime><MsgType><![CDATA[event]]></MsgType><Event><![CDATA[subscribe]]></Event></xml>';
+}
+
+function textXml(openid, content) {
+  return '<xml><ToUserName><![CDATA[gh_test]]></ToUserName><FromUserName><![CDATA[' + openid +
+    ']]></FromUserName><CreateTime>1</CreateTime><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[' + content + ']]></Content></xml>';
+}
+
+function callHandler(handler) {
+  let payload = null;
+  const res = { writeHead() {}, end(raw) { payload = JSON.parse(String(raw)); } };
+  handler({ method: 'POST' }, res, new URL('http://localhost/api/me/wechat-bind-code'));
+  return payload;
+}
+
+function addBindCode(db, code, playerId, expiresAt) {
+  db.run('INSERT INTO wx_bind_codes (code, playerId, createdAt, expiresAt) VALUES (?, ?, 0, ?)', code, playerId, expiresAt);
+}
+
+test('回调验签：签名正确返回 echostr，篡改返回 null', t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock);
+  const signature = crypto.createHash('sha1').update(['test-token', '123', 'nonce1'].sort().join('')).digest('hex');
+  const query = new URLSearchParams({ signature, timestamp: '123', nonce: 'nonce1', echostr: 'ECHO-123' });
+  assert.equal(channel.verifyCallback(query), 'ECHO-123');
+  query.set('signature', 'bad-signature');
+  assert.equal(channel.verifyCallback(query), null);
+});
+
+test('关注事件回复欢迎语，非文本消息不回复', t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock);
+  const reply = channel.handleMessage(subscribeXml('openid_new'));
+  assert.ok(reply.startsWith('<xml>'));
+  assert.ok(reply.includes('<![CDATA[text]]>'));
+  assert.ok(reply.includes('欢迎'));
+  assert.ok(reply.includes('绑定'));
+  assert.equal(channel.handleMessage('<xml><MsgType><![CDATA[image]]></MsgType></xml>'), null);
+});
+
+test('绑定流程：回复码即绑定成功，码一次性消费', t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock);
+  addBindCode(db, 'ABCD1234', 'p1', clock.now + 600_000);
+  const reply = channel.handleMessage(textXml('openid_new', 'ABCD1234'));
+  assert.ok(reply.includes('绑定成功'));
+  assert.ok(reply.includes('甲'));
+  assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p1'").wxOpenid, 'openid_new');
+  assert.equal(db.all('SELECT 1 FROM wx_bind_codes').length, 0, '绑定码应被消费');
+  // 「绑定 + 码」形式同样有效
+  addBindCode(db, 'DEADBEEF', 'p2', clock.now + 600_000);
+  const reply2 = channel.handleMessage(textXml('openid_b', '绑定 deadbeef'));
+  assert.ok(reply2.includes('绑定成功'));
+  assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p2'").wxOpenid, 'openid_b');
+});
+
+test('换号重绑自动转移，解绑与帮助文案可用', t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock);
+  addBindCode(db, 'ABCD1234', 'p1', clock.now + 600_000);
+  // openid_c 原本绑在丙（p3），用甲的绑定码后应自动转移到甲
+  const reply = channel.handleMessage(textXml('openid_c', 'ABCD1234'));
+  assert.ok(reply.includes('绑定成功'));
+  assert.ok(reply.includes('改绑'));
+  assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p1'").wxOpenid, 'openid_c');
+  assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p3'").wxOpenid, '', '旧绑定应被清除');
+  const unbind = channel.handleMessage(textXml('openid_c', '解绑'));
+  assert.ok(unbind.includes('已解绑'));
+  assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p1'").wxOpenid, '');
+  const again = channel.handleMessage(textXml('openid_c', '解绑'));
+  assert.ok(again.includes('尚未绑定'));
+  assert.ok(channel.handleMessage(textXml('openid_c', '在吗？')).includes('绑定'));
+});
+
+test('绑定码防爆破：连续失败触发限流，窗口内正确码也被拒', t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock);
+  for (let i = 0; i < 5; i++) {
+    assert.ok(channel.handleMessage(textXml('openid_x', '00000000')).includes('无效或已过期'));
+  }
+  assert.ok(channel.handleMessage(textXml('openid_x', '00000000')).includes('尝试次数过多'));
+  assert.ok(channel.handleMessage(textXml('openid_x', 'ABCD1234')).includes('尝试次数过多'));
+  // 10 分钟限流窗口过后恢复（重新插码，窗口比码的有效期长）
+  clock.now += 11 * 60 * 1000;
+  addBindCode(db, 'ABCD1234', 'p1', clock.now + 600_000);
+  assert.ok(channel.handleMessage(textXml('openid_x', 'ABCD1234')).includes('绑定成功'));
+});
+
+test('绑定码 API：生成、复用未过期同码、解绑', t => {
+  const { db, clock } = fixture(t);
+  const { channel } = makeChannel(db, clock);
+  const first = callHandler(channel.meBindCode);
+  assert.match(first.code, /^[0-9A-F]{8}$/);
+  assert.equal(callHandler(channel.meBindCode).code, first.code, '未过期应复用同一个码');
+  assert.ok(db.get("SELECT 1 FROM wx_bind_codes WHERE playerId = 'p1'"));
+  assert.deepEqual(callHandler(channel.meUnbind), { ok: true });
+  clock.now += 20 * 60 * 1000;
+  assert.notEqual(callHandler(channel.meBindCode).code, first.code, '过期后生成新码');
+});
+
+test('定向推送：贴条事件只发给已绑定的当事玩家', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, calls, logs } = makeChannel(db, clock);
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: '「乙」贴条了「甲」，罚金 500', time: clock.now });
+  await sleep(40);
+  const sends = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].body.touser, 'openid_a');
+  assert.ok(sends[0].body.data.first.value.includes('贴条'));
+  assert.ok(sends[0].body.data.keyword1.value.includes('乙'));
+  assert.ok(sends[0].body.template_id === 'tpl1');
+  assert.ok(logs.join(' ').length === 0, '成功发送不产生日志');
+  // 未绑定的玩家不发送
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p1', targetId: 'p2', text: 'x', time: clock.now });
+  await sleep(40);
+  assert.equal(calls.filter(c => c.url.includes('template/send')).length, 1, '未绑定目标不产生新发送');
+});
+
+test('周报广播发给所有已绑定玩家', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, calls } = makeChannel(db, clock);
+  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: '本周小报内容', time: clock.now });
+  await sleep(60);
+  const sends = calls.filter(c => c.url.includes('template/send'));
+  assert.deepEqual(sends.map(s => s.body.touser).sort(), ['openid_a', 'openid_c']);
+});
+
+test('用户取关（errcode 43004）自动解除绑定', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, state } = makeChannel(db, clock);
+  state.sendErrcode = 43004;
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: 'x', time: clock.now });
+  await sleep(40);
+  assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p1'").wxOpenid, '');
+});
+
+test('access_token 获取失败时丢弃队列且不泄露密钥', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, calls, logs } = makeChannel(db, clock, { state: { tokenFail: true } });
+  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: 'x', time: clock.now });
+  await sleep(40);
+  assert.equal(calls.filter(c => c.url.includes('template/send')).length, 0);
+  assert.ok(logs.some(l => l.includes('access_token')));
+  assert.ok(!logs.join(' ').includes('wxsecret-value'), '日志不得泄露 secret');
+  assert.ok(!logs.join(' ').includes('access_token=TOKEN'), '日志不得泄露 access_token');
+});
+
+test('未配置推送参数时整通道静默', async t => {
+  const { db, clock } = fixture(t);
+  const calls = [];
+  const channel = createWechatChannel({
+    db,
+    requireUser: () => undefined, ok: () => {}, fail: () => {},
+    makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
+    sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
+    fetchImpl: async url => { calls.push(url); return { ok: true, status: 200, json: async () => ({}) }; },
+    now: () => clock.now
+  });
+  assert.equal(channel.verifyCallback(new URLSearchParams({ signature: 'x', timestamp: '1', nonce: 'n', echostr: 'e' })), null);
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: 'x', time: clock.now });
+  await sleep(30);
+  assert.equal(calls.length, 0);
+});

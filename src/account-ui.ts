@@ -98,6 +98,16 @@ export function createAccountUi({
       '<input name="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="确认新 PIN" required>' +
       '<button class="btn primary" type="submit">更新 PIN</button></form></div>' +
       '<div class="card" style="max-width:460px;margin-top:12px">' +
+      '<div class="title">微信通知</div>' +
+      '<div class="sub" id="settings-wx-state">' +
+      (state.me.wxBound
+        ? '当前：<b>已绑定</b>微信。被贴条、被举报、空位被锁、周报分红会通过公众号私信提醒。'
+        : '绑定后，被贴条、被举报、空位被锁、周报分红会通过公众号（房主的测试号）私信提醒到微信。') + '</div>' +
+      '<div class="actions">' +
+      '<button type="button" class="btn primary" id="btn-wechat-bind">' + (state.me.wxBound ? '重新绑定' : '绑定微信') + '</button>' +
+      (state.me.wxBound ? '<button type="button" class="btn" id="btn-wechat-unbind">解绑</button>' : '') +
+      '</div></div>' +
+      '<div class="card" style="max-width:460px;margin-top:12px">' +
       '<div class="title">音效设置</div>' +
       '<div class="sub" id="settings-mute-state">' +
       (state.muted ? '当前：已静音（点击开启进出场提示音）' : '当前：已开启（停车与离场播放提示音）') + '</div>' +
@@ -221,6 +231,26 @@ export function createAccountUi({
           renderSettings();
           toast(state.me.parkName ? '停车场名称已改为「' + state.me.parkName + '」' : '已恢复默认停车场名称');
           scheduleRefresh();
+        } catch (err) { toast(errorMessage(err), true); }
+    } },
+    { selector: '#btn-wechat-bind', run: async () => {
+        try {
+          const d = await api('/api/me/wechat-bind-code', { method: 'POST', body: {} });
+          openModal('绑定微信通知',
+            '<p>1. 在微信里打开房主的<b>公众号测试号</b>会话（还没关注就先扫测试号二维码关注）。</p>' +
+            '<p>2. 在会话里回复绑定码（<b>10 分钟内有效</b>，重复点「绑定微信」拿到的是同一个码）：</p>' +
+            '<p style="text-align:center;margin:14px 0"><b style="font-size:26px;letter-spacing:3px">' + esc(d.code) + '</b></p>' +
+            '<p class="vehicle-status-note">绑定成功后，被贴条、被举报、空位被锁、周报分红会私信提醒到微信；换微信号绑定会自动转移，回复「解绑」可随时取消。</p>' +
+            '<footer class="parking-dialog-footer"><button type="button" class="btn" id="wx-bind-done">好的，我去回复</button></footer>');
+          $('#wx-bind-done').onclick = closeModal;
+        } catch (err) { toast(errorMessage(err), true); }
+    } },
+    { selector: '#btn-wechat-unbind', run: async () => {
+        try {
+          await api('/api/me/wechat-unbind', { method: 'POST', body: {} });
+          if (state.me) state.me.wxBound = false;
+          renderSettings();
+          toast('已解绑微信通知');
         } catch (err) { toast(errorMessage(err), true); }
     } },
   ];

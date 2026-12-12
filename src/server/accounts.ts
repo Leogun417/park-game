@@ -72,6 +72,7 @@ export function createAccounts(services: Pick<GameServices,
       pokedexClaimed,
       createdAt: p.createdAt, nicknameChangedAt: p.nicknameChangedAt,
       unlockedModels,
+      wxBound: Boolean(p.wxOpenid),
       lastSeenAt: p.lastSeenAt || 0
     };
   }

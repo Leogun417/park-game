@@ -1,0 +1,346 @@
+/**
+ * 微信公众号测试号通道 —— 定向个人私信推送（零依赖）
+ *
+ * 配置（全部来自环境变量，互不强制：只配 Token 也能用绑定流程，推送需三项齐全）：
+ * - WXP_TOKEN        回调验签 Token（接口配置信息里自己定的那串）
+ * - WXP_APPID        测试号 appID
+ * - WXP_SECRET       测试号 appsecret
+ * - WXP_TEMPLATE_ID  测试模板 ID（模板内容需含 first/keyword1/keyword2/remark 四个占位符）
+ * - WXP_GAME_URL     模板消息点击跳转地址（可选）
+ *
+ * 绑定流程（防冒绑：不要求玩家在微信里发 PIN）：
+ * 1. 玩家在游戏设置页「微信通知」点绑定 → 服务端发 10 分钟一次性绑定码
+ * 2. 玩家关注测试号后，在会话里回复绑定码
+ * 3. 服务端把 openid 绑到该玩家；换号重绑自动转移，回复「解绑」或游戏内解绑随时取消
+ *
+ * 推送策略（定向提醒，与企微全服速报互补）：
+ * - 被贴条 / 被宿敌贴条 / 被举报拖走 / 举报翻车 / 空位被锁 → 只推给当事玩家（targetId）
+ * - 每日举报分红 / 每周小报 → 推给所有已绑定玩家
+ * - 事件为 feed 出口统一转发，事务内只入内存队列，HTTP 全部异步
+ *
+ * 密钥安全：access_token 与 secret 只出现在出站 URL，日志绝不输出 URL 与密钥。
+ */
+
+import type { Request, Response } from './service-types';
+
+export interface FeedEvent {
+  type: string;
+  actorId: string | null;
+  targetId: string | null;
+  text: string;
+  time: number;
+}
+
+interface FetchResponse {
+  ok: boolean;
+  status: number;
+  json(): Promise<unknown>;
+}
+
+type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<FetchResponse>;
+type TimerLike = { unref?(): unknown };
+
+interface WechatDb {
+  get<Row = any>(sql: string, ...params: (string | number | null)[]): Row | undefined;
+  all<Row = any>(sql: string, ...params: (string | number | null)[]): Row[];
+  run(sql: string, ...params: (string | number | null)[]): { changes: number | bigint };
+  transaction<Result>(work: () => Result): Result;
+}
+
+export interface WechatChannelOptions {
+  callbackToken?: string;
+  appid?: string;
+  secret?: string;
+  templateId?: string;
+  gameUrl?: string;
+  db: WechatDb;
+  requireUser(req: Request, url: URL, res: Response): { id: string } | undefined;
+  ok(res: Response, data?: object): void;
+  fail(res: Response, status: number, message: string): void;
+  /** 生成 8 位绑定码（外部注入 crypto.randomBytes(4).toString('hex').toUpperCase()） */
+  makeCode(): string;
+  /** sha1 十六进制（外部注入 crypto.createHash） */
+  sha1(value: string): string;
+  fetchImpl?: FetchLike;
+  log?: (...args: unknown[]) => void;
+  now?: () => number;
+  /** 队列 flush 延迟毫秒（测试用，默认 1500） */
+  flushDelayMs?: number;
+}
+
+export interface WechatChannel {
+  /** GET 验签：通过返回 echostr，失败返回 null */
+  verifyCallback(query: URLSearchParams): string | null;
+  /** 处理回调 XML：返回需被动回复的 XML 文本，无需回复返回 null */
+  handleMessage(rawXml: string): string | null;
+  onFeedEvent(event: FeedEvent): void;
+  meBindCode(req: Request, res: Response, url: URL): void;
+  meUnbind(req: Request, res: Response, url: URL): void;
+}
+
+// 定向推送路由：target=事件受害玩家；all=全体已绑定玩家
+const PUSH_ROUTES: Record<string, { title: string; to: 'target' | 'all' }> = {
+  BIG_TICKET: { title: '🚨 你的车被贴条了', to: 'target' },
+  REVENGE_TICKET: { title: '🎯 宿敌贴了你的车', to: 'target' },
+  BIG_REPORT: { title: '🐟 你的车被举报拖走了', to: 'target' },
+  REPORT_FAIL: { title: '🤡 有人举报你的车，但证据不足', to: 'target' },
+  CONE_LOCK: { title: '🚧 你的空位被路霸反光锥锁了', to: 'target' },
+  REPORT_REWARD: { title: '💰 昨日举报分红揭晓', to: 'all' },
+  WEEKLY_REPORT: { title: '📰 朋友局小报出炉', to: 'all' }
+};
+
+const WELCOME_TEXT = '🅿️ 欢迎关注「抢车位·朋友局」速报！\n' +
+  '① 打开游戏 → 设置 → 微信通知，点「绑定微信」获取绑定码\n' +
+  '② 回复该绑定码（10 分钟内有效）完成绑定\n' +
+  '绑定后被贴条、被举报、空位被锁、周报分红会在这里私信提醒；回复「解绑」可随时取消。';
+const HELP_TEXT = '🅿️ 「抢车位·朋友局」速报助手\n' +
+  '· 绑定：回复游戏设置页获取的绑定码\n' +
+  '· 取消：回复「解绑」';
+
+const BIND_CODE_TTL_MS = 10 * 60 * 1000;
+const BIND_FAIL_LIMIT = 5;
+const BIND_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const MAX_PENDING_SENDS = 200;
+
+function xmlField(rawXml: string, tag: string): string {
+  const cdata = rawXml.match(new RegExp('<' + tag + '><!\\[CDATA\\[([\\s\\S]*?)\\]\\]></' + tag + '>'));
+  if (cdata) return cdata[1];
+  const plain = rawXml.match(new RegExp('<' + tag + '>([^<]*)</' + tag + '>'));
+  return plain ? plain[1] : '';
+}
+
+function xmlText(text: string): string {
+  return '<![CDATA[' + String(text).replace(/\]\]>/g, ']]]]><![CDATA[>') + ']]>';
+}
+
+export function createWechatChannel(options: WechatChannelOptions): WechatChannel {
+  const callbackToken = String(options.callbackToken || '').trim();
+  const appid = String(options.appid || '').trim();
+  const secret = String(options.secret || '').trim();
+  const templateId = String(options.templateId || '').trim();
+  const gameUrl = String(options.gameUrl || '').trim();
+  const { db, requireUser, ok, fail, makeCode, sha1 } = options;
+  const now = options.now || (() => Date.now());
+  const log = options.log || (() => {});
+  const flushDelayMs = options.flushDelayMs ?? 1500;
+
+  const globalScope = globalThis as {
+    fetch?: FetchLike;
+    setTimeout?: (fn: () => void, ms: number) => TimerLike;
+  };
+  const rawFetch = options.fetchImpl || globalScope.fetch;
+  const scheduleFn = globalScope.setTimeout;
+
+  if (typeof rawFetch !== 'function' || typeof scheduleFn !== 'function') {
+    log('[wxnotify] 运行环境缺少 fetch/setTimeout，私信推送停用');
+  }
+  const pushEnabled = Boolean(appid && secret && templateId && typeof rawFetch === 'function' && typeof scheduleFn === 'function');
+  const send = rawFetch as FetchLike;
+  const scheduleWith = scheduleFn as (fn: () => void, ms: number) => TimerLike;
+
+  let tokenCache: { value: string; expiresAt: number } | null = null;
+  let queue: { openid: string; title: string; body: string; time: number }[] = [];
+  let timer: TimerLike | null = null;
+  const bindFails = new Map<string, { count: number; resetAt: number }>();
+
+  // ---------------- 回调验签与被动回复 ----------------
+
+  function verifyCallback(query: URLSearchParams): string | null {
+    if (!callbackToken) return null;
+    const echostr = query.get('echostr') || '';
+    const signature = query.get('signature') || '';
+    const expected = sha1([callbackToken, query.get('timestamp') || '', query.get('nonce') || ''].sort().join(''));
+    return expected === signature && echostr ? echostr : null;
+  }
+
+  function replyText(fromUser: string, toUser: string, content: string): string {
+    const time = Math.floor(now() / 1000);
+    return '<xml><ToUserName>' + xmlText(fromUser) + '</ToUserName>' +
+      '<FromUserName>' + xmlText(toUser) + '</FromUserName>' +
+      '<CreateTime>' + time + '</CreateTime>' +
+      '<MsgType>' + xmlText('text') + '</MsgType>' +
+      '<Content>' + xmlText(content) + '</Content></xml>';
+  }
+
+  function parseBindCode(content: string): string | null {
+    const explicit = content.match(/^(?:绑定|bind)\s+([0-9a-fA-F]{8})$/i);
+    if (explicit) return explicit[1].toUpperCase();
+    if (/^[0-9a-fA-F]{8}$/.test(content)) return content.toUpperCase();
+    return null;
+  }
+
+  function handleMessage(rawXml: string): string | null {
+    const from = xmlField(rawXml, 'FromUserName');
+    const to = xmlField(rawXml, 'ToUserName');
+    const msgType = xmlField(rawXml, 'MsgType');
+    if (msgType === 'event') {
+      if (xmlField(rawXml, 'Event') === 'subscribe' && from && to) return replyText(from, to, WELCOME_TEXT);
+      return null;
+    }
+    if (msgType !== 'text' || !from || !to) return null;
+    const content = xmlField(rawXml, 'Content').trim();
+    if (!content) return null;
+
+    if (content === '解绑' || content.toLowerCase() === 'unbind') {
+      const bound = db.get("SELECT id FROM players WHERE wxOpenid = ?", from);
+      if (!bound) return replyText(from, to, '当前微信尚未绑定游戏账号。');
+      db.run("UPDATE players SET wxOpenid = '' WHERE wxOpenid = ?", from);
+      return replyText(from, to, '✅ 已解绑，不再收到游戏提醒。随时可在游戏设置页重新绑定。');
+    }
+
+    const code = parseBindCode(content);
+    if (!code) return replyText(from, to, HELP_TEXT);
+
+    const fail = bindFails.get(from);
+    if (fail && fail.count >= BIND_FAIL_LIMIT && now() < fail.resetAt) {
+      return replyText(from, to, '❌ 尝试次数过多，请 ' + Math.ceil((fail.resetAt - now()) / 60000) + ' 分钟后再试。');
+    }
+
+    const row = db.get<{ playerId: string }>('SELECT playerId FROM wx_bind_codes WHERE code = ? AND expiresAt > ?', code, now());
+    if (!row) {
+      const next = fail && now() < fail.resetAt ? fail : { count: 0, resetAt: now() + BIND_FAIL_WINDOW_MS };
+      next.count += 1;
+      bindFails.set(from, next);
+      return replyText(from, to, '❌ 绑定码无效或已过期（10 分钟内有效）。请到游戏「设置 → 微信通知」重新获取。');
+    }
+    bindFails.delete(from);
+    const player = db.get<{ id: string; username: string }>("SELECT id, username FROM players WHERE id = ? AND status = 'active'", row.playerId);
+    if (!player) {
+      db.run('DELETE FROM wx_bind_codes WHERE code = ?', code);
+      return replyText(from, to, '❌ 绑定码对应的账号已不存在，请联系房主。');
+    }
+    const previous = db.get<{ id: string; username: string }>("SELECT id, username FROM players WHERE wxOpenid = ? AND id != ?", from, player.id);
+    db.transaction(() => {
+      db.run('DELETE FROM wx_bind_codes WHERE code = ?', code);
+      db.run("UPDATE players SET wxOpenid = '' WHERE wxOpenid = ? AND id != ?", from, player.id);
+      db.run('UPDATE players SET wxOpenid = ? WHERE id = ?', from, player.id);
+    });
+    const suffix = previous ? '（已从「' + previous.username + '」改绑）' : '';
+    return replyText(from, to, '✅ 绑定成功：' + player.username + suffix + '\n' +
+      '被贴条、被举报、空位被锁、周报分红会在这里私信提醒；回复「解绑」可取消。');
+  }
+
+  // ---------------- 绑定码 API ----------------
+
+  function meBindCode(req: Request, res: Response, url: URL): void {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const time = now();
+    const existing = db.get<{ code: string; expiresAt: number }>(
+      'SELECT code, expiresAt FROM wx_bind_codes WHERE playerId = ? AND expiresAt > ?', player.id, time);
+    if (existing) {
+      return ok(res, { code: existing.code, expiresAt: existing.expiresAt });
+    }
+    db.run('DELETE FROM wx_bind_codes WHERE expiresAt < ?', time);
+    let code = makeCode();
+    const expiresAt = time + BIND_CODE_TTL_MS;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const changes = db.transaction(() =>
+          Number(db.run('DELETE FROM wx_bind_codes WHERE playerId = ?', player.id).changes) +
+          Number(db.run('INSERT INTO wx_bind_codes (code, playerId, createdAt, expiresAt) VALUES (?, ?, ?, ?)',
+            code, player.id, time, expiresAt).changes));
+        if (changes >= 2) break;
+        code = makeCode();
+      } catch {
+        code = makeCode(); // 主键撞码（概率极低）时换码重试
+      }
+    }
+    return ok(res, { code, expiresAt });
+  }
+
+  function meUnbind(req: Request, res: Response, url: URL): void {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    db.run("UPDATE players SET wxOpenid = '' WHERE id = ?", player.id);
+    return ok(res);
+  }
+
+  // ---------------- 模板消息推送（事务外异步） ----------------
+
+  function scheduleFlush(delay: number): void {
+    if (timer) return;
+    timer = scheduleWith(() => { timer = null; void drain(); }, delay);
+    timer?.unref?.();
+  }
+
+  async function accessToken(): Promise<string | null> {
+    if (tokenCache && now() < tokenCache.expiresAt) return tokenCache.value;
+    try {
+      const res = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
+        '&appid=' + encodeURIComponent(appid) + '&secret=' + encodeURIComponent(secret));
+      const data = await res.json().catch(() => null) as { access_token?: string; expires_in?: number; errcode?: number } | null;
+      if (data && data.access_token) {
+        tokenCache = { value: data.access_token, expiresAt: now() + Math.max(60, (Number(data.expires_in) || 7200) - 300) * 1000 };
+        return tokenCache.value;
+      }
+      log('[wxnotify] 获取 access_token 失败 errcode=' + String(data && data.errcode));
+    } catch (error) {
+      log('[wxnotify] 获取 access_token 失败（不影响游戏）: ' + (error instanceof Error ? error.message : String(error)));
+    }
+    return null;
+  }
+
+  function formatBeijing(time: number): string {
+    return new Date(time + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  }
+
+  async function drain(): Promise<void> {
+    while (queue.length) {
+      const token = await accessToken();
+      if (!token) {
+        log('[wxnotify] 暂无 access_token，丢弃 ' + queue.length + ' 条待发消息');
+        queue = [];
+        return;
+      }
+      const item = queue.shift()!;
+      try {
+        const res = await send('https://api.weixin.qq.com/cgi-bin/message/template/send?access_token=' + token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            touser: item.openid,
+            template_id: templateId,
+            url: gameUrl || undefined,
+            data: {
+              first: { value: item.title },
+              keyword1: { value: item.body },
+              keyword2: { value: formatBeijing(item.time) + ' 北京时间' },
+              remark: { value: gameUrl ? '点击本条消息打开游戏' : '打开游戏查看详情' }
+            }
+          })
+        });
+        const data = await res.json().catch(() => null) as { errcode?: number } | null;
+        const errcode = data && typeof data.errcode === 'number' ? data.errcode : -1;
+        if (errcode === 0) continue;
+        if (errcode === 43004) {
+          // 用户已取关/未关注：自动解除绑定，避免继续白发
+          db.run("UPDATE players SET wxOpenid = '' WHERE wxOpenid = ?", item.openid);
+          continue;
+        }
+        if (errcode === 40001 || errcode === 42001) tokenCache = null;
+        log('[wxnotify] 模板消息未送达 errcode=' + String(errcode));
+      } catch (error) {
+        log('[wxnotify] 模板消息发送失败（不影响游戏）: ' + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+  }
+
+  function onFeedEvent(event: FeedEvent): void {
+    if (!pushEnabled) return;
+    const route = PUSH_ROUTES[event.type];
+    if (!route) return;
+    if (route.to === 'all') {
+      for (const row of db.all<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE wxOpenid != '' AND status = 'active'")) {
+        queue.push({ openid: row.wxOpenid, title: route.title, body: event.text, time: event.time });
+      }
+    } else if (event.targetId) {
+      const row = db.get<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE id = ? AND status = 'active'", event.targetId);
+      if (row && row.wxOpenid) queue.push({ openid: row.wxOpenid, title: route.title, body: event.text, time: event.time });
+    }
+    if (queue.length > MAX_PENDING_SENDS) queue.splice(0, queue.length - MAX_PENDING_SENDS);
+    if (queue.length) scheduleFlush(flushDelayMs);
+  }
+
+  return { verifyCallback, handleMessage, onFeedEvent, meBindCode, meUnbind };
+}

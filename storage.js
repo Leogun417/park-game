@@ -23,8 +23,16 @@ const schema = `
     lastSeenAt INTEGER NOT NULL DEFAULT 0, unlockedModels TEXT NOT NULL DEFAULT '',
     maxActiveCars INTEGER NOT NULL DEFAULT 2, dailyTicketCount INTEGER NOT NULL DEFAULT 0,
     dailyTicketDay TEXT NOT NULL DEFAULT '', pinSalt TEXT NOT NULL DEFAULT '',
-    usernameChanged INTEGER NOT NULL DEFAULT 0, pokedexClaimed TEXT NOT NULL DEFAULT ''
+    usernameChanged INTEGER NOT NULL DEFAULT 0, pokedexClaimed TEXT NOT NULL DEFAULT '',
+    wxOpenid TEXT NOT NULL DEFAULT ''
   ) STRICT;
+  CREATE TABLE wx_bind_codes (
+    code TEXT PRIMARY KEY,
+    playerId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX wx_bind_codes_player ON wx_bind_codes(playerId, expiresAt);
   CREATE TABLE slots (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
     "index" INTEGER NOT NULL CHECK ("index" BETWEEN 0 AND 2),
@@ -275,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 10) throw new Error('数据库版本比当前程序更新');
-      if (version === 10) return;
+      if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
+      if (version === 11) return;
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -288,7 +296,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 10');
+        connection.exec('PRAGMA user_version = 11');
         return;
       }
       if (version < 2) {
@@ -350,7 +358,19 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
-      connection.exec('PRAGMA user_version = 10');
+      if (version < 11) {
+        // 微信测试号通道：players.wxOpenid 存绑定关系；wx_bind_codes 为 10 分钟一次性绑定码。
+        // 绑定码表刻意不加外键（短时效表，避免与管理台删号产生约束耦合），过期码在生成新码时顺手清理。
+        connection.exec("ALTER TABLE players ADD COLUMN wxOpenid TEXT NOT NULL DEFAULT ''");
+        connection.exec(`CREATE TABLE wx_bind_codes (
+          code TEXT PRIMARY KEY,
+          playerId TEXT NOT NULL,
+          createdAt INTEGER NOT NULL,
+          expiresAt INTEGER NOT NULL
+        ) STRICT`);
+        connection.exec('CREATE INDEX wx_bind_codes_player ON wx_bind_codes(playerId, expiresAt)');
+      }
+      connection.exec('PRAGMA user_version = 11');
     });
     return db;
   } catch (error) {

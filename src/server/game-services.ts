@@ -16,13 +16,15 @@ import { createPlayerAdmin } from './player-admin';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
 import { createNotifier } from './notify';
+import { createWechatChannel } from './wechat';
 import * as rules from './rules';
 import type { GameServices } from './service-types';
 
 type Infrastructure = Pick<GameServices,
   'db' | 'crypto' | 'uid' | 'ok' | 'fail' | 'readBody' | 'getToken' | 'requireUser' |
   'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES' |
-  'wecomWebhookUrl' | 'wecomNotifyTypes'
+  'wecomWebhookUrl' | 'wecomNotifyTypes' |
+  'wxCallbackToken' | 'wxAppId' | 'wxAppSecret' | 'wxTemplateId' | 'wxGameUrl'
 >;
 
 export function createGameServices(infra: Infrastructure, adminPin: string | undefined) {
@@ -42,11 +44,21 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     webhookUrl: infra.wecomWebhookUrl, types: infra.wecomNotifyTypes,
     log: (...args: unknown[]) => console.error(...args)
   });
+  // 微信测试号通道：定向私信（被贴条/被举报等）+ 全员周报分红，绑定流程走测试号回调
+  const wechat = createWechatChannel({
+    callbackToken: infra.wxCallbackToken, appid: infra.wxAppId, secret: infra.wxAppSecret,
+    templateId: infra.wxTemplateId, gameUrl: infra.wxGameUrl,
+    db, requireUser: infra.requireUser, ok: infra.ok, fail: infra.fail,
+    makeCode: () => crypto.randomBytes(4).toString('hex').toUpperCase(),
+    sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
+    log: (...args: unknown[]) => console.error(...args)
+  });
   const recordsPushFeed = records.pushFeed.bind(records);
   base.pushFeed = (type: string, actorId: string | null, actorName: string, targetId: string | null,
     targetName: string | null, text: string, time: number) => {
     recordsPushFeed(type, actorId, actorName, targetId, targetName, text, time);
     notifier.onFeedEvent(type, text);
+    wechat.onFeedEvent({ type, actorId, targetId, text, time });
   };
 
   const vehicles = createVehicleSettlement(base);
@@ -96,5 +108,5 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
   });
 
-  return { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup };
+  return { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup, wechat };
 }
