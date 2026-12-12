@@ -204,7 +204,7 @@ export class ParkingScene {
         const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
         const th = reportThresholds(car.model.style, isPrime);
         if (parkedMs >= th.fullMinutes * MINUTE_MS) return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
-        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '早报·可举报', short: '早报', kind: 'alert' };
+        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '早举报·可举报', short: '早举报', kind: 'alert' };
       }
       const isFull = Boolean(car.factor > 0 &&
         ((car.settledMinutes ?? 0) >= CAP_MINUTES || (car.parkedAt && parkedMs >= CAP_MINUTES * MINUTE_MS)));

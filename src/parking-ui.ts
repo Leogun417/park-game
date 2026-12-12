@@ -569,7 +569,7 @@ export function createParkingUi({
       if (parkedMs < reportMinMs) {
         facts.push(['🎣', '可报还差 **' + fmtDuration(reportMinMs - parkedMs) + '**']);
       } else {
-        facts.push(['🎣', (q.isBigFish ? '大肥鱼' : '早报') + ' · 成功 **' + pct(q.successRate) + '**']);
+        facts.push(['🎣', (q.isBigFish ? '大肥鱼' : '早举报') + ' · 成功 **' + pct(q.successRate) + '**']);
         facts.push(['💰', '扣 **' + money(q.fine) + '** · 赏金 **' + money(q.instantReward) + '**']);
       }
 
@@ -648,7 +648,7 @@ export function createParkingUi({
             '（约占本次收入的 ' + riskPct + '%），拖到 12 小时最多再涨 35%。<br>' +
             '一次停放最多只扣掉这一趟的收入，不会动到你之前的存款；违停险还能把这笔罚单再打 4 折。</p>' +
           '<p><b>什么时候轮到你被举报</b>：这辆 <b>' + minHStr + ' 小时</b> 起可被举报、<b>' + fullHStr + ' 小时</b> 成大肥鱼。' +
-            '早报成功率 <b>40%→80%</b>（激进车再打 8 折），罚金只按 <b>45%→100%</b> 折算；成大肥鱼后白天必成、赏金 <b>35%→45%</b>。<br>' +
+            '早举报成功率 <b>40%→80%</b>（激进车再打 8 折），罚金只按 <b>45%→100%</b> 折算；成大肥鱼后白天必成、赏金 <b>35%→45%</b>。<br>' +
             '报价随昼夜变化：<b>23:00–07:30</b> 路人罚金最低只有白天的 <b>75%</b>，车位主贴条不受影响。' +
             (car.model.style === 'A' ? '<br>成鱼后每次停放还有 <b>25%</b> 概率甩尾（仅白天）让举报人扑空。' : '') + '</p>';
       } else {
@@ -667,7 +667,7 @@ export function createParkingUi({
     if (!q.reportable) return '现在还不能举报：要停满 ' + q.minMinutes / 60 + ' 小时，主动拜访也报不了。';
 
     const lines: string[] = [];
-    lines.push((q.isBigFish ? '🐟 大肥鱼 · 成功 ' + pct(q.successRate) : '早报 · 成功 ' + pct(q.successRate)) +
+    lines.push((q.isBigFish ? '🐟 大肥鱼 · 成功 ' + pct(q.successRate) : '早举报 · 成功 ' + pct(q.successRate)) +
       '：扣车主 ' + money(q.fine) + '、你现场拿 ' + money(q.instantReward) +
       (q.isBigFish ? '，另计次日分红' : '（不计分红）'));
     if (q.driftRate > 0) {
@@ -687,7 +687,7 @@ export function createParkingUi({
     if (!bounty) return '';
     const money = (n: number) => n.toLocaleString('zh-CN');
     const net = bounty.informantFee - bounty.paidPrice;
-    return '📸 随手拍 ' + (report.isBigFish ? '（大肥鱼）' : '（早报）') +
+    return '📸 随手拍 ' + (report.isBigFish ? '（大肥鱼）' : '（早举报）') +
       '：必定成功，跳过冷却与甩尾。本张购价 ' + money(bounty.paidPrice) +
       ' → 扣车主 ' + money(bountyFine) + '，你拿线人费 ' + money(bounty.informantFee) +
       '（上限 ' + money(bounty.feeCap) + '），' + (net < 0 ? '亏 ' : '净赚 ') + money(Math.abs(net)) +

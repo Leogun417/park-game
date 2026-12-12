@@ -278,7 +278,7 @@ export function createLotsUi({
     $('#friends-count').textContent = items.length + ' / ' + allFriends.length + ' 位朋友';
     if (!items.length) {
       const msg = state.friendsFilter === 'reportable'
-        ? '雷达暂无目标，主动拜访可发现已开放但未曝光的早报车辆'
+        ? '雷达暂无目标，主动拜访可发现已开放但未曝光的早举报车辆'
         : state.friendsFilter === 'revenge'
           ? '还没有贴过你条的好友'
           : state.friendsFilter === 'reportedMe'
@@ -303,7 +303,7 @@ export function createLotsUi({
         const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
         const q = canReport ? s.car?.ticketPenalty?.report : undefined;
         const details = q
-          ? '<small>' + (q.isBigFish ? '🐟 大肥鱼' : '早报') + ' · 成功 ' + Math.round(q.successRate * 100) +
+          ? '<small>' + (q.isBigFish ? '🐟 大肥鱼' : '早举报') + ' · 成功 ' + Math.round(q.successRate * 100) +
             '% · 赏金 +' + q.instantReward + '</small>'
           : '';
         return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
