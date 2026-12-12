@@ -1483,6 +1483,7 @@ td .btn { padding: 4px 9px; }
   color: var(--muted);
 }
 .release-detail-box li + li { margin-top: 3px; }
+.release-section .release-detail-box { margin-top: 7px; }
 .guide-section b { color: var(--brand-dark); }
 .auth-guide-wrap {
   margin: 8px 0 0;

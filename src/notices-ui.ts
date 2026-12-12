@@ -27,18 +27,17 @@ export function createNoticesUi({
   const rich = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
   function renderReleaseSections(rel: Release) {
+    const box = (item: { title: string; items: string[] }) =>
+      '<details class="release-detail-box"><summary>' + esc(item.title) + '</summary><ul>' +
+      (item.items || []).map(line => '<li>' + rich(line) + '</li>').join('') +
+      '</ul></details>';
     const summaryHtml = (rel.sections || []).map(sec =>
       '<div class="release-section"><h3>' + esc(sec.heading) + '</h3><ul>' +
       (sec.items || []).map(line => '<li>' + rich(line) + '</li>').join('') +
-      '</ul></div>'
+      '</ul>' + (sec.details || []).map(box).join('') + '</div>'
     ).join('');
     const detailsHtml = (rel.details || []).length
-      ? '<div class="release-details">' +
-        (rel.details || []).map(box =>
-          '<details class="release-detail-box"><summary>' + esc(box.title) + '</summary><ul>' +
-          (box.items || []).map(line => '<li>' + rich(line) + '</li>').join('') +
-          '</ul></details>'
-        ).join('') + '</div>'
+      ? '<div class="release-details">' + (rel.details || []).map(box).join('') + '</div>'
       : '';
     return summaryHtml + detailsHtml;
   }
