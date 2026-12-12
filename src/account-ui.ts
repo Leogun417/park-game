@@ -110,7 +110,7 @@ export function createAccountUi({
       '<input name="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="确认新 PIN" required>' +
       '<button class="btn primary" type="submit">更新 PIN</button></form></div>' +
       '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">微信通知</div>' +
+      '<div class="title">微信通知 <span class="badge ' + (state.me.wxBound ? 'idle">已绑定 ✓' : 'warn">未绑定') + '</span></div>' +
       '<div class="sub" id="settings-wx-state">' +
       (state.me.wxBound
         ? '当前：<b>已绑定</b>微信。被贴条、被举报、空位被锁、周报分红会通过公众号私信提醒。'
@@ -265,6 +265,28 @@ export function createAccountUi({
             '<p class="vehicle-status-note">绑定成功后，被贴条、被举报、空位被锁、周报分红会私信提醒到微信；换微信号绑定会自动转移，回复「解绑」可随时取消。</p>' +
             '<footer class="parking-dialog-footer"><button type="button" class="btn" id="wx-bind-done">好的，我去回复</button></footer>');
           $('#wx-bind-done').onclick = closeModal;
+          // 轮询绑定状态：玩家在微信里回复绑定码后自动感知、关弹窗并刷新设置页。
+          // 仅首次绑定（从未绑定→已绑定）时轮询；换号重绑场景 wxBound 恒为 true，不轮询
+          const wasBound = !!state.me?.wxBound;
+          if (wasBound) return;
+          const poll = setInterval(async () => {
+            const dialog = $<HTMLDialogElement>('#modal-box');
+            if (!dialog || !dialog.open) { clearInterval(poll); return; }
+            try {
+              const me = await api('/api/me');
+              if (me.player?.wxBound) {
+                clearInterval(poll);
+                if (state.me) {
+                  state.me.wxBound = true;
+                  if (Array.isArray(me.player.wxNotifyOff)) state.me.wxNotifyOff = me.player.wxNotifyOff;
+                }
+                closeModal();
+                renderSettings();
+                toast('✅ 微信绑定成功，提醒已开启');
+                scheduleRefresh();
+              }
+            } catch { /* 单次失败忽略，下个周期重试 */ }
+          }, 2500);
         } catch (err) { toast(errorMessage(err), true); }
     } },
     { selector: '#btn-wechat-unbind', run: async () => {
