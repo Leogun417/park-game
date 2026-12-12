@@ -524,7 +524,12 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   function onFeedEvent(event: FeedEvent): void {
     if (!pushEnabledNow()) return;
     const route = PUSH_ROUTES[event.type];
-    if (!route || !templateIdFor(event.type)) return;
+    if (!route) return;
+    if (!templateIdFor(event.type)) {
+      // 未配置模板 ID 的类型不推送；记一条日志便于排查“为什么没收到”
+      log(`[wxnotify] ${event.type} 事件跳过：管理台/环境变量均未配置该类型模板 ID`);
+      return;
+    }
     if (route.to === 'all') {
       for (const row of db.all<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE wxOpenid != '' AND status = 'active'")) {
         if (!offHas(row.wxNotifyOff, event.type)) {
@@ -542,7 +547,12 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   }
 
   function notifyGameUpdate(info: { version: string; title?: string }): void {
-    if (!pushEnabledNow() || !templateIdFor('GAME_UPDATE') || !info.version) return;
+    if (!pushEnabledNow() || !info.version) return;
+    if (!templateIdFor('GAME_UPDATE')) {
+      // 未配置模板不写版本标记：补配模板后下次重启会补发本版本更新提醒
+      log('[wxnotify] GAME_UPDATE 跳过：未配置模板 ID（补配后下次重启将补发）');
+      return;
+    }
     const last = db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", UPDATE_NOTIFIED_KEY)?.value;
     if (last === info.version) return;
     // 先落盘再入队：崩溃最多漏发一次，绝不因重启对同一版本重复轰炸
