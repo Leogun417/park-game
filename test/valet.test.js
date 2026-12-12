@@ -260,3 +260,35 @@ test('v10 已发分红不追溯，未发贡献和切换后同日贡献共享一�
     assert.deepEqual(list.filter(l => l.type === 'REPORT_REWARD').map(l => l.amount), [expected]);
   }
 });
+
+test('旧日按原口径补发，切换日旧零贡献仍有权领同一份保底，新早报零分红', async t => {
+  let now = Date.parse('2026-11-02T12:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, restart, players: [owner, early, big], db } = await game(t);
+  const addReport = (store, id, player, at, basis, credit) => store.run(
+    "INSERT INTO reports VALUES (?,?,'o','h',NULL,?,?,?)", id, player.id, at, basis, credit);
+  db.run('DELETE FROM report_pool_days');
+  db.run("UPDATE meta SET value='2026-10-30' WHERE key='reportRewardDay'");
+  addReport(db, 'old-count-a1', owner.player, now - 48 * hour, 0, 0);
+  addReport(db, 'old-count-a2', owner.player, now - 48 * hour, 0, 0);
+  addReport(db, 'old-count-b', early.player, now - 48 * hour, 0, 0);
+  addReport(db, 'old-basis', owner.player, now - 24 * hour, 5130, 0);
+  addReport(db, 'old-on-cutover', owner.player, now - 1, 1000, 0);
+  db.run('PRAGMA user_version=10');
+  const upgraded = restart();
+  addReport(upgraded, 'new-early', early.player, now + 1, 1000, 0);
+  addReport(upgraded, 'new-big', big.player, now + 1, 1000, 1000);
+
+  const preview = await request('leaderboard', owner.token);
+  assert.deepEqual(preview.todayPoolSummary, { opening: 0, added: 2100, released: 0, subsidy: 900, paid: 3000, closing: 0 });
+  const shares = [owner, early, big].map(user => preview.todayReports.find(row => row.id === user.player.id).reward);
+  assert.deepEqual(shares, [1500, 0, 1500]);
+
+  now += 24 * hour;
+  restart();
+  restart();
+  for (const [user, expected] of [[owner, [1500, 3590, 2000]], [early, [1000]], [big, [1500]]]) {
+    const { list } = await request('ledger', user.token);
+    assert.deepEqual(list.filter(row => row.type === 'REPORT_REWARD').map(row => row.amount), expected);
+  }
+});

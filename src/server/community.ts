@@ -14,34 +14,47 @@ export function createCommunity(services: Pick<GameServices,
   } = services;
 
   const dayMs = 86400000;
+  const cutoverAt = Number(db.get("SELECT value FROM meta WHERE key = 'economy43CutoverAt'")?.value ?? 0);
 
   function reportBoard(start: number) {
     return db.all(`SELECT p.id, p.username, count(*) AS reports, sum(r.fineAmount) AS totalFine,
-      sum(max(0, r.poolCredit)) AS totalCredit FROM reports r JOIN players p ON p.id = r.reporterId
+      sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit WHEN r.createdAt < ? THEN r.fineAmount ELSE 0 END) AS totalCredit,
+      count(CASE WHEN r.createdAt < ? THEN 1 END) AS legacyReports FROM reports r JOIN players p ON p.id = r.reporterId
       WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY p.id
-      ORDER BY totalCredit DESC, totalFine DESC, reports DESC, min(r.createdAt), p.id`, start, start + dayMs)
+      ORDER BY totalCredit DESC, totalFine DESC, reports DESC, min(r.createdAt), p.id`, cutoverAt, cutoverAt, start, start + dayMs)
       .map((row, i) => ({ ...row, rank: i + 1, nickname: row.username }));
   }
 
   function previewPool(start: number) {
     const board = reportBoard(start);
     const totalCredit = board.reduce((sum, row) => sum + row.totalCredit, 0);
-    const basis = db.get('SELECT coalesce(sum(fineAmount),0) AS n FROM reports WHERE createdAt >= ? AND createdAt < ?',
-      start, start + dayMs).n;
+    const { basis, newestReportAt } = db.get(`SELECT coalesce(sum(fineAmount),0) AS basis, max(createdAt) AS newestReportAt
+      FROM reports WHERE createdAt >= ? AND createdAt < ?`, start, start + dayMs);
     const direct = db.get('SELECT coalesce(sum(amount),0) AS n FROM report_pool_deposits WHERE createdAt >= ? AND createdAt < ?',
       start, start + dayMs).n;
     const opening = db.get('SELECT closing FROM report_pool_days WHERE day = ?', localDayKey(start - dayMs))?.closing ?? 0;
-    const added = poolCoins(basis) + direct;
-    const released = totalCredit ? Math.min(opening, added) : 0;
-    const subsidy = totalCredit ? Math.max(0, REPORT_POOL_FLOOR - added - released) : 0;
-    const distributable = totalCredit ? added + released + subsidy : 0;
-    const awards = board.map(row => ({ ...row, reward: poolShare(distributable, row.totalCredit, totalCredit) }));
+    // 纯旧日补发沿用原取整和保底。切换日的旧份额与新份额共用一个奖池。
+    const legacyOnly = newestReportAt !== null && newestReportAt < cutoverAt && direct === 0;
+    const countWeight = totalCredit === 0 || (legacyOnly && basis === 0);
+    const totalWeight = countWeight ? board.reduce((sum, row) => sum + row.legacyReports, 0) : totalCredit;
+    const added = legacyOnly ? Math.floor(basis * 0.70) : poolCoins(basis) + direct;
+    const released = totalWeight && !legacyOnly ? Math.min(opening, added) : 0;
+    const distributable = !totalWeight ? 0 : legacyOnly && countWeight
+      ? REPORT_POOL_FLOOR : Math.max(REPORT_POOL_FLOOR, added + released);
+    const subsidy = Math.max(0, distributable - added - released);
+    const awards = board.map(({ legacyReports, ...row }) => {
+      const weight = countWeight ? legacyReports : row.totalCredit;
+      const reward = legacyOnly && totalWeight
+        ? Math.floor(distributable * (weight / totalWeight)) : poolShare(distributable, weight, totalWeight);
+      return { ...row, reward };
+    });
     const paid = awards.reduce((sum, row) => sum + row.reward, 0);
     const closing = opening + added + subsidy - paid;
     return { awards, distributable, basis, direct, totalCredit, summary: { opening, added, released, subsidy, paid, closing } };
   }
 
   function dividendEstimate(viewerId: string, time: number) {
+    settleReportRewards(time);
     const pool = previewPool(beijingDayStartMs(time));
     const mine = pool.awards.find(row => row.id === viewerId);
     return (basis: number, credit: number) => {
@@ -161,7 +174,7 @@ export function createCommunity(services: Pick<GameServices,
       // 切换前已发放的旧分红沿用原流水，不虚构历史结转。
       const rows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
       const rewards = new Map(rows.map(row => [row.playerId, row.amount]));
-      reports = reportBoard(yStart).map(row => ({ ...row, reward: rewards.get(row.id) || 0 }));
+      reports = reportBoard(yStart).map(({ legacyReports, ...row }) => ({ ...row, reward: rewards.get(row.id) || 0 }));
     }
     const todayStart = beijingDayStartMs(nowMs);
     const { awards: todayReports, distributable: todayPool, summary: todayPoolSummary } = previewPool(todayStart);

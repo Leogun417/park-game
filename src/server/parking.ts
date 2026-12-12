@@ -393,7 +393,9 @@ export function createParkingActions({
     if (input.reportStage !== previewQuote.stage) reject(409, '举报阶段已变化，请重新确认报价');
     const isBigFish = previewQuote.isBigFish;
     const { failureFine } = previewQuote;
-    if (failureFine && (db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)?.coins ?? 0) < failureFine) {
+    const pendingShield = activeEffect?.effectType === 'SHIELD';
+    if (!pendingShield && failureFine > 0 &&
+        (db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)?.coins ?? 0) < failureFine) {
       reject(400, '余额不足，普通失败需支付 ' + failureFine + ' 金币');
     }
 
@@ -404,7 +406,7 @@ export function createParkingActions({
       uid('ef'), failCdKey, player.id, until, time);
     }
     // 同一次抽取按成功、普通失败、甩尾划分区间，暗盾直接进入护盾结算。
-    const roll = activeEffect?.effectType === 'SHIELD' ? -1 : randomInt(0, 10000) / 10000;
+    const roll = pendingShield ? -1 : randomInt(0, 10000) / 10000;
     if (roll >= 1 - previewQuote.driftRate) {
       const ownerName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId)?.username || '好友';
       const driftUntil = time + 60 * MINUTE_MS;

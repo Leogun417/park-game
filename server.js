@@ -309,9 +309,9 @@ function bootstrap(req, res, url) {
   const player = requireUser(req, url, res);
   if (!player) return;
   const scope = url.searchParams.get('scope') || 'home';
-  const account = captureHandler(accounts.me, req, url);
   const fleetData = captureHandler(fleet.cars, req, url);
   const lots = captureHandler(views.slots, req, url);
+  const account = captureHandler(accounts.me, req, url);
   if (scope === 'core') {
     return ok(res, { account, fleet: fleetData, lots });
   }

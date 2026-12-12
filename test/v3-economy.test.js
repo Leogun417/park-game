@@ -832,6 +832,33 @@ async function parkedAggressiveCar(t, hour, roll, shield = false) {
   return { ...fixture, target, car };
 }
 
+test('午夜首个车场报价计入昨日结转，与同日报价和分红实发一致', async t => {
+  const { request, car, target, players: [,, reporter], db, adminToken } = await parkedAggressiveCar(t, '15:30', 0);
+  await request('admin/players/' + reporter.player.id + '/adjust', adminToken, { amount: 50000 });
+  db.run("INSERT INTO report_pool_deposits VALUES ('prior', ?, 60000)", Date.now());
+  t.mock.timers.tick(510 * 60000);
+  const predicted = (await car()).ticketPenalty.report.estimatedDividendDelta;
+  assert.ok((await request('report', reporter.token, target)).poolCredit > 0);
+  const afterReport = (await request('me', reporter.token)).player.coins;
+  const rank = await request('leaderboard', reporter.token);
+  assert.equal(rank.todayPoolSummary.opening, 60000);
+  assert.ok(rank.todayPoolSummary.released > 0);
+  assert.equal(predicted, rank.todayReports.find(row => row.id === reporter.player.id).reward);
+  t.mock.timers.tick(24 * 3600000);
+  await request('leaderboard', reporter.token);
+  assert.equal((await request('me', reporter.token)).player.coins - afterReport, predicted);
+});
+
+test('午夜首个首页请求结算分红后返回到账的钱包', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T23:59:00+08:00') });
+  const { request, players: [reporter], db } = await game(t);
+  db.run("INSERT INTO reports VALUES ('paid-at-midnight',?,'o','h',NULL,?,1000,1000)", reporter.player.id, Date.now());
+  t.mock.timers.tick(60000);
+  const boot = await request('bootstrap?scope=core', reporter.token);
+  assert.equal(boot.account.player.coins, 3000);
+  assert.equal((await request('me', reporter.token)).player.coins, 3000);
+});
+
 test('夜班入夜和清晨逐分钟仅影响路人，旺位 A 车 08:29 至 08:30 成功率平滑升至 75%', async t => {
   const { request, car, target, players: [, host] } = await parkedAggressiveCar(t, '00:30', 0);
   t.mock.timers.tick(420 * 60000);
@@ -906,14 +933,18 @@ test('夜班大肥鱼抽中普通失败仍保留甩尾，不影响车位主贴�
   assert.equal((await request('ticket', b.token, target)).fine, fine);
 });
 
-test('夜班早报成功率封顶 55%，暗盾不改变公开报价且优先于甩尾', async t => {
+test('夜班早报成功率封顶 55%，暗盾不改变公开报价并优先于失败余额预检和甩尾', async t => {
   const { request, car, target, players: [,, c] } = await parkedAggressiveCar(t, '01:00', 0.95, true);
   t.mock.timers.tick(389 * 60000);
   assert.equal((await car()).ticketPenalty.report.successRate, 0.55);
-  t.mock.timers.tick(61 * 60000);
+  t.mock.timers.tick(60 * 60000);
   const before = await car();
   assert.equal(before.activeShield, null);
-  assert.equal(before.ticketPenalty.report.driftRate, 0.25);
+  assert.equal(before.myEffect, undefined);
+  assert.equal((before.ticketPenalty.report.driftRate * 100).toFixed(2), '24.58');
+  assert.equal((before.ticketPenalty.report.failureRate * 100).toFixed(2), '0.75');
+  assert.ok(before.ticketPenalty.report.failureFine > 0);
+  assert.equal((await request('me', c.token)).player.coins, 0);
   const shield = await request('report', c.token, target);
   assert.equal(shield.shielded, true);
   assert.ok(shield.consolation > 0);
