@@ -173,6 +173,15 @@ const { vehicles, fleet, shop, items, views, community, accounts, admin, notices
   wxAppId: process.env.WXP_APPID,
   wxAppSecret: process.env.WXP_SECRET,
   wxTemplateId: process.env.WXP_TEMPLATE_ID,
+  wxTemplateMap: {
+    BIG_TICKET: process.env.WXP_TPL_BIG_TICKET,
+    REVENGE_TICKET: process.env.WXP_TPL_REVENGE_TICKET,
+    BIG_REPORT: process.env.WXP_TPL_BIG_REPORT,
+    REPORT_FAIL: process.env.WXP_TPL_REPORT_FAIL,
+    CONE_LOCK: process.env.WXP_TPL_CONE_LOCK,
+    REPORT_REWARD: process.env.WXP_TPL_REPORT_REWARD,
+    WEEKLY_REPORT: process.env.WXP_TPL_WEEKLY_REPORT
+  },
   wxGameUrl: process.env.WXP_GAME_URL
 }, process.env.ADMIN_PIN);
 const { settleReportRewards, settleWeeklyReport } = community;

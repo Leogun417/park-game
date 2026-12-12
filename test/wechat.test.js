@@ -222,3 +222,36 @@ test('未配置推送参数时整通道静默', async t => {
   await sleep(30);
   assert.equal(calls.length, 0);
 });
+
+test('按事件类型选择模板，缺省回退全局模板', async t => {
+  const { db, clock } = fixture(t);
+  const calls = [];
+  const channel = createWechatChannel({
+    callbackToken: 'test-token', appid: 'wxappid', secret: 'wxsecret-value',
+    templateId: 'tpl_default',
+    templateMap: { BIG_TICKET: 'tpl_big', WEEKLY_REPORT: 'tpl_weekly' },
+    db,
+    requireUser: () => undefined, ok: () => {}, fail: () => {},
+    makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
+    sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
+    fetchImpl: async (url, init) => {
+      calls.push({ url: url.replace(/access_token=[^&]+/, 'access_token=***'), body: init && init.body ? JSON.parse(init.body) : null });
+      if (url.includes('/cgi-bin/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'TOKEN', expires_in: 7200 }) };
+      return { ok: true, status: 200, json: async () => ({ errcode: 0 }) };
+    },
+    log: () => {},
+    now: () => clock.now,
+    flushDelayMs: 5
+  });
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: '贴条详情', time: clock.now });
+  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: '周报详情', time: clock.now });
+  channel.onFeedEvent({ type: 'CONE_LOCK', actorId: 'p1', targetId: 'p1', text: '锁位详情', time: clock.now });
+  await sleep(80);
+  const sends = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends.length, 4); // 贴条1 + 周报广播2（p1、p3）+ 锁位1
+  const tplByText = {};
+  for (const s of sends) tplByText[s.body.data.keyword1.value] = s.body.template_id;
+  assert.equal(tplByText['贴条详情'], 'tpl_big');
+  assert.equal(tplByText['周报详情'], 'tpl_weekly');
+  assert.equal(tplByText['锁位详情'], 'tpl_default');
+});

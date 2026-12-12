@@ -22,7 +22,7 @@ import type { GameServices } from './service-types';
 type Infrastructure = Pick<GameServices,
   'db' | 'crypto' | 'uid' | 'ok' | 'fail' | 'readBody' | 'getToken' | 'requireUser' |
   'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES' |
-  'wxCallbackToken' | 'wxAppId' | 'wxAppSecret' | 'wxTemplateId' | 'wxGameUrl'
+  'wxCallbackToken' | 'wxAppId' | 'wxAppSecret' | 'wxTemplateId' | 'wxTemplateMap' | 'wxGameUrl'
 >;
 
 export function createGameServices(infra: Infrastructure, adminPin: string | undefined) {
@@ -40,7 +40,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   // 写库与 SSE 之后把定向事件转给已绑定玩家私信提醒；通知队列纯内存、事务外异步发送，绝不阻塞玩法。
   const wechat = createWechatChannel({
     callbackToken: infra.wxCallbackToken, appid: infra.wxAppId, secret: infra.wxAppSecret,
-    templateId: infra.wxTemplateId, gameUrl: infra.wxGameUrl,
+    templateId: infra.wxTemplateId, templateMap: infra.wxTemplateMap, gameUrl: infra.wxGameUrl,
     db, requireUser: infra.requireUser, ok: infra.ok, fail: infra.fail,
     makeCode: () => crypto.randomBytes(4).toString('hex').toUpperCase(),
     sha1: value => crypto.createHash('sha1').update(value).digest('hex'),

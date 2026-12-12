@@ -127,6 +127,8 @@ export interface GameServices {
   wxAppId?: string;
   wxAppSecret?: string;
   wxTemplateId?: string;
+  /** 按事件类型的模板 ID（WXP_TPL_<TYPE>），缺省回退 wxTemplateId */
+  wxTemplateMap?: Partial<Record<string, string>>;
   wxGameUrl?: string;
   MODELS: readonly CarModel[];
   ITEM_MAP: Readonly<Record<string, ShopItem>>;

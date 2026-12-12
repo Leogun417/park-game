@@ -51,7 +51,10 @@ export interface WechatChannelOptions {
   callbackToken?: string;
   appid?: string;
   secret?: string;
+  /** 全局兜底模板 ID（WXP_TEMPLATE_ID） */
   templateId?: string;
+  /** 按事件类型的模板 ID（WXP_TPL_<TYPE>）：标题即通知文案，缺省回退 templateId */
+  templateMap?: Partial<Record<string, string>>;
   gameUrl?: string;
   db: WechatDb;
   requireUser(req: Request, url: URL, res: Response): { id: string } | undefined;
@@ -118,6 +121,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   const appid = String(options.appid || '').trim();
   const secret = String(options.secret || '').trim();
   const templateId = String(options.templateId || '').trim();
+  const templateMap = options.templateMap || {};
   const gameUrl = String(options.gameUrl || '').trim();
   const { db, requireUser, ok, fail, makeCode, sha1 } = options;
   const now = options.now || (() => Date.now());
@@ -134,12 +138,17 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   if (typeof rawFetch !== 'function' || typeof scheduleFn !== 'function') {
     log('[wxnotify] 运行环境缺少 fetch/setTimeout，私信推送停用');
   }
-  const pushEnabled = Boolean(appid && secret && templateId && typeof rawFetch === 'function' && typeof scheduleFn === 'function');
+  const pushEnabled = Boolean(appid && secret && (templateId || Object.values(templateMap).some(v => String(v || '').trim())) &&
+    typeof rawFetch === 'function' && typeof scheduleFn === 'function');
   const send = rawFetch as FetchLike;
   const scheduleWith = scheduleFn as (fn: () => void, ms: number) => TimerLike;
 
+  function templateIdFor(type: string): string {
+    return String(templateMap[type] || templateId || '').trim();
+  }
+
   let tokenCache: { value: string; expiresAt: number } | null = null;
-  let queue: { openid: string; title: string; body: string; time: number }[] = [];
+  let queue: { openid: string; type: string; title: string; body: string; time: number }[] = [];
   let timer: TimerLike | null = null;
   const bindFails = new Map<string, { count: number; resetAt: number }>();
 
@@ -300,7 +309,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             touser: item.openid,
-            template_id: templateId,
+            template_id: templateIdFor(item.type),
             url: gameUrl || undefined,
             data: {
               first: { value: item.title },
@@ -329,14 +338,14 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   function onFeedEvent(event: FeedEvent): void {
     if (!pushEnabled) return;
     const route = PUSH_ROUTES[event.type];
-    if (!route) return;
+    if (!route || !templateIdFor(event.type)) return;
     if (route.to === 'all') {
       for (const row of db.all<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE wxOpenid != '' AND status = 'active'")) {
-        queue.push({ openid: row.wxOpenid, title: route.title, body: event.text, time: event.time });
+        queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
       }
     } else if (event.targetId) {
       const row = db.get<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE id = ? AND status = 'active'", event.targetId);
-      if (row && row.wxOpenid) queue.push({ openid: row.wxOpenid, title: route.title, body: event.text, time: event.time });
+      if (row && row.wxOpenid) queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
     }
     if (queue.length > MAX_PENDING_SENDS) queue.splice(0, queue.length - MAX_PENDING_SENDS);
     if (queue.length) scheduleFlush(flushDelayMs);
