@@ -241,3 +241,45 @@ test('收益预告：阶段内逐分钟递减、跨阶段重新计数', async ()
     }
   }
 });
+
+test('低调位幻影 8 小时的减免在随后 240 分钟线性消退，前后端一致', async () => {
+  const browser = await import('../public/generated/shared/economy.js');
+  const model = { inc8h: 148200, fine8h: 96790, style: 'B', isPrime: false, boostBps: 10000 };
+  for (const api of [economy, browser]) {
+    for (const [minutes, expected] of [[479,80605], [480,80951], [481,81231], [600,109743],
+      [719,130492], [720,130667], [721,130667]]) {
+      const quote = api.enforcementQuote({ ...model, parkedMs: minutes * 60000 });
+      assert.equal(quote.report.fine, expected, minutes + ' 分钟');
+    }
+  }
+});
+
+test('全目录逐分钟对照未保护结果，固定车位、光照和保险时免费举报到手保持峰值', () => {
+  const { MODELS } = require('../runtime/server/catalog');
+  assert.equal(MODELS.length, 26);
+  for (const model of MODELS) for (const isPrime of [true, false]) {
+    const boostBps = isPrime ? 11500 : 10000;
+    const { minMinutes } = economy.reportThresholds(model.style, isPrime);
+    for (const [lightMinutes, insured] of [[60,false], [0,false], [60,true], [0,true]]) {
+      const first = Math.max(minMinutes, insured ? 360 : 0);
+      let peak = 0;
+      for (let m = first - 1; m <= 480; m++) {
+        const parkedMs = m * 60000;
+        const { report } = economy.enforcementQuote({ ...model, isPrime, boostBps, parkedMs, lightMinutes, insured });
+        if (m < first) {
+          assert.equal(report.reportable, false);
+          assert.equal(report.fine, 0);
+          continue;
+        }
+        const income = economy.parkingIncomeAt(model.inc8h, boostBps, m, model.style);
+        const raw = economy.parkingFine(model.fine8h, parkedMs, model.style).amount;
+        const base = economy.reportQuote(raw, parkedMs, { style: model.style, isPrime }).fine;
+        const capped = Math.min(insured ? Math.round(base * 0.4) : base, Math.floor(income * 3 / 5));
+        const beforeProtection = lightMinutes ? capped : Math.round(capped * 0.75);
+        peak = Math.max(peak, income - beforeProtection);
+        assert.equal(report.reportable, true);
+        assert.equal(income - report.fine, peak, [model.id, isPrime, lightMinutes, insured, m].join('/'));
+      }
+    }
+  }
+});

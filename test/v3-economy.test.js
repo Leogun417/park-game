@@ -716,3 +716,30 @@ test('同一次停放跨过大肥鱼门槛，旧早报确认失效，重新确�
   assert.equal(result.isBigFish, true);
   assert.equal(result.fine, full.fine);
 });
+
+test('幻影低调位 8 小时免费举报保留此前到手峰值，赏金和分红按实扣计算', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
+  const { request, players: [owner, host, reporter], db, adminToken } = await game(t, { fixedRoll: 0 });
+  await request('admin/players/batch', adminToken, {
+    action: 'gift', playerIds: [owner.player.id], modelId: 'm15', durationHours: 24
+  });
+  const carId = (await request('cars', owner.token)).cars.find(c => c.modelId === 'm15').id;
+  const slotId = (await request('slots', owner.token)).slots.find(s => s.ownerId === host.player.id && s.index === 1).id;
+  await request('park', owner.token, { carId, slotId });
+  const start = Date.now() - 480 * 60000;
+  db.run('UPDATE cars SET parkedAt=?, lastSettleAt=?, factor=10000 WHERE id=?', start, start, carId);
+  const coins = async player => (await request('me', player.token)).player.coins;
+  const before = await coins(owner);
+  const balance = await coins(reporter);
+  const { report, bountyFine } = (await request('slots', reporter.token)).slots.find(s => s.id === slotId).car.ticketPenalty;
+  assert.equal(bountyFine, 88920);
+  assert.equal(report.fine, 80951);
+  assert.equal(report.instantReward, 36427);
+  assert.equal(report.poolBasis, 28911);
+  assert.equal(report.poolCredit, 47703);
+  const result = await request('report', reporter.token, { carId, slotId });
+  assert.equal(result.fine, report.fine);
+  assert.equal(result.poolCredit, report.poolCredit);
+  assert.equal(await coins(owner), before + 67249);
+  assert.equal(await coins(reporter), balance + 36427);
+});

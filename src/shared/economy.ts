@@ -151,31 +151,71 @@ export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
   };
 }
 
-export function enforcementQuote(params: {
+interface EnforcementParams {
   parkedMs: number; inc8h: number; fine8h: number; boostBps: number; style?: string;
   insured?: boolean; income?: number; isPrime?: boolean;
-}) {
+  /** 白天权重的整数分子，0 为深夜，60 为白天。 */
+  lightMinutes?: number;
+}
+
+function charge(raw: number, income: number, role: 'host' | 'bystander', overtime: number, params: EnforcementParams) {
+  const { insured, fine8h, lightMinutes = 60 } = params;
+  const percent = role === 'host' ? 75 : 60;
+  const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
+  const discounted = insured ? Math.round(Math.min(raw, fine8h) * 0.40) + Math.max(0, raw - fine8h) : raw;
+  const limit = Math.floor(income * (percent * span + (100 - percent) * overtime) / (100 * span));
+  const capped = Math.min(discounted, limit);
+  return role === 'host' ? capped : Math.round(capped * (180 + lightMinutes) / 240);
+}
+
+// 同一组条件共享各分钟减免，按需计算，避免每次车场刷新都回算数百分钟。
+const reliefCurves = new Map<string, { peak: number; relief: number[] }>();
+
+function reportRelief(params: EnforcementParams, first: number, minutes: number) {
+  const { inc8h, fine8h, boostBps, style, insured = false, isPrime = true } = params;
+  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60].join('/');
+  let curve = reliefCurves.get(key);
+  if (!curve) {
+    if (reliefCurves.size >= 512) reliefCurves.delete(reliefCurves.keys().next().value!);
+    curve = { peak: 0, relief: [] };
+    reliefCurves.set(key, curve);
+  }
+  for (let m = first + curve.relief.length; m <= Math.min(minutes, CAP_MINUTES); m++) {
+    const income = parkingIncomeAt(inc8h, boostBps, m, style);
+    const raw = parkingFine(fine8h, m * MINUTE_MS, style).amount;
+    const fine = reportQuote(raw, m * MINUTE_MS, params).fine;
+    const net = income - charge(fine, income, 'bystander', 0, params);
+    curve.peak = Math.max(curve.peak, net);
+    curve.relief.push(curve.peak - net);
+  }
+  if (minutes <= CAP_MINUTES) return curve.relief[minutes - first];
+  return Math.round(curve.relief[CAP_MINUTES - first] * (OVERTIME_CAP_MINUTES - minutes)
+    / (OVERTIME_CAP_MINUTES - CAP_MINUTES));
+}
+
+export function enforcementQuote(params: EnforcementParams) {
   const { parkedMs, inc8h, fine8h, boostBps, style, insured = false } = params;
   const minutes = Math.floor(parkedMs / MINUTE_MS);
   const income = params.income ?? parkingIncomeAt(inc8h, boostBps, minutes, style);
   const penalty = parkingFine(fine8h, parkedMs, style);
   const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
   const overtime = Math.min(span, Math.max(0, minutes - CAP_MINUTES));
-  function charge(raw: number, percent: number) {
-    const discounted = insured ? Math.round(Math.min(raw, fine8h) * 0.40) + Math.max(0, raw - fine8h) : raw;
-    const limit = Math.floor(income * (percent * span + (100 - percent) * overtime) / (100 * span));
-    return Math.min(discounted, limit);
-  }
   const quote = reportQuote(penalty.amount, parkedMs, params);
   const immune = insured && minutes < INSURE_REPORT_IMMUNE_MINUTES;
-  const fine = immune ? 0 : charge(quote.fine, 60);
+  const first = Math.max(quote.minMinutes, insured ? INSURE_REPORT_IMMUNE_MINUTES : 0);
+  const relief = minutes >= first && minutes < OVERTIME_CAP_MINUTES ? reportRelief(params, first, minutes) : 0;
+  const fine = immune ? 0 : Math.max(0, charge(quote.fine, income, 'bystander', overtime, params) - relief);
   const denominator = 100 * (quote.isBigFish ? CAP_MINUTES - quote.fullMinutes : quote.fullMinutes - quote.minMinutes);
   const report = {
     ...quote, fine, immune, estimatedDividendDelta: 0, reportable: quote.reportable && !immune,
     ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
       Math.round(quote.creditMultiplier * denominator), denominator)
   };
-  return { ...penalty, insured, hostFine: charge(penalty.amount, 75), report, bountyFine: charge(penalty.amount, 60) };
+  return {
+    ...penalty, insured, report,
+    hostFine: charge(penalty.amount, income, 'host', overtime, params),
+    bountyFine: charge(penalty.amount, income, 'bystander', overtime, params)
+  };
 }
 
 export function ticketHostReward(
