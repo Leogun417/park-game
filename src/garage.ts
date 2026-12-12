@@ -55,56 +55,30 @@ interface GarageViewData {
 }
 
 /**
- * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片、车辆详情弹窗共用。
- * 规则：卡片只放关键词标签，点开标签才展开细节；不出现 S / B / A 代号。
+ * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片共用。
+ * 卡片只放关键词标签，点开标签看三类对比表；不出现 S / B / A 代号。
  */
 export interface StyleCopy {
   name: string;
   badge: string;
   chips: string[];
-  rows: [string, string][];
 }
 
 const STYLE_COPY: Record<string, StyleCopy> = {
   S: {
     name: '稳健型',
     badge: '🛡️ 稳健型',
-    chips: ['收益 0.82×', '罚金 3 成', '免贴 10 分钟', '旺位 4h 可报'],
-    rows: [
-      ['满产', '同价车 **0.82×**，三类最低'],
-      ['罚金', '8 小时最多扣这趟收入的 **30%**，三类最轻'],
-      ['免贴', '停入前 **10 分钟** 不能被贴条'],
-      ['可报', '旺位 **4h** / 低调位 **5h** 才开放举报，三类最晚'],
-      ['成鱼', '旺位 **7h** / 低调位 **7.5h** 成大肥鱼'],
-      ['适合', '白天不常看手机，放着稳挂']
-    ]
+    chips: ['收益 0.82×', '罚金 3 成', '免贴 10 分钟', '旺位 4h 可报']
   },
   B: {
     name: '均衡型',
     badge: '⚖️ 均衡型',
-    chips: ['收益 0.86×', '罚金 5 成', '免贴 20 分钟', '旺位 3h 可报'],
-    rows: [
-      ['满产', '同价车 **0.86×**，居中'],
-      ['罚金', '8 小时最多扣这趟收入的 **50%**'],
-      ['免贴', '停入前 **20 分钟** 不能被贴条，三类最长'],
-      ['可报', '旺位 **3h** / 低调位 **4h** 开放举报'],
-      ['成鱼', '旺位 **6h** / 低调位 **7h** 成大肥鱼，三类最早'],
-      ['适合', '白天短线游击、抢热门旺位']
-    ]
+    chips: ['收益 0.86×', '罚金 5 成', '免贴 20 分钟', '旺位 3h 可报']
   },
   A: {
     name: '激进型',
     badge: '⚡ 激进型',
-    chips: ['8h 收益 1.5 倍', '罚金 7 成', '2h 后反超', '曝光晚 2h'],
-    rows: [
-      ['满产', '同价车 **1.29×**，8 小时约 **1.5 倍**'],
-      ['节奏', '起步只有一半时薪，**约 2 小时** 后反超另外两类'],
-      ['罚金', '8 小时最多扣这趟收入的 **70%**，三类最贵'],
-      ['免贴', '停入前 **10 分钟** 不能被贴条'],
-      ['可报', '与均衡型同时开放，但**晚 2 小时**出现在可举报列表'],
-      ['甩尾', '成鱼后有 **25%** 概率甩尾躲过举报（仅白天），每次停放最多一次'],
-      ['适合', '睡前长挂、配道具搏高回报']
-    ]
+    chips: ['8h 收益 1.5 倍', '罚金 7 成', '2h 后反超', '曝光晚 2h']
   }
 };
 
@@ -112,27 +86,45 @@ export function styleCopy(style?: string): StyleCopy {
   return STYLE_COPY[style || ''] || STYLE_COPY.B;
 }
 
-/** 卡片上的关键词标签，点标签可看细节。 */
+/** 卡片上的关键词标签，点标签可看对比表。 */
 export function styleChips(style?: string): string {
   const copy = styleCopy(style);
   return '<div class="style-chips">' + copy.chips.map(chip =>
     '<span class="style-chip">' + esc(chip) + '</span>').join('') + '</div>';
 }
 
-/** 关键词 → 一句话（**重点** 会被加粗）。 */
-export function styleDetailRows(style?: string): { name: string; badge: string; rows: [string, string][] } {
-  const copy = styleCopy(style);
-  return { name: copy.name, badge: copy.badge, rows: copy.rows };
-}
+/**
+ * 三类车型对照表的行定义：[项目, 稳健, 均衡, 激进]。
+ * 单元格里 **x** 会被加粗，用来突出关键数字。
+ */
+const STYLE_TABLE: Array<[string, [string, string, string]]> = [
+  ['收益倍率', ['**0.82×**', '**0.86×**', '**1.29×**（8h 约 1.5 倍）']],
+  ['时薪节奏', ['全程平稳', '起步即近满速', '前慢后快，**2h 后**反超']],
+  ['8h 罚金', ['**30%**（最轻）', '**50%**', '**70%**（最贵）']],
+  ['免贴保护', ['**10 分钟**', '**20 分钟**（最长）', '**10 分钟**']],
+  ['旺位可报', ['**4h**（最晚）', '**3h**', '**3h**']],
+  ['旺位成鱼', ['**7h**', '**6h**（最早）', '**7h**']],
+  ['低调位 可报 / 成鱼', ['**5 / 7.5h**', '**4 / 7h**', '**4 / 7.5h**']],
+  ['可举报列表', ['到点出现', '到点出现', '**晚 2 小时**']],
+  ['甩尾', ['—', '—', '**25%**（仅白天）']],
+  ['适合', ['没空盯手机，稳挂', '白天短线、抢旺位', '睡前长挂、配道具']]
+];
 
-/** 点开车型标签时弹窗里的内容。 */
+const STYLE_ORDER = ['S', 'B', 'A'] as const;
+
+/** 点开车型标签时弹窗里的三类对照表，当前车型所在列高亮。 */
 export function styleDetailHtml(style?: string): string {
-  const { badge, rows } = styleDetailRows(style);
+  const current = style === 'S' || style === 'A' ? style : 'B';
   const bold = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  return '<p class="style-detail-lead">' + esc(badge) + ' 的固定属性</p>' +
-    '<div class="style-detail">' +
-    rows.map(([key, value]) => '<p><b>' + esc(key) + '</b>' + bold(value) + '</p>').join('') +
-    '</div>';
+  const head = STYLE_ORDER.map(code =>
+    '<th class="' + (code === current ? 'is-current' : '') + '">' + esc(styleCopy(code).badge) + '</th>').join('');
+  const body = STYLE_TABLE.map(([label, cells]) =>
+    '<tr><th scope="row">' + esc(label) + '</th>' +
+    cells.map((cell, i) => '<td class="' + (STYLE_ORDER[i] === current ? 'is-current' : '') + '">' + bold(cell) + '</td>').join('') +
+    '</tr>').join('');
+  return '<div class="style-table-wrap"><table class="style-table">' +
+    '<thead><tr><th scope="col">项目</th>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+    '<p class="style-table-note">高亮列是你正在看的车型。同价车对比，数值随车位加成等比放大。</p>';
 }
 
 export function carStyleDesc(style?: string): string {

@@ -139,7 +139,7 @@ export function createFleetUi({
 
     } },
     { selector: '[data-style-info]', run: (badgeBtn: HTMLButtonElement) => {
-        openModal('三类车型怎么选', styleDetailHtml(badgeBtn.dataset.styleInfo));
+        openModal('三类车型对比', styleDetailHtml(badgeBtn.dataset.styleInfo));
     } },
     { selector: '#btn-expand-fleet', run: async (expandFleetBtn: HTMLButtonElement) => {
         expandFleetBtn.disabled = true;
