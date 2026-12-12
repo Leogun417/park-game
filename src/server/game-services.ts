@@ -41,7 +41,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const views = createParkingViews({ ...base, ...vehicles });
   const community = createCommunity({ ...base, ...vehicles });
   const accounts = createAccounts({
-    ...base, ...fleet, getTopRival: views.getTopRival,
+    ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
     getAdminPin: () => startup.pin
   });
   const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });

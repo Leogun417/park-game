@@ -1,3 +1,4 @@
+import { valetTime } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, type VehicleModel } from './parking-scene.js';
 import { pokedexProgress } from './shared/economy.js';
 
@@ -20,6 +21,7 @@ export interface OwnedCar {
   status: 'IDLE' | 'PARKED';
   factor: number;
   settledMinutes: number;
+  valetAt: number;
   parkedAt: number;
   expiresAt: number;
 }
@@ -30,6 +32,7 @@ export interface FleetExpansion {
 }
 
 export interface FleetPlayer {
+  valetRemaining: number;
   coins: number;
   unlockedModels?: readonly string[];
   pokedexBonusPct?: number;
@@ -100,7 +103,7 @@ export function renderGarageView({
     return '<div class="' + cls + '"><b>' + t.count + ' 款 · +' + t.bonusPct + '%</b><span>' + esc(t.title) + '</span>' + rewardPart + '</div>';
   }).join('');
   let html = '<h2>我的车库 <span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
-    '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆</strong>' +
+    '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆 · 今日代驾剩余 ' + me.valetRemaining + ' 次</strong>' +
     '<div class="sub">' + (canExpand
       ? '决定你最多同时派出几辆车停放（含自停，与自家院子 3 个车位无关）。可解锁第 ' + nextExp.next + ' 辆出车名额（封顶 ' + maxLimit + ' 辆，执照费全额计入总资产）'
       : '已解锁最高 ' + maxLimit + ' 辆同时出车上限，四车齐发！') + '</div></div>' +
@@ -131,6 +134,7 @@ export function renderGarageView({
       (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
       '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
       (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
+      (c.valetAt ? '<div class="sub">代驾回库 ' + valetTime(c.valetAt) + ' · 收取本次停车收入的 12%</div>' : '') +
       '<div class="car-style-desc style-' + esc(c.model.style || 'B') + '">' + carStyleDesc(c.model.style) + '</div>' +
       '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
       '<span>8h 罚金 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +

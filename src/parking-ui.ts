@@ -1,3 +1,4 @@
+import { VALET_HOURS, VALET_LIMIT, valetTime, valetFee } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 import { tempCarBadge, type CarModel } from './garage.js';
 import type { createGameApi, GamePlayer, GameCar, GameSlot, TicketRule } from './game-api.js';
@@ -137,6 +138,7 @@ export function createParkingUi({
           '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
           (full && !tip ? ' <span class="badge warn">已满载·快回库</span>' : '') + '</b><small>' + stateText + '</small>' +
           '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
+          (c.valetAt ? '<small>代驾回库 ' + valetTime(c.valetAt) + '</small>' : '') +
           temptChip + '</div>' +
           '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
           (parked ? '详情' : '去停车') + '</button></div>';
@@ -227,6 +229,7 @@ export function createParkingUi({
       return '<div class="lot-car">' + carImg(carModel, 'lot-car-art', true) +
         '<div class="lot-car-text"><b>' + esc(carModel.name) + tempCarBadge(c) +
         (badges.length ? ' ' + badges.join(' ') : '') + '</b><small>' + locText + '</small>' +
+        (c.valetAt ? '<small>代驾回库 ' + valetTime(c.valetAt) + '</small>' : '') +
         subLine + '</div>' + btnHtml + '</div>';
     }).join('') || '<p class="lot-empty">对方暂无车辆</p>';
   }
@@ -355,6 +358,11 @@ export function createParkingUi({
       carImg(c.model, 'pick-car-art', true) + '<strong>' + esc(c.model.name) + '</strong>' +
       '<small>' + esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + (c.expiresAt ? ' · ⏳体验' : '') + '</small></span></label>').join('');
     const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
+      '<label class="dialog-field">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次）' +
+      '<select id="valet-hours"><option value="">手动取车</option>' +
+      VALET_HOURS.map(h => '<option value="' + h + '">' + h + ' 小时后回库</option>').join('') + '</select></label>' +
+      '<div class="sub" id="valet-preview" aria-live="polite"></div>' +
+      '<div class="sub">代驾到点收取停车收入的 12%，向下取整，补偿免收。预约仍可能被贴条或举报，提前离场不收费、不退次。按北京时间停入日计次。</div>' +
       '<label class="dialog-field">借停留言（可选，发给车位主）<input id="park-msg" maxlength="40" placeholder="顺路借停一会~"></label>' +
       '<div class="quick-phrases">' + PARK_PHRASES.map(p =>
         '<button type="button" class="phrase-chip" data-phrase="' + esc(p) + '" data-phrase-target="#park-msg">' + esc(p) + '</button>'
@@ -375,6 +383,7 @@ export function createParkingUi({
       coneSwitch.onclick = () => openPlaceConeModal(fixedSlot);
     }
     const form = $('#park-form');
+    const valet = $<HTMLSelectElement>('#valet-hours');
     const selected = () => ({
       car: idleCars.find(c => c.id === form.querySelector<HTMLInputElement>('[name="park-car"]:checked')?.value),
       slot: fixedSlot || emptySlots.find(s => s.id === $<HTMLSelectElement>('#park-slot').value)
@@ -393,6 +402,22 @@ export function createParkingUi({
       const cd = cooldownSeconds(car, slot);
       const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
       const boost = parkingBoostBps(slotBoost(slot), me.pokedexBonusPct ?? 0);
+      const now = Date.now();
+      if (slot.ownerId === me.id) valet.value = '';
+      for (const option of Array.from(valet.options)) {
+        if (!option.value) continue;
+        const duration = Number(option.value) * 60 * MINUTE_MS;
+        const tooLong = car.expiresAt > 0 && car.expiresAt <= now + duration;
+        option.disabled = !me.valetRemaining || tooLong;
+        option.textContent = option.value + ' 小时后回库' + (tooLong ? '（体验车有效期不足）' : '');
+        if (option.selected && option.disabled) valet.value = '';
+      }
+      const minutes = Number(valet.value) * 60;
+      const gross = parkingIncomeAt(car.model.inc8h || car.model.maxIncome, boost, minutes, car.model.style);
+      const fee = valetFee(gross);
+      $('#valet-preview').textContent = minutes
+        ? '预计北京时间 ' + valetTime(now + minutes * MINUTE_MS) + ' 回库，费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币'
+        : '';
       const rates = incomeCurveRates(car.model.inc8h || car.model.maxIncome, boost, car.model.style);
       const est8h = rates.total.toLocaleString('zh-CN');
       const risk = enforcementQuote({
@@ -422,8 +447,8 @@ export function createParkingUi({
       button.disabled = true;
       try {
         const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
-        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message } });
-        toast(d.self ? '已停入自家车位'
+        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message, valetHours: Number(valet.value) || undefined } });
+        toast(d.valetAt ? '停车成功，代驾将在北京时间 ' + valetTime(d.valetAt) + ' 回库' : d.self ? '已停入自家车位'
           : (d.isHotspot && d.isPrime) ? '🔥👑 抢到黄金商圈 1 号旺位，享 ' + slotMultiplier(true, true).toFixed(2) + '× 顶级收益！'
             : d.isHotspot ? '🔥 停入今日黄金商圈，享 ' + HOTSPOT_MULTIPLIER + '× 收益！'
               : d.isPrime ? '👑 抢到 1 号黄金旺位，享 ' + PRIME_SLOT_MULTIPLIER + '× 收益！'
@@ -503,6 +528,7 @@ export function createParkingUi({
     const fullHStr = Number((th.fullMinutes / 60).toFixed(1));
     const isShieldActive = Boolean(car.activeShield && car.activeShield.expiresAt > now);
     const notes = [];
+    if (car.valetAt) notes.push('已约代驾，北京时间 ' + valetTime(car.valetAt) + ' 回库，费用为本次停车收入的 12%');
     if (car.expiresAt && car.expiresAt > 0) {
       notes.push('⏳ 活动体验车（到期 ' + fmt(car.expiresAt) + '，到期自动结清收益并回收）');
     }

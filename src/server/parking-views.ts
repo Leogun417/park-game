@@ -211,7 +211,7 @@ export function createParkingViews(services: Pick<GameServices,
       const lean = {
         id: row.id, playerId: row.playerId, modelId: row.modelId,
         status: row.parkedSlotId ? 'PARKED' : 'IDLE',
-        parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
+        valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
         parkedAtOwnerId: row.parkedAtOwnerId || null,
         parkedAtOwner: row.parkedAtOwner || '',
         slotIndex: row.slotIndex ?? null,
@@ -270,7 +270,7 @@ export function createParkingViews(services: Pick<GameServices,
     const player = requireUser(req, url, res);
     if (!player) return;
     const list = db.all(`SELECT id, slotIndex, visitorId, visitorUsername, modelId, parkedAt, leftAt,
-      durationMin, earnedCoin, fineAmount, exitReason
+      durationMin, earnedCoin, fineAmount, valetFee, CASE WHEN valetFee > 0 THEN 'valet' ELSE exitReason END AS exitReason
       FROM parking_history WHERE hostId = ? ORDER BY leftAt DESC, rowid DESC LIMIT 50`, player.id)
       .map(r => ({ ...r, modelName: modelOf(r).name }));
     return ok(res, { list });
