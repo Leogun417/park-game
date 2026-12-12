@@ -8,14 +8,14 @@ export function createItemEffects(services: Pick<GameServices,
   | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
-  | 'settleToWallet' | 'ticketPenalty' | 'trimHistory' | 'uid'
+  | 'purgeExpiredCars' | 'settleToWallet' | 'ticketPenalty' | 'trimHistory' | 'uid'
 >) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
     CONE_HOST_CD_MS, INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS, REPORT_BIG_FISH_MS,
     SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, db, fail, fleetEconomyIndex,
     itemPriceForPlayer, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
-    recordParkingHistory, releaseCar, requireUser, sendSse, settleToWallet, ticketPenalty, trimHistory, uid
+    recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, ticketPenalty, trimHistory, uid
   } = services;
 
   function getActiveCarEffect(carId: string, time: number) {
@@ -87,12 +87,13 @@ export function createItemEffects(services: Pick<GameServices,
     const targetId = String(b.targetId || '');
     const extra = (b.extra && typeof b.extra === 'object') ? b.extra : {};
     const time = Date.now();
+    purgeExpiredCars(time);
     const inv = db.get('SELECT qty, lastPaidPrice FROM player_items WHERE playerId = ? AND itemId = ?', player.id, itemId);
     if (!inv || inv.qty <= 0) return fail(res, 400, '背包中没有「' + item.name + '」');
 
     if (itemId === 'insure' || itemId === 'shield') {
       const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', targetId, player.id);
-      if (!car || !car.parkedSlotId) return fail(res, 400, '请选择一辆正在好友车场停放的自家车辆');
+      if (!car?.parkingId || b.parkingId !== car.parkingId) return fail(res, 409, '停放状态已变化，请刷新');
       const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
       if (!slot || slot.playerId === player.id) return fail(res, 400, '自家车位不会挨贴条，无需使用该道具');
       const parkedMs = Math.max(0, time - car.parkedAt);
@@ -164,7 +165,7 @@ export function createItemEffects(services: Pick<GameServices,
       if (!slot) return fail(res, 400, '车位不存在');
       if (slot.playerId === player.id) return fail(res, 400, '自家车位请直接贴条');
       const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
-      if (!car) return fail(res, 409, '车位上没有车辆');
+      if (!car?.parkingId || b.parkingId !== car.parkingId) return fail(res, 409, '停放状态已变化，请刷新');
       if (car.playerId === player.id) return fail(res, 400, '不能举报自己的车');
       const parkedMs = time - car.parkedAt;
       if (parkedMs < BOUNTY_MIN_PARKED_MS) {

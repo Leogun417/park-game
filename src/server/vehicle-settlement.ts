@@ -7,7 +7,8 @@ export function createVehicleSettlement(services: Pick<GameServices,
   const { CAP_MINUTES, LEDGER_MAX_ROWS, carsWithContext, db, modelOf, parkingIncomeAt, pushLedger, recordParkingHistory, sendSse, trimHistory, uid } = services;
 
   function settleCar(car: CarRow, time: number) {
-    const delta = Math.floor((time - car.lastSettleAt) / 60000);
+    const cutoff = car.expiresAt > 0 ? Math.min(time, car.expiresAt) : time;
+    const delta = Math.floor((cutoff - car.lastSettleAt) / 60000);
     const minutes = Math.min(delta, CAP_MINUTES - car.settledMinutes);
     if (minutes <= 0) return 0;
 
@@ -35,6 +36,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
 
   function settle(playerIds: ReadonlySet<string> | undefined = undefined) {
     const time = Date.now();
+    purgeExpiredCars(time);
     const changes = db.transaction(() => {
       const totals = new Map<string, number>();
       for (const car of db.all<CarRow>(`SELECT * FROM cars WHERE parkedSlotId IS NOT NULL
@@ -52,7 +54,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
   }
 
   function releaseCar(carId: string) {
-    db.run(`UPDATE cars SET parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+    db.run(`UPDATE cars SET parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
       settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
     db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
   }
@@ -60,7 +62,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
   function movement<Reason extends string>(slot: SlotRow, car: CarRow, direction: MovementEvent<CarModel>['direction'], reason: Reason) {
     return {
       type: 'movement' as const, id: uid('move'), direction, reason, slotId: slot.id, slotIndex: slot.index,
-      lotOwnerId: slot.playerId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
+      lotOwnerId: slot.playerId, parkingId: car.parkingId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
     };
   }
 
@@ -74,9 +76,9 @@ export function createVehicleSettlement(services: Pick<GameServices,
         let moveEvent: MovementEvent<CarModel> | null = null;
         if (car.parkedSlotId) {
           const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
-          income = settleToWallet(car, now);
+          income = settleToWallet(car, car.expiresAt);
           if (slot && slot.playerId !== car.playerId) {
-            recordParkingHistory(slot, car, car.ownerUsername || '好友', now, income, 0, 'admin');
+            recordParkingHistory(slot, car, car.ownerUsername || '好友', car.expiresAt, income, 0, 'admin');
           }
           if (slot) moveEvent = { ...movement(slot, car, 'out', 'expired'), by: '系统' };
         }

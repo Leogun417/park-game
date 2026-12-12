@@ -344,3 +344,35 @@ test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t
     assert.equal(db.get('SELECT count(*) AS n FROM report_pool_days').n, 0);
   } finally { db.close(); }
 });
+
+test('版本 10 在停车辆补发唯一身份，重启保持身份、余额和凭据', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const previous = openStore(dir);
+  try {
+    previous.run('DROP INDEX cars_parking_id');
+    previous.run('ALTER TABLE cars DROP COLUMN parkingId');
+    previous.run('PRAGMA user_version = 10');
+  } finally {
+    previous.close();
+  }
+  let first;
+  for (let restart = 0; restart < 2; restart++) {
+    const store = openStore(dir);
+    try {
+      const car = store.get("SELECT * FROM cars WHERE id = 'car_a'");
+      assert.ok(car.parkingId);
+      if (restart === 0) first = car.parkingId;
+      assert.equal(car.parkingId, first);
+      assert.equal(car.parkedSlotId, 'slot_b');
+      assert.equal(car.accruedCoin, 58);
+      assert.equal(store.get("SELECT parkingId FROM cars WHERE id = 'car_b'").parkingId, null);
+      assert.equal(store.get("SELECT coins FROM players WHERE id = 'p_a'").coins, 101);
+      assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
+      assert.equal(store.get('SELECT amount FROM ledger').amount, 58);
+      assert.equal(store.get('PRAGMA user_version').user_version, 11);
+    } finally {
+      store.close();
+    }
+  }
+});

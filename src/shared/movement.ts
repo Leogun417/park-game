@@ -6,6 +6,7 @@ export interface MovementEvent<Model> {
   slotId: string;
   slotIndex: number;
   lotOwnerId: string;
+  parkingId: string | null;
   carId: string;
   carOwnerId: string;
   model: Model;

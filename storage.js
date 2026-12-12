@@ -288,6 +288,16 @@ function openStore(dir) {
           CHECK(opening + added + subsidy = paid + closing)
         ) STRICT;
       `);
+      function upgradeParking() {
+        if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'parkingId')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN parkingId TEXT');
+        }
+        db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
+        connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
+        connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt)');
+        connection.exec('PRAGMA user_version = 11');
+      }
+      if (version >= 10) return upgradeParking();
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -299,7 +309,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt); PRAGMA user_version = 11');
+        upgradeParking();
         return;
       }
       if (version < 2) {
@@ -361,7 +371,7 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
-      connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt); PRAGMA user_version = 11');
+      upgradeParking();
     });
     return db;
   } catch (error) {

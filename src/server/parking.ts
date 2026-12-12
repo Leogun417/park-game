@@ -16,6 +16,8 @@ interface PlayerRow {
 }
 
 interface ParkingInput {
+  parkingId?: unknown;
+  parkingIds?: unknown;
   carId?: unknown;
   slotId?: unknown;
   message?: unknown;
@@ -34,6 +36,7 @@ interface Movement {
   slotId: string;
   slotIndex: number;
   lotOwnerId: string;
+  parkingId: string | null;
   carId: string;
   carOwnerId: string;
   model: CarModel;
@@ -156,28 +159,31 @@ export function createParkingActions({
     const isHotspot = !self && isHotspotHost(slot.playerId, time);
     const isPrime = !self && slot.index === PRIME_SLOT_INDEX;
     const factor = self ? 0 : parkingBoostBps(slotMultiplier(isHotspot, isPrime), bonusPct);
+    const parkingId = uid('park');
     const msg = String(input.message || '').trim().slice(0, 40);
     db.transaction(() => {
-      db.run(`UPDATE cars SET parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
+      db.run(`UPDATE cars SET parkingId = ?, parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
         accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ? WHERE id = ?`,
-      slot.id, time, time, factor, slot.id, time, car.id);
+      parkingId, slot.id, time, time, factor, slot.id, time, car.id);
       if (!self && msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)',
           uid('m'), player.id, slot.playerId, '【借停】' + msg, time);
         trimHistory('messages', limits.messagesMaxRows);
       }
     });
-    const event = { ...movement(slot, car, 'in', 'park'), by: player.username, message: !self ? msg : '' };
+    const event = { ...movement(slot, { ...car, parkingId }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
-    return { self, isHotspot, isPrime, factor, event };
+    return { parkingId, self, isHotspot, isPrime, factor, event };
   }
 
   function unpark(player: PlayerRow, input: ParkingInput) {
+    const time = Date.now();
+    purgeExpiredCars(time);
     const result = db.transaction(() => {
       const car = db.get<CarRow>('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(input.carId || ''), player.id);
-      if (!car?.parkedSlotId) reject(409, '找不到这辆正在停放的车');
+      if (!car?.parkedSlotId || !car.parkingId || input.parkingId !== car.parkingId) reject(409, '停放状态已变化，请刷新');
       if (input.slotId && input.slotId !== car.parkedSlotId) reject(409, '车辆位置已变化，请刷新');
-      const returned = unparkCar(car, Date.now(), player.username);
+      const returned = unparkCar(car, time, player.username);
       if (returned.income) trimHistory('ledger', limits.ledgerMaxRows);
       return returned;
     });
@@ -185,10 +191,15 @@ export function createParkingActions({
     return result;
   }
 
-  function unparkAll(player: PlayerRow) {
+  function unparkAll(player: PlayerRow, input: ParkingInput) {
+    const time = Date.now();
+    purgeExpiredCars(time);
     const result = db.transaction(() => {
-      const time = Date.now();
       const cars = db.all<CarRow>('SELECT * FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id);
+      const ids = input.parkingIds;
+      if (!Array.isArray(ids) || ids.length !== cars.length || cars.some(car => !car.parkingId || !ids.includes(car.parkingId))) {
+        reject(409, '停放状态已变化，请刷新');
+      }
       const events: ReturnType<typeof unparkCar>['event'][] = [];
       let income = 0;
       for (const car of cars) {
@@ -205,13 +216,14 @@ export function createParkingActions({
   }
 
   function ticket(player: PlayerRow, input: ParkingInput) {
+    const time = Date.now();
+    purgeExpiredCars(time);
     const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', String(input.slotId || ''));
     if (!slot) reject(400, '车位不存在');
     if (slot.playerId !== player.id) reject(403, '只能贴自己车位的条');
     const car = db.get<CarRow>('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
-    if (!car || (input.carId && input.carId !== car.id)) reject(409, '车位上的车辆已变化');
+    if (!car?.parkingId || input.parkingId !== car.parkingId || input.carId !== car.id) reject(409, '停放状态已变化，请刷新');
     if (car.playerId === player.id) reject(400, '自己的车可以直接取回');
-    const time = Date.now();
     const activeEffect = getActiveCarEffect(car.id, time);
     if (activeEffect?.effectType === 'SHIELD_ACTIVE') {
       const leftMin = Math.max(1, Math.ceil((activeEffect.expiresAt - time) / MINUTE_MS));
@@ -296,13 +308,14 @@ export function createParkingActions({
 
   // 满 3 小时可举报：3–6h 充公折算 50%→100%，6h+ 全额且享 1.15×→1.50× 养鱼贡献权重；免费举报冷却 30 分钟
   function report(player: PlayerRow, input: ParkingInput) {
+    const time = Date.now();
+    purgeExpiredCars(time);
     const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', String(input.slotId || ''));
     if (!slot) reject(400, '车位不存在');
     if (slot.playerId === player.id) reject(400, '自家车位请直接贴条');
     const car = db.get<CarRow>('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
-    if (!car || (input.carId && input.carId !== car.id)) reject(409, '车位上的车辆已变化');
+    if (!car?.parkingId || input.parkingId !== car.parkingId || input.carId !== car.id) reject(409, '停放状态已变化，请刷新');
     if (car.playerId === player.id) reject(400, '不能举报自己的车');
-    const time = Date.now();
     const parkedMs = time - car.parkedAt;
     const isPrime = slot.index === PRIME_SLOT_INDEX;
     const carModel = modelOf(car);
