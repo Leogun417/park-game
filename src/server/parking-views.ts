@@ -1,4 +1,4 @@
-import { daylightMinutes, enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, daylightMinutes, enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
@@ -125,6 +125,8 @@ export function createParkingViews(services: Pick<GameServices,
     const time = Date.now();
     const reporterIndex = viewerId ? services.fleetEconomyIndex(viewerId,
       db.get('SELECT maxActiveCars FROM players WHERE id = ?', viewerId)?.maxActiveCars || 2) : undefined;
+    const bountyPrice = viewerId ? db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
+      WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, viewerId)?.price : undefined;
     const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
     const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
@@ -154,10 +156,13 @@ export function createParkingViews(services: Pick<GameServices,
       .map(slot => {
         const car = parked.get(slot.id) || null;
         if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
+          bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !activeShields.has(car.id) ? bountyPrice : undefined,
           ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
           insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
         });
         if (car) {
+          const bounty = car.ticketPenalty?.bounty;
+          if (bounty && estimate) bounty.estimatedDividendDelta = estimate(bounty.poolBasis, bounty.poolCredit);
           const q = car.ticketPenalty?.report;
           if (q && Math.max(car.hiddenUntil || 0, car.driftUntil) > time) q.reportable = false;
           if (q?.reportable && estimate && viewerId !== car.playerId && viewerId !== slot.ownerId) {
@@ -269,7 +274,7 @@ export function createParkingViews(services: Pick<GameServices,
         reportBigFishBonusStart: REPORT_BIG_FISH_BONUS_START,
         reportBigFishBonusMax: REPORT_BIG_FISH_BONUS_MAX,
         bountyMinMinutes: Math.round(BOUNTY_MIN_PARKED_MS / 60000),
-        bountyInformantRate: BOUNTY_INFORMANT_SHARE
+        bountyEarlyRate: BOUNTY_EARLY_RATE, bountyInformantRate: BOUNTY_INFORMANT_SHARE
       }
     });
   }

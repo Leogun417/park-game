@@ -628,7 +628,9 @@ test('同车重停后旧页面的取车、执法和加急单均不能操作新�
   assert.equal(lots.reportCooldownUntil, 0);
   assert.equal(lots.slots.find(s => s.id === slotId).car.parkingId, next.parkingId);
   assert.equal((await request('cars', a.token)).cars[0].parkingId, next.parkingId);
-  await request('items/use', c.token, { itemId: 'bounty', targetId: slotId, parkingId: next.parkingId });
+  const penalty = lots.slots.find(s => s.id === slotId).car.ticketPenalty;
+  await request('items/use', c.token, { itemId: 'bounty', targetId: slotId, parkingId: next.parkingId,
+    reportStage: penalty.report.stage, bountyPrice: penalty.bounty.paidPrice });
   await request('park', c.token, { slotId, carId: (await request('cars', c.token)).cars[0].id });
   await request('ticket', b.token, { ...target, parkingId: next.parkingId }, 409);
 });

@@ -36,7 +36,8 @@ export const REPORT_BIG_FISH_BONUS_MAX = 1.65;
 export const REPORT_COOLDOWN_MINUTES = 30;
 export const REPORT_FAIL_COOLDOWN_MINUTES = 25;
 export const BOUNTY_MIN_MINUTES = 180;
-export const BOUNTY_INFORMANT_RATE = 0.50;
+export const BOUNTY_INFORMANT_RATE = 0.50; // 大肥鱼
+export const BOUNTY_EARLY_RATE = 0.35;
 
 export function slotMultiplier(isHotspot: boolean, isPrime: boolean): number {
   return (isHotspot ? HOTSPOT_MULTIPLIER : 1) * (isPrime ? PRIME_SLOT_MULTIPLIER : 1);
@@ -161,6 +162,7 @@ interface EnforcementParams {
   parkedMs: number; inc8h: number; fine8h: number; boostBps: number; style?: string;
   driftUsed?: boolean;
   reporterIndex?: number;
+  bountyPrice?: number;
   insured?: boolean; income?: number; isPrime?: boolean;
   /** 白天权重的整数分子，0 为深夜，60 为白天。 */
   lightMinutes?: number;
@@ -231,10 +233,21 @@ export function enforcementQuote(params: EnforcementParams) {
     ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
       Math.round(quote.creditMultiplier * denominator), denominator)
   };
+  const bountyFine = charge(penalty.amount, income, 'bystander', overtime, params);
+  const paidPrice = params.bountyPrice;
+  function bountyQuote(price: number) {
+    const feeCap = quote.isBigFish ? price * 3 : Math.floor(price * 12 / 10);
+    const feePercent = Math.round((quote.isBigFish ? BOUNTY_INFORMANT_RATE : BOUNTY_EARLY_RATE) * 100);
+    const informantFee = Math.min(feeCap, Math.floor(bountyFine * feePercent / 100));
+    const poolBasis = reportPoolBasis(bountyFine, informantFee);
+    const poolCredit = Math.round(poolBasis * Math.round(quote.creditMultiplier * denominator) / denominator);
+    return { paidPrice: price, feePercent, feeCap, informantFee, poolBasis, poolCredit, estimatedDividendDelta: 0 };
+  }
   return {
     ...penalty, insured, report,
+    bounty: minutes >= BOUNTY_MIN_MINUTES && paidPrice !== undefined ? bountyQuote(paidPrice) : null,
     hostFine: charge(penalty.amount, income, 'host', overtime, params),
-    bountyFine: charge(penalty.amount, income, 'bystander', overtime, params)
+    bountyFine
   };
 }
 

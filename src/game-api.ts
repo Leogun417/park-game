@@ -99,6 +99,7 @@ export interface TicketRule {
   reportBigFishBonusStart?: number;
   reportBigFishBonusMax?: number;
   bountyMinMinutes?: number;
+  bountyEarlyRate?: number;
   bountyInformantRate?: number;
 }
 
@@ -233,6 +234,8 @@ export interface ApiResponses {
     shieldExpiresAt?: number;
     consolation?: number;
     informantFee?: number;
+    poolCredit?: number;
+    fine?: number;
     event?: MovementEvent<CarModel>;
   };
   '/api/slots/unlock': { fee: number; coins: number };

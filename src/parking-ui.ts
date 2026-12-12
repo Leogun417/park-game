@@ -8,8 +8,8 @@ import type { MovementEvent } from './shared/movement.js';
 import {
   BOOST_BPS, MINUTE_MS, CAP_MINUTES, OVERTIME_CAP_MINUTES,
   PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
-  TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE, BOUNTY_MIN_MINUTES,
-  BOUNTY_INFORMANT_RATE, REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
+  TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE,
+  REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
   holdIncentiveQuote, incomeCurveForStyle, incomeCurveRates, parkingHourlyRateAt,
   parkingIncomeAt, daylightMinutes, enforcementQuote, reportThresholds, safeParkMinutes, ticketHostReward
 } from './shared/economy.js';
@@ -639,6 +639,20 @@ export function createParkingUi({
       (q.failureFine ? '普通失败 ' + Number((q.failureRate * 100).toFixed(2)) + '%，扣 ' + q.failureFine.toLocaleString('zh-CN') + ' 金币，冷却 25 分钟。车主获一半（向下取整），余数入池。符合条件时车辆隐匿 60 分钟，每次停放最多两次，同一举报人对同一车主 24 小时限一次。' : '普通失败 0%。');
   }
 
+  function bountyDescription(penalty: TicketPenalty) {
+    const { bounty, report, insured, bountyFine } = penalty;
+    if (!bounty) return '';
+    const fmt = (n: number) => n.toLocaleString('zh-CN');
+    const net = bounty.informantFee - bounty.paidPrice;
+    return '📸 随手拍 · ' + (report.isBigFish ? '大肥鱼 ' : '早报 ') + bounty.feePercent + '%' +
+      ' · 本张购价 ' + fmt(bounty.paidPrice) + '，线人费上限 ' + fmt(bounty.feeCap) +
+      '。路人罚金倍率 ' + Number((report.nightMultiplier * 100).toFixed(2)) + '%' + (insured ? '，已计保险' : '') +
+      '，预计实扣 ' + fmt(bountyFine) + '，线人费 +' + fmt(bounty.informantFee) +
+      (net < 0 ? '，预计亏损 ' + fmt(-net) : '，预计净赚 ' + fmt(net)) + '。' +
+      (report.isBigFish ? '贡献 +' + fmt(bounty.poolCredit) + '，预计分红增量 ' + fmt(bounty.estimatedDividendDelta) + '（以次日结算为准）。' : '无分红贡献。') +
+      '跳过冷却、隐匿和甩尾。若触发暗盾会消耗本单，只领安慰金。';
+  }
+
   async function refreshVehicleDetail() {
     clearTimeout(detailTimer);
     const current = vehicleDetail;
@@ -660,11 +674,14 @@ export function createParkingUi({
         if (reportText && fresh) {
           const blocked = Boolean(slot.car.activeShield && slot.car.activeShield.expiresAt > Date.now());
           const stage = fresh.stage + ':' + fresh.reportable + ':' + blocked;
-          if (reportText.dataset.stage !== stage) {
+          const bountyText = $('#bounty-description');
+          const price = slot.car.ticketPenalty?.bounty?.paidPrice;
+          if (reportText.dataset.stage !== stage || bountyText?.dataset.price !== price?.toString()) {
             openVehicleDetails(slot);
-            toast('举报阶段或保护状态已变化，请重新确认报价');
+            toast('举报阶段、保护状态或库存已变化，请重新确认报价');
             return;
           }
+          if (bountyText && slot.car.ticketPenalty) bountyText.textContent = bountyDescription(slot.car.ticketPenalty);
           reportText.textContent = reportDescription(fresh, slot.car.hiddenUntil, slot.car.driftUntil);
         }
         const next = slot.car.ticketPenalty?.refreshInMs;
@@ -797,16 +814,12 @@ export function createParkingUi({
     } else {
       const quote = car.ticketPenalty?.report;
       if (!quote) { scheduleRefresh(true); return; }
-      const bountyMinMs = (ticketRule?.bountyMinMinutes ?? BOUNTY_MIN_MINUTES) * MINUTE_MS;
       const repCdLeftMin = Math.max(0, Math.ceil((view().reportCooldownUntil - now) / MINUTE_MS));
-      const bounty = shopItem('bounty');
-      if (bounty && bounty.qty > 0 && parkedMs >= bountyMinMs) {
-        const estBase = car.ticketPenalty?.bountyFine || 0;
-        const rate = ticketRule?.bountyInformantRate ?? BOUNTY_INFORMANT_RATE;
-        const feeCap = bounty.nextPaidPrice * 3;
-        const estFee = Math.min(Math.floor(estBase * rate), feeCap);
-        itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 本张购价 ' + bounty.nextPaidPrice.toLocaleString('zh-CN') + ' · 线人费上限 ' + feeCap.toLocaleString('zh-CN') + ' · 100%必成 · 无视冷却，违停险仍减罚 · 现拿' + Math.round(rate * 100) + '%）</span>' +
-          '<button type="button" class="btn primary" id="use-bounty-btn">加急抓捕（预计线人费 +' + estFee.toLocaleString('zh-CN') + '）</button></div>';
+      const bounty = car.ticketPenalty?.bounty;
+      if (bounty && car.ticketPenalty) {
+        itemBar = '<div class="detail-item-bar"><span id="bounty-description" data-price="' + bounty.paidPrice + '">' +
+          bountyDescription(car.ticketPenalty) + '</span>' +
+          '<button type="button" class="btn primary" id="use-bounty-btn">确认消耗一张随手拍</button></div>';
       }
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +
         '<p id="report-description" data-stage="' + quote.stage + ':' + quote.reportable + ':false">' + reportDescription(quote, car.hiddenUntil, car.driftUntil) + '</p>' +
@@ -858,16 +871,20 @@ export function createParkingUi({
     if (useBountyBtn) useBountyBtn.onclick = async () => {
       useBountyBtn.disabled = true;
       try {
-        const d = await api('/api/items/use', { method: 'POST', body: { parkingId, itemId: 'bounty', targetId: slot.id } });
+        const d = await api('/api/items/use', { method: 'POST', body: {
+          parkingId, itemId: 'bounty', targetId: slot.id, reportStage: car.ticketPenalty?.report.stage,
+          bountyPrice: car.ticketPenalty?.bounty?.paidPrice
+        } });
         if (d.shielded) {
           closeModal();
           toast('对方亮出【你知道我爸是谁吗】免疫随手拍并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN'));
           scheduleRefresh();
         } else {
-          toast('📸 随手拍全额拿下！现场线人费 +' + (d.informantFee || 0).toLocaleString('zh-CN') + ' 金币');
+          toast('📸 随手拍实扣 ' + d.fine?.toLocaleString('zh-CN') + '，线人费 +' +
+            d.informantFee?.toLocaleString('zh-CN') + '，分红贡献 +' + d.poolCredit?.toLocaleString('zh-CN'));
           if (d.event) finishMovement(d.event);
         }
-      } catch (err) { useBountyBtn.disabled = false; actionFailed(err); }
+      } catch (err) { useBountyBtn.disabled = false; actionFailed(err); void refreshVehicleDetail(); }
     };
 
     const reportBtn = $<HTMLButtonElement>('#report-confirm');

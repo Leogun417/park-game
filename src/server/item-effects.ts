@@ -1,18 +1,17 @@
-import { reportPoolBasis } from '../shared/report-pool';
-import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote } from '../shared/economy';
+import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
 import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
 export function createItemEffects(services: Pick<GameServices,
-  'BOUNTY_INFORMANT_SHARE' | 'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'CONE_DURATION_MS' | 'CONE_FREE_KICK_MS'
-  | 'CONE_HOST_CD_MS' | 'INSURE_MAX_AGE_MS' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS' | 'REPORT_BIG_FISH_MS'
+  'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'CONE_DURATION_MS' | 'CONE_FREE_KICK_MS'
+  | 'CONE_HOST_CD_MS' | 'INSURE_MAX_AGE_MS' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS'
   | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
   | 'purgeExpiredCars' | 'settleToWallet' | 'trimHistory' | 'uid'
 >) {
   const {
-    BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
-    CONE_HOST_CD_MS, INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS, REPORT_BIG_FISH_MS,
+    BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
+    CONE_HOST_CD_MS, INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS,
     SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, db, fail, fleetEconomyIndex,
     itemPriceForPlayer, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
     recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, trimHistory, uid
@@ -158,6 +157,7 @@ export function createItemEffects(services: Pick<GameServices,
       const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
       if (!car?.parkingId || b.parkingId !== car.parkingId) return fail(res, 409, '停放状态已变化，请刷新');
       if (car.playerId === player.id) return fail(res, 400, '不能举报自己的车');
+      if (car.playerId === slot.playerId) return fail(res, 400, '自家车位不接受举报');
       const parkedMs = time - car.parkedAt;
       if (parkedMs < BOUNTY_MIN_PARKED_MS) {
         const minH = Math.round(BOUNTY_MIN_PARKED_MS / 3600000);
@@ -169,24 +169,25 @@ export function createItemEffects(services: Pick<GameServices,
         const leftMin = Math.max(1, Math.ceil((existingEffect.expiresAt - time) / MINUTE_MS));
         return fail(res, 409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫举报（还剩约 ' + leftMin + ' 分钟满 8h）');
       }
-      const isBigFish = parkedMs >= REPORT_BIG_FISH_MS;
+      const isPrime = slot.index === PRIME_SLOT_INDEX;
+      const stage = reportQuote(0, parkedMs, { style: modelOf(car).style, isPrime }).stage;
+      if (b.reportStage !== stage) return fail(res, 409, '随手拍阶段已变化，请重新确认报价');
       const result = db.transaction(() => {
         const paidRef = db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
           WHERE playerId = ? AND itemId = 'bounty' AND qty > 0 AND json_array_length(bountyPrices) = qty`, player.id)?.price;
-        if (paidRef == null) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
+        if (paidRef == null || paidRef !== b.bountyPrice) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
         db.run(`UPDATE player_items SET qty = qty - 1, bountyPrices = json_remove(bountyPrices, '$[0]')
           WHERE playerId = ? AND itemId = 'bounty'`, player.id);
         const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
-        const { bountyFine: amount, insured, report: quote } = enforcementQuote({
-          ...modelOf(car), parkedMs, lightMinutes: daylightMinutes(time), isPrime: slot.index === PRIME_SLOT_INDEX, boostBps: car.factor, income,
+        const { bountyFine: amount, insured, report: { isBigFish }, bounty } = enforcementQuote({
+          ...modelOf(car), parkedMs, bountyPrice: paidRef, lightMinutes: daylightMinutes(time), isPrime, boostBps: car.factor, income,
           insured: existingEffect?.effectType === 'INSURE'
         });
         const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
-        const informantFee = Math.min(Math.floor(amount * BOUNTY_INFORMANT_SHARE), Math.round(paidRef * 3));
-        const poolBasis = reportPoolBasis(amount, informantFee);
-        const poolCredit = isBigFish ? Math.round(poolBasis * quote.creditMultiplier) : 0;
+        if (!bounty) throw new Error('随手拍报价缺失');
+        const { informantFee, poolBasis, poolCredit } = bounty;
         if (amount > 0) {
           db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
           pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);
@@ -204,7 +205,7 @@ export function createItemEffects(services: Pick<GameServices,
         db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
           uid('rb'), player.id, car.playerId, slot.playerId, slot.id, time, poolBasis, poolCredit);
         trimHistory('ledger', LEDGER_MAX_ROWS);
-        return { shielded: false as const, fine: amount, informantFee, insured, income, isBigFish, poolCredit };
+        return { shielded: false as const, fine: amount, paidPrice: paidRef, feeCap: bounty.feeCap, informantFee, poolBasis, poolCredit, insured, income, isBigFish };
       });
       if (result.shielded) {
         sendSse({ type: 'refresh' });

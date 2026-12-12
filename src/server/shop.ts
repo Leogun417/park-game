@@ -12,7 +12,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
-    summary: '停满 3 小时即可抓捕，100% 必成且无视一切举报冷却；跳过早报罚金折算按 100% 全额罚金执法，当场现赚 50% 线人费（封顶 3× 购价），剩余进入次日全员分红池。'
+    summary: '停满 3 小时可用，跳过免费冷却、隐匿、甩尾和早报折算。早报拿实扣的 35%，上限为购价的 1.2 倍，无分红贡献。大肥鱼拿 50%，上限为购价的 3 倍，可计贡献。保险、夜班和止损仍生效。公开盾拦截不扣单，暗盾触发消耗一张，只领安慰金。'
   },
   {
     id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,
