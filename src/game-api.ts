@@ -1,3 +1,4 @@
+import type { enforcementQuote } from './shared/economy.js';
 import type { MovementEvent } from './shared/movement.js';
 import type { CarModel, FleetExpansion, FleetPlayer, OwnedCar } from './garage.js';
 import type { ShopState } from './item-shop.js';
@@ -22,6 +23,7 @@ export interface GameCar extends OwnedCar {
   accruedCoin: number;
   boostBps: number;
   createdAt: number;
+  parkingId: string | null;
   parkedSlotId: string | null;
   parkedAtOwnerId?: string | null;
   parkedAtOwner: string;
@@ -32,18 +34,12 @@ export interface GameCar extends OwnedCar {
   activeShield?: { expiresAt: number } | null;
 }
 
-export interface TicketPenalty {
-  amount: number;
-  refreshInMs: number | null;
-  inSafeWindow: boolean;
-  safeLeftMs: number;
-  isOvertime: boolean;
-}
+export type TicketPenalty = ReturnType<typeof enforcementQuote>;
 
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
-  car: (Pick<GameCar, 'id' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
-    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'activeShield'>> &
+  car: (Pick<GameCar, 'id' | 'valetAt' | 'parkingId' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
+    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'hiddenUntil' | 'activeShield'>> &
     Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
 }
 
@@ -62,6 +58,15 @@ interface RankedPlayer {
   coins: number;
   asset: number;
   bestModel: string;
+}
+
+interface PoolSummary {
+  opening: number;
+  added: number;
+  released: number;
+  subsidy: number;
+  paid: number;
+  closing: number;
 }
 
 interface RankedReporter {
@@ -169,6 +174,8 @@ export interface ApiResponses {
     reports: RankedReporter[];
     todayReports: RankedReporter[];
     todayPool: number;
+    todayPoolSummary: PoolSummary;
+    yesterdayPoolSummary: PoolSummary | null;
     myReportsToday: number;
     reportDailyLimit: number | null;
   };
@@ -180,11 +187,15 @@ export interface ApiResponses {
   }>;
   '/api/parking-history': List<ParkingHistoryEntry>;
   '/api/shop': ShopState;
-  '/api/park': { self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
+  '/api/park': { valetAt: number; parkingId: string; self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
   '/api/report': {
     failed?: boolean;
+    failureFine?: number;
+    compensation?: number;
+    poolDeposit?: number;
+    hiddenUntil?: number;
     message?: string;
     successRate?: number;
     shielded: boolean;
@@ -227,6 +238,7 @@ export interface ApiResponses {
   '/api/cars/sell': { coins: number; refund: number; modelName: string };
   '/api/pokedex/claim': { coins: number; reward: number; claimedCounts: number[]; pokedexClaimed: number[]; highestTitle: string; bonusPct: number };
   '/api/me/expand-fleet': { coins: number; maxActiveCars: number; nextExpansion: FleetExpansion | null };
+  '/api/shop/claim': { itemName: string };
   '/api/shop/buy': { coins: number; price: number; qty: number; itemName: string };
 }
 

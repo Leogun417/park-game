@@ -1,4 +1,4 @@
-import type { parkingFine, parkingIncomeAt, slotMultiplier } from '../shared/economy';
+import type { enforcementQuote, parkingIncomeAt, slotMultiplier } from '../shared/economy';
 import type { MovementEvent } from '../shared/movement';
 
 type SqlValue = string | number | null | Uint8Array;
@@ -16,6 +16,9 @@ export interface CarRow {
   id: string;
   playerId: string;
   modelId: string;
+  hiddenUntil?: number;
+  valetAt: number;
+  parkingId: string | null;
   parkedSlotId: string | null;
   parkedAt: number;
   lastSettleAt: number;
@@ -55,6 +58,8 @@ export interface PlayerRow {
   lastLoginAt: number;
   lastSeenAt: number;
   nicknameChangedAt: number;
+  valetDay: string;
+  valetUsed: number;
   dailyTicketDay: string;
   dailyTicketCount: number;
   unlockedModels: string;
@@ -102,8 +107,10 @@ export interface Response {
 export type RequestBody = Record<string, unknown>;
 type Expansion = { next: number; price: number };
 type ParkingOwner = { id: string; username: string; parkName: string; displayParkName: string };
-type TicketPenalty = ReturnType<typeof parkingFine>;
+type TicketPenalty = ReturnType<typeof enforcementQuote>;
 type CarView = Pick<CarRow, 'id' | 'playerId' | 'modelId' | 'parkedAt'> & {
+  boostBps: number;
+  hiddenUntil?: number;
   ticketPenalty?: TicketPenalty;
   myEffect?: { type: string; expiresAt: number } | null;
   activeShield?: { expiresAt: number } | null;
@@ -151,7 +158,6 @@ export interface GameServices {
   REPORT_FAIL_COOLDOWN_MS: number;
   REPORT_MIN_PARKED: number;
   REPORT_POOL_FLOOR: number;
-  REPORT_POOL_RETURN_RATE: number;
   SAFE_PARK_MINUTES: number;
   SELL_REFUND_RATE: number;
   SHIELD_MAX_AGE_MS: number;
@@ -194,7 +200,7 @@ export interface GameServices {
   pushLedger(playerId: string, type: string, amount: number, ref: string | null, time: number, counterparty?: string | null): void;
   readBody(req: Request): Promise<RequestBody>;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
-  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string, skipTrim?: boolean): void;
+  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string, skipTrim?: boolean, valetFee?: number): void;
   releaseCar(carId: string): void;
   renamePlayerAccount(player: Pick<PlayerRow, 'id' | 'username' | 'pinSalt'>, username: string, options: { consumeSelfQuota: boolean; time: number }): void;
   requireAdmin(req: Request, url: URL, res: Response): object | undefined;
@@ -204,7 +210,6 @@ export interface GameServices {
   settle(playerIds?: ReadonlySet<string>): void;
   settleToWallet(car: CarRow, time: number): number;
   slotMultiplier: typeof slotMultiplier;
-  ticketPenalty(car: Pick<CarRow, 'modelId' | 'parkedAt'> | CarView, time: number): TicketPenalty;
   trimHistory(table: string, maxRows: number): void;
   uid(prefix: string): string;
 }

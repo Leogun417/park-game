@@ -1,13 +1,21 @@
+import { valetFee } from '../shared/valet';
 import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
+export function clearParking(db: GameServices['db'], carId: string) {
+  db.run(`UPDATE cars SET valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+    settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
+  db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
+}
+
 export function createVehicleSettlement(services: Pick<GameServices,
-  'CAP_MINUTES' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'db' | 'modelOf' | 'parkingIncomeAt' | 'pushLedger' | 'recordParkingHistory' | 'sendSse' | 'trimHistory' | 'uid'
+  'recordExitCooldown' | 'CAP_MINUTES' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'db' | 'modelOf' | 'parkingIncomeAt' | 'pushLedger' | 'recordParkingHistory' | 'sendSse' | 'trimHistory' | 'uid'
 >) {
-  const { CAP_MINUTES, LEDGER_MAX_ROWS, carsWithContext, db, modelOf, parkingIncomeAt, pushLedger, recordParkingHistory, sendSse, trimHistory, uid } = services;
+  const { recordExitCooldown, CAP_MINUTES, LEDGER_MAX_ROWS, carsWithContext, db, modelOf, parkingIncomeAt, pushLedger, recordParkingHistory, sendSse, trimHistory, uid } = services;
 
   function settleCar(car: CarRow, time: number) {
-    const delta = Math.floor((time - car.lastSettleAt) / 60000);
+    const cutoff = Math.min(time, car.expiresAt || Infinity, car.valetAt || Infinity);
+    const delta = Math.floor((cutoff - car.lastSettleAt) / 60000);
     const minutes = Math.min(delta, CAP_MINUTES - car.settledMinutes);
     if (minutes <= 0) return 0;
 
@@ -35,6 +43,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
 
   function settle(playerIds: ReadonlySet<string> | undefined = undefined) {
     const time = Date.now();
+    purgeExpiredCars(time);
     const changes = db.transaction(() => {
       const totals = new Map<string, number>();
       for (const car of db.all<CarRow>(`SELECT * FROM cars WHERE parkedSlotId IS NOT NULL
@@ -51,22 +60,22 @@ export function createVehicleSettlement(services: Pick<GameServices,
     }
   }
 
-  function releaseCar(carId: string) {
-    db.run(`UPDATE cars SET parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
-      settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
-    db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
-  }
+  const releaseCar = (carId: string) => clearParking(db, carId);
 
   function movement<Reason extends string>(slot: SlotRow, car: CarRow, direction: MovementEvent<CarModel>['direction'], reason: Reason) {
     return {
       type: 'movement' as const, id: uid('move'), direction, reason, slotId: slot.id, slotIndex: slot.index,
-      lotOwnerId: slot.playerId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
+      lotOwnerId: slot.playerId, valetAt: car.valetAt, parkingId: car.parkingId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
     };
   }
 
   function purgeExpiredCars(now = Date.now()) {
-    const expired = db.all<CarRow>(carsWithContext + ' WHERE c.expiresAt > 0 AND c.expiresAt <= ?', now);
+    const expired = db.all<CarRow>(carsWithContext + `
+      WHERE (c.expiresAt > 0 AND c.expiresAt <= ?) OR (c.valetAt > 0 AND c.valetAt <= ?)
+      ORDER BY CASE WHEN c.expiresAt = 0 THEN c.valetAt WHEN c.valetAt = 0 THEN c.expiresAt
+        ELSE MIN(c.expiresAt, c.valetAt) END, c.valetAt > 0 AND (c.expiresAt = 0 OR c.expiresAt > c.valetAt)`, now, now);
     if (!expired.length) return 0;
+    const returns: MovementEvent<CarModel>[] = [];
     const notifications: { playerId: string; modelName: string; income: number; moveEvent: MovementEvent<CarModel> | null }[] = [];
     db.transaction(() => {
       for (const car of expired) {
@@ -74,11 +83,23 @@ export function createVehicleSettlement(services: Pick<GameServices,
         let moveEvent: MovementEvent<CarModel> | null = null;
         if (car.parkedSlotId) {
           const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
-          income = settleToWallet(car, now);
-          if (slot && slot.playerId !== car.playerId) {
-            recordParkingHistory(slot, car, car.ownerUsername || '好友', now, income, 0, 'admin');
+          if (slot && car.valetAt && (!car.expiresAt || car.valetAt < car.expiresAt)) {
+            const gross = settleToWallet(car, car.valetAt);
+            const fee = valetFee(gross);
+            db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
+            pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
+            recordExitCooldown(car.playerId, slot.playerId, car.valetAt);
+            recordParkingHistory(slot, car, car.ownerUsername || '好友', car.valetAt, gross, 0, 'valet', false, fee);
+            releaseCar(car.id);
+            returns.push({ ...movement(slot, car, 'out', 'valet'), by: '代驾' });
+            if (!car.expiresAt || car.expiresAt > now) continue;
+          } else {
+            income = settleToWallet(car, car.expiresAt);
+            if (slot && slot.playerId !== car.playerId) {
+              recordParkingHistory(slot, car, car.ownerUsername || '好友', car.expiresAt, income, 0, 'admin');
+            }
+            if (slot) moveEvent = { ...movement(slot, car, 'out', 'expired'), by: '系统' };
           }
-          if (slot) moveEvent = { ...movement(slot, car, 'out', 'expired'), by: '系统' };
         }
         db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", car.id);
         db.run('DELETE FROM cars WHERE id = ?', car.id);
@@ -90,6 +111,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
       if (n.moveEvent) sendSse(n.moveEvent);
       sendSse({ type: 'car-expired', modelName: n.modelName, income: n.income }, n.playerId);
     }
+    for (const event of returns) sendSse(event);
     return notifications.length;
   }
 

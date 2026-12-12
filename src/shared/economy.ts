@@ -1,3 +1,5 @@
+import { reportPoolBasis } from './report-pool.js';
+
 export const MINUTE_MS = 60_000;
 export const BOOST_BPS = 10_000;
 export const CAP_MINUTES = 480;
@@ -10,11 +12,11 @@ export const HOTSPOT_MULTIPLIER = 1.25;
 export const TICKET_DAILY_FULL_LIMIT = 6;
 export const TICKET_HOST_SHARE = 0.85;
 export const TICKET_EXTRA_SHARE = 0.15;
-export const INCOME_CURVE = { linear: 0.70, quadratic: 0.30 } as const;
+export const INCOME_CURVE = { linear: 0.88, quadratic: 0.12 } as const;
 export const STYLE_INCOME_CURVES = {
-  S: { linear: 0.70, quadratic: 0.30 },
-  B: { linear: 0.85, quadratic: 0.15 },
-  A: { linear: 0.55, quadratic: 0.45 }
+  S: { linear: 0.88, quadratic: 0.12 },
+  B: { linear: 0.88, quadratic: 0.12 },
+  A: { linear: 0.45, quadratic: 0.55 }
 } as const;
 export const FINE_CURVE = { linear: 0.18, accelerated: 0.82, exponent: 2.4, overtime: 0.35 } as const;
 export const REPORT_MIN_MINUTES = 180;
@@ -24,15 +26,15 @@ export const REPORT_QUIET_SLOT_RADAR_MINUTES = 300;
 export const REPORT_FULL_FINE_MINUTES = 360;
 export const REPORT_BIG_FISH_CAP_MINUTES = 450;
 export const INSURE_REPORT_IMMUNE_MINUTES = 360;
-export const REPORT_EARLY_MIN_RATE = 0.50;
-export const REPORT_SUCCESS_RATE_3H = 0.55;
-export const REPORT_REWARD_RATE_3H = 0.15;
+export const REPORT_EARLY_MIN_RATE = 0.45;
+export const REPORT_SUCCESS_RATE_3H = 0.40;
+export const REPORT_REWARD_RATE_3H = 0.12;
 export const REPORT_REWARD_RATE_6H = 0.35;
 export const REPORT_REWARD_RATE_8H = 0.45;
-export const REPORT_BIG_FISH_BONUS_START = 1.15;
-export const REPORT_BIG_FISH_BONUS_MAX = 1.50;
+export const REPORT_BIG_FISH_BONUS_START = 1.20;
+export const REPORT_BIG_FISH_BONUS_MAX = 1.65;
 export const REPORT_COOLDOWN_MINUTES = 30;
-export const REPORT_FAIL_COOLDOWN_MINUTES = 5;
+export const REPORT_FAIL_COOLDOWN_MINUTES = 25;
 export const BOUNTY_MIN_MINUTES = 180;
 export const BOUNTY_INFORMANT_RATE = 0.50;
 
@@ -56,11 +58,11 @@ export function safeParkMinutes(style?: string): number {
 
 export function parkingIncomeAt(inc8h: number, boostBps: number, minutes: number, style?: string): number {
   const elapsed = Math.max(0, Math.min(CAP_MINUTES, Math.floor(minutes)));
-  const progress = elapsed / CAP_MINUTES;
-  const curve = incomeCurveForStyle(style);
-  const share = curve.linear * progress + curve.quadratic * progress * progress;
-  const earned = Math.floor(inc8h * share);
-  return Math.floor(earned * (boostBps / BOOST_BPS));
+  // 用整数百分数计算，防止临界整数下浮一枚金币。
+  const linear = Math.round(incomeCurveForStyle(style).linear * 100);
+  const numerator = elapsed * (linear * CAP_MINUTES + (100 - linear) * elapsed);
+  const earned = Math.floor(inc8h * numerator / (100 * CAP_MINUTES * CAP_MINUTES));
+  return Math.floor(earned * boostBps / BOOST_BPS);
 }
 
 export function parkingHourlyRateAt(inc8h: number, boostBps = BOOST_BPS, minutes = 0, style?: string): number {
@@ -87,46 +89,44 @@ export function reportThresholds(style?: string, isPrime = true) {
   const steadyBonus = style === 'S' ? REPORT_STEADY_BONUS_MINUTES : 0;
   const quietBonus = isPrime ? 0 : REPORT_QUIET_SLOT_BONUS_MINUTES;
   const minMinutes = REPORT_MIN_MINUTES + steadyBonus + quietBonus;
-  const fullMinutes = Math.min(REPORT_BIG_FISH_CAP_MINUTES, REPORT_FULL_FINE_MINUTES + steadyBonus + quietBonus);
-  const radarMinutes = isPrime ? minMinutes : Math.max(minMinutes, REPORT_QUIET_SLOT_RADAR_MINUTES);
+  const fullMinutes = Math.min(REPORT_BIG_FISH_CAP_MINUTES, REPORT_FULL_FINE_MINUTES + (style === 'A' ? 60 : steadyBonus) + quietBonus);
+  const radarMinutes = style === 'A' ? minMinutes + 120 : isPrime ? minMinutes : Math.max(minMinutes, REPORT_QUIET_SLOT_RADAR_MINUTES);
   return { minMinutes, fullMinutes, radarMinutes, steadyBonus, quietBonus };
 }
 
 export function reportQuote(rawFine: number, parkedMs: number, options?: { style?: string; isPrime?: boolean }) {
   const minutes = Math.floor(Math.max(0, parkedMs) / MINUTE_MS);
   const { minMinutes, fullMinutes, radarMinutes } = reportThresholds(options?.style, options?.isPrime ?? true);
-  if (minutes < minMinutes) {
-    return {
-      reportable: false, fineRate: 0, fine: 0, isBigFish: false,
-      successRate: 0, instantRewardRate: 0, instantReward: 0, creditMultiplier: 1, poolCredit: 0,
-      minMinutes, fullMinutes, radarMinutes
-    };
-  }
+  const reportable = minutes >= minMinutes;
   const isBigFish = minutes >= fullMinutes;
-  const earlyProgress = Math.min(1, (minutes - minMinutes) / Math.max(1, fullMinutes - minMinutes));
-  const lateProgress = isBigFish
-    ? Math.min(1, (minutes - fullMinutes) / Math.max(1, CAP_MINUTES - fullMinutes))
-    : 0;
-  const fineRate = isBigFish
-    ? 1
-    : REPORT_EARLY_MIN_RATE + (1 - REPORT_EARLY_MIN_RATE) * earlyProgress;
-  const successRate = isBigFish
-    ? 1
-    : REPORT_SUCCESS_RATE_3H + (1 - REPORT_SUCCESS_RATE_3H) * earlyProgress;
-  const fine = Math.round(rawFine * fineRate);
-  const instantRewardRate = isBigFish
-    ? REPORT_REWARD_RATE_6H + (REPORT_REWARD_RATE_8H - REPORT_REWARD_RATE_6H) * lateProgress
-    : REPORT_REWARD_RATE_3H + (REPORT_REWARD_RATE_6H - REPORT_REWARD_RATE_3H) * earlyProgress;
-  const instantReward = Math.floor(fine * instantRewardRate);
-  const creditMultiplier = isBigFish
-    ? REPORT_BIG_FISH_BONUS_START + (REPORT_BIG_FISH_BONUS_MAX - REPORT_BIG_FISH_BONUS_START) * lateProgress
-    : 1;
-  const poolCredit = Math.round(fine * creditMultiplier);
+  const span = isBigFish ? CAP_MINUTES - fullMinutes : fullMinutes - minMinutes;
+  const step = Math.min(span, Math.max(0, minutes - (isBigFish ? fullMinutes : minMinutes)));
+  const successRate = !reportable ? 0 : isBigFish ? 1 :
+    (REPORT_SUCCESS_RATE_3H + 0.40 * Math.pow(step / span, 1.4)) * (options?.style === 'A' ? 0.80 : 1);
+  // 保留整数分子，避免 35% 赏金等恰好为整数时浮点下溢。
+  const denominator = 100 * span;
+  const interpolate = (start: number, end: number) =>
+    Math.round(start * 100) * (span - step) + Math.round(end * 100) * step;
+  const fineUnits = !reportable ? 0 : isBigFish ? denominator : interpolate(REPORT_EARLY_MIN_RATE, 1);
+  const rewardUnits = !reportable ? 0 : isBigFish
+    ? interpolate(REPORT_REWARD_RATE_6H, REPORT_REWARD_RATE_8H)
+    : interpolate(REPORT_REWARD_RATE_3H, 0.30);
+  const creditUnits = isBigFish ? interpolate(REPORT_BIG_FISH_BONUS_START, REPORT_BIG_FISH_BONUS_MAX) : 0;
+  const fine = Math.round(rawFine * fineUnits / denominator);
   return {
-    reportable: true, fineRate, fine, isBigFish,
-    successRate, instantRewardRate, instantReward, creditMultiplier, poolCredit,
-    minMinutes, fullMinutes, radarMinutes
+    stage: !reportable ? 'locked' : minutes >= CAP_MINUTES ? 'capped' : isBigFish ? 'big'
+      : minutes >= radarMinutes ? 'visible' : 'early',
+    reportable, fineRate: fineUnits / denominator, fine, isBigFish, successRate,
+    instantRewardRate: rewardUnits / denominator, creditMultiplier: creditUnits / denominator,
+    minMinutes, fullMinutes, radarMinutes,
+    ...reportRewards(fine, rewardUnits, creditUnits, denominator)
   };
+}
+
+function reportRewards(fine: number, rewardUnits: number, creditUnits: number, denominator: number) {
+  const instantReward = Math.floor(fine * rewardUnits / denominator);
+  const poolBasis = reportPoolBasis(fine, instantReward);
+  return { instantReward, poolBasis, poolCredit: Math.round(poolBasis * creditUnits / denominator) };
 }
 
 export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
@@ -148,6 +148,78 @@ export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
   return {
     amount, inSafeWindow: false, safeLeftMs: 0, safeMinutes: safeMin, isOvertime,
     refreshInMs: minutes < OVERTIME_CAP_MINUTES ? MINUTE_MS - parkedMs % MINUTE_MS : null
+  };
+}
+
+interface EnforcementParams {
+  parkedMs: number; inc8h: number; fine8h: number; boostBps: number; style?: string;
+  reporterIndex?: number;
+  insured?: boolean; income?: number; isPrime?: boolean;
+  /** 白天权重的整数分子，0 为深夜，60 为白天。 */
+  lightMinutes?: number;
+}
+
+function charge(raw: number, income: number, role: 'host' | 'bystander', overtime: number, params: EnforcementParams) {
+  const { insured, fine8h, lightMinutes = 60 } = params;
+  const percent = role === 'host' ? 75 : 60;
+  const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
+  const discounted = insured ? Math.round(Math.min(raw, fine8h) * 0.40) + Math.max(0, raw - fine8h) : raw;
+  const limit = Math.floor(income * (percent * span + (100 - percent) * overtime) / (100 * span));
+  const capped = Math.min(discounted, limit);
+  return role === 'host' ? capped : Math.round(capped * (180 + lightMinutes) / 240);
+}
+
+// 同一组条件共享各分钟减免，按需计算，避免每次车场刷新都回算数百分钟。
+const reliefCurves = new Map<string, { peak: number; relief: number[] }>();
+
+function reportRelief(params: EnforcementParams, first: number, minutes: number) {
+  const { inc8h, fine8h, boostBps, style, insured = false, isPrime = true } = params;
+  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60].join('/');
+  let curve = reliefCurves.get(key);
+  if (!curve) {
+    if (reliefCurves.size >= 512) reliefCurves.delete(reliefCurves.keys().next().value!);
+    curve = { peak: 0, relief: [] };
+    reliefCurves.set(key, curve);
+  }
+  for (let m = first + curve.relief.length; m <= Math.min(minutes, CAP_MINUTES); m++) {
+    const income = parkingIncomeAt(inc8h, boostBps, m, style);
+    const raw = parkingFine(fine8h, m * MINUTE_MS, style).amount;
+    const fine = reportQuote(raw, m * MINUTE_MS, params).fine;
+    const net = income - charge(fine, income, 'bystander', 0, params);
+    curve.peak = Math.max(curve.peak, net);
+    curve.relief.push(curve.peak - net);
+  }
+  if (minutes <= CAP_MINUTES) return curve.relief[minutes - first];
+  return Math.round(curve.relief[CAP_MINUTES - first] * (OVERTIME_CAP_MINUTES - minutes)
+    / (OVERTIME_CAP_MINUTES - CAP_MINUTES));
+}
+
+export function enforcementQuote(params: EnforcementParams) {
+  const { parkedMs, inc8h, fine8h, boostBps, style, insured = false } = params;
+  const minutes = Math.floor(parkedMs / MINUTE_MS);
+  const income = params.income ?? parkingIncomeAt(inc8h, boostBps, minutes, style);
+  const penalty = parkingFine(fine8h, parkedMs, style);
+  const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
+  const overtime = Math.min(span, Math.max(0, minutes - CAP_MINUTES));
+  const quote = reportQuote(penalty.amount, parkedMs, params);
+  const immune = insured && minutes < INSURE_REPORT_IMMUNE_MINUTES;
+  const first = Math.max(quote.minMinutes, insured ? INSURE_REPORT_IMMUNE_MINUTES : 0);
+  const relief = minutes >= first && minutes < OVERTIME_CAP_MINUTES ? reportRelief(params, first, minutes) : 0;
+  const fine = immune ? 0 : Math.max(0, charge(quote.fine, income, 'bystander', overtime, params) - relief);
+  const denominator = 100 * (quote.isBigFish ? CAP_MINUTES - quote.fullMinutes : quote.fullMinutes - quote.minMinutes);
+  const failureRate = quote.reportable && !immune ? 1 - quote.successRate : 0;
+  const report = {
+    ...quote, fine, immune, failureRate,
+    failureFine: failureRate > 0 && params.reporterIndex
+      ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0,
+    estimatedDividendDelta: 0, reportable: quote.reportable && !immune,
+    ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
+      Math.round(quote.creditMultiplier * denominator), denominator)
+  };
+  return {
+    ...penalty, insured, report,
+    hostFine: charge(penalty.amount, income, 'host', overtime, params),
+    bountyFine: charge(penalty.amount, income, 'bystander', overtime, params)
   };
 }
 
@@ -180,6 +252,7 @@ export function holdIncentiveQuote(params: {
   boostBps: number;
   style?: string;
   isPrime?: boolean;
+  insured?: boolean;
   dailyTicketCount?: number;
   dailyFullLimit?: number;
   hostShare?: number;
@@ -232,9 +305,10 @@ export function holdIncentiveQuote(params: {
     };
   }
 
+  const quoteAt = (ms: number) => enforcementQuote({ ...params, parkedMs: ms });
   if (role === 'host') {
     if (curMin >= OVERTIME_CAP_MINUTES) {
-      const maxFine = parkingFine(fine8h, OVERTIME_CAP_MINUTES * MINUTE_MS, style).amount;
+      const maxFine = quoteAt(OVERTIME_CAP_MINUTES * MINUTE_MS).hostFine;
       const maxReward = ticketHostReward(maxFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
       return {
         role, urgent: true, waitMinutes: 0, deltaCoins: 0, targetCoins: maxReward, growthPct: 0, progressPct: 100,
@@ -247,7 +321,7 @@ export function holdIncentiveQuote(params: {
     if (curMin < safeMin) {
       const leftSafe = Math.max(1, safeMin - curMin);
       const waitMinutes = leftSafe + 20;
-      const targetFine = parkingFine(fine8h, (curMin + waitMinutes) * MINUTE_MS, style).amount;
+      const targetFine = quoteAt((curMin + waitMinutes) * MINUTE_MS).hostFine;
       const targetReward = ticketHostReward(targetFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
       return {
         role, urgent: false, waitMinutes, deltaCoins: targetReward, targetCoins: targetReward, growthPct: 0,
@@ -258,14 +332,14 @@ export function holdIncentiveQuote(params: {
         subline: '刚停入 0 罚金，过保护后再多养一会贴条到手更香！'
       };
     }
-    const curFine = parkingFine(fine8h, parkedMs, style).amount;
+    const curFine = quoteAt(parkedMs).hostFine;
     const curReward = ticketHostReward(curFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
     const capTarget = curMin < CAP_MINUTES ? CAP_MINUTES : OVERTIME_CAP_MINUTES;
     const rem = capTarget - curMin;
     const step = curMin < 120 ? 20 : 30;
     const waitMinutes = rem <= 45 ? rem : (step - (curMin % step));
     const targetMin = Math.min(capTarget, curMin + waitMinutes);
-    const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
+    const targetFine = quoteAt(targetMin * MINUTE_MS).hostFine;
     const targetReward = ticketHostReward(targetFine, dailyTicketCount, dailyFullLimit, hostShare, extraShare);
     const deltaCoins = Math.max(0, targetReward - curReward);
     const growthPct = curReward > 0 ? Math.round((deltaCoins / curReward) * 100) : 0;
@@ -283,45 +357,41 @@ export function holdIncentiveQuote(params: {
 
   // role === 'reporter'
   if (curMin >= OVERTIME_CAP_MINUTES) {
-    const maxFine = parkingFine(fine8h, OVERTIME_CAP_MINUTES * MINUTE_MS, style).amount;
-    const maxQ = reportQuote(maxFine, OVERTIME_CAP_MINUTES * MINUTE_MS, { style, isPrime });
+    const maxQ = quoteAt(OVERTIME_CAP_MINUTES * MINUTE_MS).report;
     return {
       role, urgent: true, waitMinutes: 0, deltaCoins: 0, targetCoins: maxQ.instantReward, growthPct: 0, progressPct: 100,
       badge: '💥 巨肥鱼巅峰',
-      headline: '已达 12h 最高赏金，100% 必成！',
+      headline: '已达 12h 赏金上限',
       extraTag: '立拿 +' + maxQ.instantReward.toLocaleString('zh-CN') + ' 赏金',
-      subline: '赏金已封顶，立刻必成收割，小心被车主开走或被别人截胡！'
+      subline: '赏金已封顶，成功后可获分红贡献，小心被车主开走或被别人截胡！'
     };
   }
   if (curMin < th.minMinutes) {
     const waitMinutes = Math.max(1, th.minMinutes - curMin);
-    const unlockFine = parkingFine(fine8h, th.minMinutes * MINUTE_MS, style).amount;
-    const unlockQ = reportQuote(unlockFine, th.minMinutes * MINUTE_MS, { style, isPrime });
+    const unlockQ = quoteAt(th.minMinutes * MINUTE_MS).report;
     return {
       role, urgent: false, waitMinutes, deltaCoins: unlockQ.instantReward, targetCoins: unlockQ.instantReward, growthPct: 0,
       progressPct: Math.min(95, Math.max(5, Math.round((curMin / th.minMinutes) * 100))),
       badge: '👀 盯紧猎物',
       headline: '再等 ' + waitMinutes + ' 分钟即可开报',
       extraTag: '起步现场赏金 +' + unlockQ.instantReward.toLocaleString('zh-CN'),
-      subline: '满 ' + minH + 'h 开放举报；若忍到 ' + fullH + 'h 成大肥鱼 100% 必成更肥！'
+      subline: '满 ' + minH + 'h 开放举报；若忍到 ' + fullH + 'h 成大肥鱼，成功后还有分红贡献。'
     };
   }
-  const curFine = parkingFine(fine8h, parkedMs, style).amount;
-  const curQ = reportQuote(curFine, parkedMs, { style, isPrime });
+  const curQ = quoteAt(parkedMs).report;
   if (curMin < th.fullMinutes) {
     const remBig = th.fullMinutes - curMin;
     const waitMinutes = remBig <= 45 ? remBig : (30 - (curMin % 30));
     const targetMin = Math.min(th.fullMinutes, curMin + waitMinutes);
-    const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
-    const targetQ = reportQuote(targetFine, targetMin * MINUTE_MS, { style, isPrime });
+    const targetQ = quoteAt(targetMin * MINUTE_MS).report;
     const deltaCoins = Math.max(0, targetQ.instantReward - curQ.instantReward);
     const growthPct = curQ.instantReward > 0 ? Math.round((deltaCoins / curQ.instantReward) * 100) : 0;
     const hitsBig = targetMin >= th.fullMinutes;
     return {
       role, urgent: false, waitMinutes, deltaCoins, targetCoins: targetQ.instantReward, growthPct,
       progressPct: Math.min(99, Math.max(10, Math.round(((curMin - th.minMinutes) / Math.max(1, th.fullMinutes - th.minMinutes)) * 100))),
-      badge: hitsBig ? '🐟 冲刺 100% 大肥鱼' : '🎣 忍一手更肥',
-      headline: hitsBig ? '再养 ' + waitMinutes + ' 分钟成必成大肥鱼' : '再养 ' + waitMinutes + ' 分钟',
+      badge: hitsBig ? '🐟 冲刺大肥鱼' : '🎣 忍一手更肥',
+      headline: hitsBig ? '再养 ' + waitMinutes + ' 分钟成大肥鱼' : '再养 ' + waitMinutes + ' 分钟',
       extraTag: '成功率 ' + Math.round(curQ.successRate * 100) + '% → ' + Math.round(targetQ.successRate * 100) + '% · 共 +' + targetQ.instantReward.toLocaleString('zh-CN'),
       subline: '现在早报可能翻车且赏金少，多养一会赏金与成功率一起飙升！'
     };
@@ -330,8 +400,7 @@ export function holdIncentiveQuote(params: {
   const rem = capTarget - curMin;
   const waitMinutes = rem <= 45 ? rem : (30 - (curMin % 30));
   const targetMin = Math.min(capTarget, curMin + waitMinutes);
-  const targetFine = parkingFine(fine8h, targetMin * MINUTE_MS, style).amount;
-  const targetQ = reportQuote(targetFine, targetMin * MINUTE_MS, { style, isPrime });
+  const targetQ = quoteAt(targetMin * MINUTE_MS).report;
   const deltaCoins = Math.max(0, targetQ.instantReward - curQ.instantReward);
   const growthPct = curQ.instantReward > 0 ? Math.round((deltaCoins / curQ.instantReward) * 100) : 0;
   return {
@@ -339,7 +408,7 @@ export function holdIncentiveQuote(params: {
     progressPct: Math.min(99, Math.max(15, Math.round((curMin / capTarget) * 100))),
     badge: '🐟 大肥鱼长肉中',
     headline: '再养 ' + waitMinutes + ' 分钟',
-    extraTag: '100% 必成 · 共 +' + targetQ.instantReward.toLocaleString('zh-CN') + (growthPct > 0 ? ' (+' + growthPct + '%)' : ''),
+    extraTag: '成功可得 +' + targetQ.instantReward.toLocaleString('zh-CN') + (growthPct > 0 ? ' (+' + growthPct + '%)' : ''),
     subline: '⚠️ 越肥越香，但小心车主随时开溜或被其他好友抢先截胡！'
   };
 }

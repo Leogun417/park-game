@@ -3,7 +3,7 @@ import {
   TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, slotMultiplier, parkingIncomeAt
 } from '../shared/economy';
 import { MODELS, nextFleetExpansion, fleetLicenseAssetValue, modelOf, pokedexBonusPct } from './catalog';
-import { beijingDayStartMs, beijingWeekStartMs, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, ticketPenalty } from './vehicle-views';
+import { beijingDayStartMs, beijingWeekStartMs, carView, carsWithContext, displayParkName, localDayKey, localWeekKey } from './vehicle-views';
 import { createParkingRecords } from './parking-records';
 import { createVehicleSettlement } from './vehicle-settlement';
 import { createFleet } from './fleet';
@@ -28,7 +28,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const records = createParkingRecords(infra);
   const base = {
     ...infra, ...rules, ...records, MODELS, nextFleetExpansion, fleetLicenseAssetValue, modelOf,
-    pokedexBonusPct, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, beijingDayStartMs, beijingWeekStartMs, ticketPenalty,
+    pokedexBonusPct, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, beijingDayStartMs, beijingWeekStartMs,
     CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
     HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE,
     slotMultiplier, parkingIncomeAt, SHOP_ITEMS, ITEM_MAP
@@ -38,10 +38,10 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const fleet = createFleet({ ...base, ...vehicles });
   const shop = createShop(base);
   const items = createItemEffects({ ...base, ...vehicles, ...shop });
-  const views = createParkingViews({ ...base, ...vehicles });
   const community = createCommunity({ ...base, ...vehicles });
+  const views = createParkingViews({ ...base, ...vehicles, ...shop, dividendEstimate: community.dividendEstimate });
   const accounts = createAccounts({
-    ...base, ...fleet, getTopRival: views.getTopRival,
+    ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
     getAdminPin: () => startup.pin
   });
   const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });
@@ -60,7 +60,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   });
 
   const parking = createParkingActions({
-    ...base, ...vehicles, ...items, getTopRival: views.getTopRival,
+    ...base, ...vehicles, ...items, ...shop, getTopRival: views.getTopRival,
     randomInt: (min, max) => crypto.randomInt(min, max),
     limits: {
       parkCooldownMs: rules.PARK_COOLDOWN,
@@ -73,7 +73,6 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
       reportCooldownMs: rules.REPORT_COOLDOWN_MS,
       reportFailCooldownMs: rules.REPORT_FAIL_COOLDOWN_MS,
       reportEarlyFineRate: rules.REPORT_EARLY_FINE_RATE,
-      reportPoolReturnRate: rules.REPORT_POOL_RETURN_RATE,
       reportStreakMilestone: rules.REPORT_STREAK_MILESTONE,
       bigFineFeedThreshold: rules.BIG_FINE_FEED_THRESHOLD
     },

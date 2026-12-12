@@ -1,66 +1,91 @@
+import { poolCoins, poolShare } from '../shared/report-pool';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createCommunity(services: Pick<GameServices,
-  'LEDGER_MAX_ROWS' | 'MODELS' | 'REPORT_POOL_FLOOR' | 'REPORT_POOL_RETURN_RATE' | 'WEEKLY_REPORT_PIN_MS'
+  'LEDGER_MAX_ROWS' | 'MODELS' | 'REPORT_POOL_FLOOR' | 'WEEKLY_REPORT_PIN_MS'
   | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'db' | 'fleetLicenseAssetValue' | 'localDayKey'
   | 'localWeekKey' | 'modelOf' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'requireUser'
   | 'sendSse' | 'trimHistory'
 >) {
   const {
-    LEDGER_MAX_ROWS, MODELS, REPORT_POOL_FLOOR, REPORT_POOL_RETURN_RATE, WEEKLY_REPORT_PIN_MS,
+    LEDGER_MAX_ROWS, MODELS, REPORT_POOL_FLOOR, WEEKLY_REPORT_PIN_MS,
     beijingDayStartMs, beijingWeekStartMs, db, fleetLicenseAssetValue, localDayKey, localWeekKey,
     modelOf, ok, purgeExpiredCars, pushFeed, pushLedger, requireUser, sendSse, trimHistory
   } = services;
 
-  function settleReportRewards(now: number) {
-    const yTime = now - 24 * 60 * 60 * 1000;
-    const yKey = localDayKey(yTime);
-    const last = db.get("SELECT value FROM meta WHERE key = 'reportRewardDay'")?.value;
-    if (last === yKey) return;
-    const yStart = beijingDayStartMs(yTime);
-    const yEnd = yStart + 24 * 60 * 60 * 1000;
-    const rows = db.all(`SELECT r.reporterId, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
-      coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit
-      FROM reports r JOIN players p ON p.id = r.reporterId
-      WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active'
-      GROUP BY r.reporterId
-      ORDER BY totalCredit DESC, totalFine DESC, c DESC, min(r.createdAt) ASC`, yStart, yEnd);
-    if (!rows.length) {
-      db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
-      return;
-    }
-    const totalConfiscated = db.get(`SELECT coalesce(sum(fineAmount), 0) AS s FROM reports
-      WHERE createdAt >= ? AND createdAt < ?`, yStart, yEnd).s;
-    const allCreditSum = rows.reduce((s, r) => s + r.totalCredit, 0);
-    const allCountSum = rows.reduce((s, r) => s + r.c, 0);
-    const useCreditWeight = totalConfiscated > 0 && allCreditSum > 0;
-    const distributable = useCreditWeight
-      ? Math.max(REPORT_POOL_FLOOR, Math.floor(totalConfiscated * REPORT_POOL_RETURN_RATE))
-      : REPORT_POOL_FLOOR;
+  const dayMs = 86400000;
 
-    const rewarded: { rank: number; username: string; nickname: string; reports: number; totalFine: number; totalCredit: number; reward: number }[] = [];
-    db.transaction(() => {
-      rows.forEach((row, i) => {
-        const p = db.get("SELECT id, username FROM players WHERE id = ? AND status = 'active'", row.reporterId);
-        if (!p) return;
-        const weight = useCreditWeight ? (row.totalCredit / allCreditSum) : (row.c / allCountSum);
-        const reward = Math.floor(distributable * weight);
-        if (reward <= 0) return;
-        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', reward, p.id);
-        pushLedger(p.id, 'REPORT_REWARD', reward, 'daily-' + yKey, now);
-        rewarded.push({ rank: i + 1, username: p.username, nickname: p.username, reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit, reward });
+  function reportBoard(start: number) {
+    return db.all(`SELECT p.id, p.username, count(*) AS reports, sum(r.fineAmount) AS totalFine,
+      sum(max(0, r.poolCredit)) AS totalCredit FROM reports r JOIN players p ON p.id = r.reporterId
+      WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY p.id
+      ORDER BY totalCredit DESC, totalFine DESC, reports DESC, min(r.createdAt), p.id`, start, start + dayMs)
+      .map((row, i) => ({ ...row, rank: i + 1, nickname: row.username }));
+  }
+
+  function previewPool(start: number) {
+    const board = reportBoard(start);
+    const totalCredit = board.reduce((sum, row) => sum + row.totalCredit, 0);
+    const basis = db.get('SELECT coalesce(sum(fineAmount),0) AS n FROM reports WHERE createdAt >= ? AND createdAt < ?',
+      start, start + dayMs).n;
+    const direct = db.get('SELECT coalesce(sum(amount),0) AS n FROM report_pool_deposits WHERE createdAt >= ? AND createdAt < ?',
+      start, start + dayMs).n;
+    const opening = db.get('SELECT closing FROM report_pool_days WHERE day = ?', localDayKey(start - dayMs))?.closing ?? 0;
+    const added = poolCoins(basis) + direct;
+    const released = totalCredit ? Math.min(opening, added) : 0;
+    const subsidy = totalCredit ? Math.max(0, REPORT_POOL_FLOOR - added - released) : 0;
+    const distributable = totalCredit ? added + released + subsidy : 0;
+    const awards = board.map(row => ({ ...row, reward: poolShare(distributable, row.totalCredit, totalCredit) }));
+    const paid = awards.reduce((sum, row) => sum + row.reward, 0);
+    const closing = opening + added + subsidy - paid;
+    return { awards, distributable, basis, direct, totalCredit, summary: { opening, added, released, subsidy, paid, closing } };
+  }
+
+  function dividendEstimate(viewerId: string, time: number) {
+    const pool = previewPool(beijingDayStartMs(time));
+    const mine = pool.awards.find(row => row.id === viewerId);
+    return (basis: number, credit: number) => {
+      const total = pool.totalCredit + credit;
+      if (!total) return 0;
+      const added = poolCoins(pool.basis + basis) + pool.direct;
+      const amount = Math.max(REPORT_POOL_FLOOR, added + Math.min(pool.summary.opening, added));
+      return poolShare(amount, (mine?.totalCredit ?? 0) + credit, total) - (mine?.reward ?? 0);
+    };
+  }
+
+  function settleReportRewards(now: number) {
+    const today = beijingDayStartMs(now);
+    const last = db.get("SELECT value FROM meta WHERE key = 'reportRewardDay'")?.value;
+    const first = last ? Date.parse(last + 'T00:00:00+08:00') + dayMs : Math.min(today - dayMs, beijingDayStartMs(
+      db.get(`SELECT min(createdAt) AS first FROM (
+        SELECT min(createdAt) AS createdAt FROM reports UNION ALL
+        SELECT min(createdAt) FROM report_pool_deposits)`).first ?? today - dayMs));
+    for (let start = first; start < today; start += dayMs) {
+      const day = localDayKey(start);
+      const rewarded = db.transaction(() => {
+        if (db.get('SELECT day FROM report_pool_days WHERE day = ?', day)) return [];
+        const { awards, summary } = previewPool(start);
+        const { opening, added, released, subsidy, paid, closing } = summary;
+        const winners = awards.filter(row => row.reward > 0);
+        for (const row of winners) {
+          db.run('UPDATE players SET coins = coins + ? WHERE id = ?', row.reward, row.id);
+          pushLedger(row.id, 'REPORT_REWARD', row.reward, 'daily-' + day, now);
+        }
+        db.run('INSERT INTO report_pool_days(day,opening,added,released,subsidy,paid,closing,awards) VALUES (?,?,?,?,?,?,?,?)',
+          day, opening, added, released, subsidy, paid, closing, JSON.stringify(awards));
+        db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", day);
+        if (winners.length) {
+          const top = winners[0];
+          pushFeed('REPORT_REWARD', null, top.username, null, null,
+            `${day} 举报分红：${top.username} 获得 ${top.reward.toLocaleString('zh-CN')} 金币，${winners.length} 人共获 ${paid.toLocaleString('zh-CN')} 金币`, now);
+          trimHistory('ledger', LEDGER_MAX_ROWS);
+        }
+        return winners;
       });
-      db.run("INSERT OR REPLACE INTO meta VALUES ('reportRewardDay', ?)", yKey);
       if (rewarded.length) {
-        const top = rewarded[0];
-        pushFeed('REPORT_REWARD', null, top.username, null, null,
-          `昨日举报分红池揭晓：${top.username} 领跑贡献榜获分红 ${top.reward.toLocaleString('zh-CN')} 金币（全员奖池 ${distributable.toLocaleString('zh-CN')}，共 ${rewarded.length} 位参与者瓜分）`, now);
+        sendSse({ type: 'report-reward', list: rewarded });
+        sendSse({ type: 'feed' });
       }
-      trimHistory('ledger', LEDGER_MAX_ROWS);
-    });
-    if (rewarded.length) {
-      sendSse({ type: 'report-reward', list: rewarded });
-      sendSse({ type: 'feed' });
     }
   }
 
@@ -103,7 +128,9 @@ export function createCommunity(services: Pick<GameServices,
   function leaderboard(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
-    purgeExpiredCars(Date.now());
+    const nowMs = Date.now();
+    purgeExpiredCars(nowMs);
+    settleReportRewards(nowMs);
     const players = db.all("SELECT id, username, parkName, coins, maxActiveCars, createdAt FROM players WHERE status = 'active'");
     const withAsset = players.map(p => {
       const fleetAsset = fleetLicenseAssetValue(p.maxActiveCars);
@@ -120,37 +147,28 @@ export function createCommunity(services: Pick<GameServices,
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
     const asset = [...withAsset].sort((a, b) => b.asset - a.asset || a.createdAt - b.createdAt)
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
-    const nowMs = Date.now();
     const yTime = nowMs - 24 * 60 * 60 * 1000;
     const yStart = beijingDayStartMs(yTime);
     const yKey = localDayKey(yTime);
-    const topReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
-      coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit FROM reports r
-      JOIN players p ON p.id = r.reporterId
-      WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY r.reporterId
-      ORDER BY totalCredit DESC, totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, yStart, yStart + 24 * 60 * 60 * 1000);
-    const rewardRows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
-    const rewardMap = Object.fromEntries(rewardRows.map(row => [row.playerId, row.amount]));
-    const reports = topReports.map((row, i) => ({
-      id: row.id, username: row.username, nickname: row.username, rank: i + 1,
-      reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit, reward: rewardMap[row.id] || 0
-    }));
+    const settled = db.get('SELECT opening, added, released, subsidy, paid, closing, awards FROM report_pool_days WHERE day = ?', yKey);
+    let yesterdayPoolSummary = null;
+    let reports;
+    if (settled) {
+      const { awards, ...summary } = settled;
+      yesterdayPoolSummary = summary;
+      reports = JSON.parse(awards);
+    } else {
+      // 切换前已发放的旧分红沿用原流水，不虚构历史结转。
+      const rows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
+      const rewards = new Map(rows.map(row => [row.playerId, row.amount]));
+      reports = reportBoard(yStart).map(row => ({ ...row, reward: rewards.get(row.id) || 0 }));
+    }
     const todayStart = beijingDayStartMs(nowMs);
-    const todayReports = db.all(`SELECT p.id, p.username, count(*) AS c, coalesce(sum(r.fineAmount), 0) AS totalFine,
-      coalesce(sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit ELSE r.fineAmount END), 0) AS totalCredit FROM reports r
-      JOIN players p ON p.id = r.reporterId
-      WHERE r.createdAt >= ? AND p.status = 'active' GROUP BY r.reporterId
-      ORDER BY totalCredit DESC, totalFine DESC, c DESC, min(r.createdAt) LIMIT 10`, todayStart).map((row, i) => ({
-      id: row.id, username: row.username, nickname: row.username, rank: i + 1,
-      reports: row.c, totalFine: row.totalFine, totalCredit: row.totalCredit
-    }));
-    const todayPool = Math.floor(
-      db.get('SELECT coalesce(sum(fineAmount), 0) AS s FROM reports WHERE createdAt >= ?', todayStart).s * REPORT_POOL_RETURN_RATE
-    );
+    const { awards: todayReports, distributable: todayPool, summary: todayPoolSummary } = previewPool(todayStart);
     const myReportsToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
       player.id, todayStart).c;
     return ok(res, {
-      cash, asset, reports, todayReports, todayPool,
+      cash, asset, reports, todayReports, todayPool, todayPoolSummary, yesterdayPoolSummary,
       myReportsToday, reportDailyLimit: null
     });
   }
@@ -187,5 +205,5 @@ export function createCommunity(services: Pick<GameServices,
     return ok(res, { list });
   }
 
-  return { settleReportRewards, settleWeeklyReport, leaderboard, feed, ledger, messages };
+  return { dividendEstimate, settleReportRewards, settleWeeklyReport, leaderboard, feed, ledger, messages };
 }

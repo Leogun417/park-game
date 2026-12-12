@@ -54,7 +54,7 @@ async function game(t) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, nickname: '友' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken };
+  return { request: require('./parking-request')(request), players, db, adminToken };
 }
 
 test('自助修改 PIN 校验原口令与错误锁定，修改后新 PIN 可正常登录', async t => {
@@ -149,13 +149,13 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
   const aSu7 = (await request('cars', a.token)).cars.find(car => car.modelId === 'm05');
   await request('park', a.token, { carId: aSu7.id, slotId: bSlot.id });
   const eightHoursAgo = Date.now() - 8 * 60 * 60 * 1000;
-  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, aSu7.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, aSu7.id);
   await request('ticket', b.token, { slotId: bSlot.id, carId: aSu7.id, message: '收租了' });
 
   // 插入 4 条今日早期举报记录（超过 30 分钟冷却），由 a 发起第 5 次真实举报触发五杀动态
   const dCar = (await request('cars', d.token)).cars[0];
   await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
-  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', eightHoursAgo, dCar.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', eightHoursAgo, eightHoursAgo, dCar.id);
   const realDateNow = Date.now;
   const BJT_OFFSET = 8 * 3600 * 1000;
   const bjt = new Date(realDateNow() + BJT_OFFSET);
@@ -177,7 +177,7 @@ test('广场动态播报、今日实时举报榜与五杀播报', async t => {
   // 刚举报完处于 30 分钟冷却内，立即第 6 次免费举报返回 429；冷却结束后不限次数可继续举报
   db.run('DELETE FROM lot_cooldowns');
   await request('park', d.token, { carId: dCar.id, slotId: cSlot.id });
-  db.run('UPDATE cars SET parkedAt = ? WHERE id = ?', fakeNow - 8 * 60 * 60 * 1000, dCar.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', fakeNow - 8 * 3600000, fakeNow - 8 * 3600000, dCar.id);
   await request('report', a.token, { slotId: cSlot.id, carId: dCar.id }, 429);
   db.run('UPDATE reports SET createdAt = ? WHERE reporterId = ?', preTime, a.player.id);
   const rep6 = await request('report', a.token, { slotId: cSlot.id, carId: dCar.id });

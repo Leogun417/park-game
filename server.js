@@ -89,6 +89,7 @@ function findSession(req, url) {
 function requireUser(req, url, res) {
   const s = findSession(req, url);
   if (s?.role === 'user') {
+    purgeExpiredCars();
     const player = db.get("SELECT * FROM players WHERE id = ? AND status = 'active'", s.playerId);
     if (player) return player;
   }
@@ -144,7 +145,7 @@ function closeStream(token) {
   }
 }
 
-// 昨日举报榜奖励：昨日全服充公总额 70% 按 Top 5 贡献充公额加权分红，30% 永久销毁（零印钞）
+// 举报分红按北京时间逐日补结，未发放金额结转。
 
 // 每周一 00:00 自动写入一条置顶「本周朋友局小报」
 
@@ -165,11 +166,13 @@ const { purgeExpiredCars, settle } = vehicles;
 if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.join('\n'));
 if (startup.generatedPin) console.log('初始管理员口令：' + startup.generatedPin);
 
+settle();
 try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
 
 try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
 
 setInterval(() => {
+  try { settle(); } catch (error) { console.error('[settle]', error); return; }
   try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
   try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
 }, 60 * 1000).unref();
@@ -184,15 +187,6 @@ setInterval(() => {
     }
   }
 }, 25000).unref();
-
-setInterval(() => {
-  try { purgeExpiredCars(); } catch (error) { console.error('[purgeExpiredCars]', error); }
-  try { settle(); } catch (error) { console.error('[settle]', error); }
-}, 60000).unref();
-
-purgeExpiredCars();
-
-settle();
 
 const routes = new Map([
   ['POST /api/auth/register', accounts.authRegister],
@@ -212,6 +206,7 @@ const routes = new Map([
   ['POST /api/me/expand-fleet', fleet.meExpandFleet],
   ['GET /api/slots', views.slots],
   ['GET /api/shop', shop.shop],
+  ['POST /api/shop/claim', shop.shopClaim],
   ['POST /api/shop/buy', shop.shopBuy],
   ['POST /api/items/use', items.itemsUse],
   ['POST /api/slots/unlock', items.slotsUnlock],
@@ -252,9 +247,10 @@ async function handleApi(req, res, url) {
   }
 
   if (pathname === '/api/unpark-all' && method === 'POST') {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    return ok(res, parking.unparkAll(player));
+    return ok(res, parking.unparkAll(player, b));
   }
 
   if (pathname === '/api/ticket' && method === 'POST') {

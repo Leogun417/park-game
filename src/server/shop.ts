@@ -1,3 +1,4 @@
+import { baseIncomeForPrice } from './catalog';
 import type { GameServices, Request, Response, ShopItem } from './service-types';
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
@@ -19,6 +20,20 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   }
 ];
 export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));
+// Caller holds the write transaction for both inventory and the per-effect receipt.
+export function claimReturn(db: GameServices['db'], playerId: string, id: string, time: number) {
+  const receipt = db.get('SELECT itemId, paid FROM item_returns WHERE id=? AND playerId=? AND claimedAt IS NULL', id, playerId);
+  if (!receipt) return null;
+  const item = ITEM_MAP[receipt.itemId];
+  const result = db.run(`INSERT INTO player_items(playerId,itemId,qty,lastPaidPrice) VALUES (?,?,1,?)
+    ON CONFLICT(playerId,itemId) DO UPDATE SET qty=qty+1,
+      lastPaidPrice=CASE WHEN qty=0 THEN excluded.lastPaidPrice ELSE lastPaidPrice END WHERE qty < ?`,
+  playerId, item.id, receipt.paid, item.bagCap);
+  if (!result.changes) return null;
+  db.run('UPDATE item_returns SET claimedAt=? WHERE id=?', time, id);
+  return item.name;
+}
+
 export function createShop(services: Pick<GameServices,
   'BASE_INC8H_ANCHOR' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS' | 'SHOP_ITEMS' | 'db' | 'fail' | 'localDayKey'
   | 'localWeekKey' | 'modelOf' | 'ok' | 'pushLedger' | 'readBody' | 'requireUser' | 'trimHistory' | 'uid'
@@ -36,7 +51,7 @@ export function createShop(services: Pick<GameServices,
     const cap = maxActiveCars || 2;
     const cars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
     if (!cars.length) return BASE_INC8H_ANCHOR;
-    const incList = cars.map(c => modelOf(c).inc8h).sort((a, b) => b - a);
+    const incList = cars.map(c => baseIncomeForPrice(modelOf(c).price)).sort((a, b) => b - a);
     const take = Math.min(incList.length, cap);
     const avg = incList.slice(0, take).reduce((s, v) => s + v, 0) / take;
     return Math.max(BASE_INC8H_ANCHOR, Math.round(avg / 100) * 100);
@@ -51,8 +66,10 @@ export function createShop(services: Pick<GameServices,
     if (!player) return;
     const time = Date.now();
     const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
-    const invRows = db.all('SELECT itemId, qty, lastPaidPrice FROM player_items WHERE playerId = ?', player.id);
+    const invRows = db.all(`SELECT itemId, qty, lastPaidPrice,
+      json_extract(bountyPrices, '$[0]') AS nextPaidPrice FROM player_items WHERE playerId = ?`, player.id);
     const invMap = Object.fromEntries(invRows.map(r => [r.itemId, r]));
+    const returns = db.all('SELECT id, itemId FROM item_returns WHERE playerId=? AND claimedAt IS NULL ORDER BY rowid', player.id);
     const items = SHOP_ITEMS.map(item => {
       const periodKey = itemPeriodKey(item, time);
       const bought = db.get('SELECT coalesce(sum(qty), 0) AS c FROM shop_purchases WHERE playerId = ? AND itemId = ? AND periodKey = ?',
@@ -60,7 +77,8 @@ export function createShop(services: Pick<GameServices,
       const inv = invMap[item.id] || { qty: 0, lastPaidPrice: 0 };
       const price = itemPriceForPlayer(item, eValue);
       return {
-        ...item, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice,
+        pendingReturns: returns.filter(r => r.itemId === item.id).map(r => r.id),
+        ...item, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice, nextPaidPrice: inv.nextPaidPrice ?? 0,
         boughtInPeriod: bought, remainingLimit: Math.max(0, item.limit - bought)
       };
     });
@@ -71,10 +89,19 @@ export function createShop(services: Pick<GameServices,
     });
   }
 
-  async function shopBuy(req: Request, res: Response, url: URL) {
+  async function shopClaim(req: Request, res: Response, url: URL) {
+    const body = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
+    const itemName = db.transaction(() => claimReturn(db, player.id, String(body.returnId || ''), Date.now()));
+    if (!itemName) return fail(res, 409, '背包已满或补偿已领取，请刷新');
+    return ok(res, { itemName });
+  }
+
+  async function shopBuy(req: Request, res: Response, url: URL) {
     const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
     const item = ITEM_MAP[String(b.itemId || '')];
     if (!item) return fail(res, 400, '道具不存在');
     const time = Date.now();
@@ -97,6 +124,10 @@ export function createShop(services: Pick<GameServices,
       db.run(`INSERT INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, ?, 1, ?)
         ON CONFLICT(playerId, itemId) DO UPDATE SET qty = qty + 1, lastPaidPrice = excluded.lastPaidPrice`,
       player.id, item.id, price);
+      if (item.id === 'bounty') {
+        db.run(`UPDATE player_items SET bountyPrices = json_insert(bountyPrices, '$[#]', CAST(? AS INTEGER))
+          WHERE playerId = ? AND itemId = 'bounty'`, price, player.id);
+      }
       db.run('INSERT INTO shop_purchases (id, playerId, itemId, periodKey, qty, spent, createdAt) VALUES (?, ?, ?, ?, 1, ?, ?)',
         uid('sp'), player.id, item.id, periodKey, price, time);
       pushLedger(player.id, 'BUY_ITEM', -price, item.id, time);
@@ -106,5 +137,5 @@ export function createShop(services: Pick<GameServices,
     return ok(res, result);
   }
 
-  return { itemPeriodKey, fleetEconomyIndex, itemPriceForPlayer, shop, shopBuy };
+  return { itemPeriodKey, fleetEconomyIndex, itemPriceForPlayer, shop, shopBuy, shopClaim };
 }

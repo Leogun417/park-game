@@ -1,4 +1,4 @@
-import { BOOST_BPS, parkingFine } from '../shared/economy';
+import { BOOST_BPS } from '../shared/economy';
 import { modelOf } from './catalog';
 import type { CarRow } from './service-types';
 
@@ -41,7 +41,8 @@ export function displayParkName(username: string, parkName: string | null | unde
 }
 
 export const carsWithContext = `
-  SELECT c.*, owner.username AS ownerUsername, host.id AS parkedAtOwnerId, host.username AS parkedAtOwner,
+  SELECT c.*, (SELECT MAX(hiddenUntil) FROM report_hides h WHERE h.parkingId = c.parkingId) AS hiddenUntil,
+    owner.username AS ownerUsername, host.id AS parkedAtOwnerId, host.username AS parkedAtOwner,
     host.parkName AS parkedAtParkName, s."index" AS slotIndex
   FROM cars c JOIN players owner ON owner.id = c.playerId
   LEFT JOIN slots s ON s.id = c.parkedSlotId LEFT JOIN players host ON host.id = s.playerId`;
@@ -56,16 +57,11 @@ export function carView(car: CarRow) {
     status: car.parkedSlotId ? 'PARKED' : 'IDLE', accruedCoin: car.accruedCoin,
     settledMinutes: car.settledMinutes, factor: car.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
     boostBps: car.factor || 0, parkedAt: car.parkedAt,
-    parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
+    hiddenUntil: car.hiddenUntil || 0, valetAt: car.valetAt, parkingId: car.parkingId, parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
     parkedAtOwner: car.parkedAtOwner || '',
     parkedAtParkName: car.parkedAtOwner ? displayParkName(car.parkedAtOwner, car.parkedAtParkName) : '',
     slotIndex: car.slotIndex,
     lastSlotId: car.lastSlotId || null, lastParkAt: car.lastParkAt || 0,
     expiresAt: car.expiresAt || 0, isTemporary: Boolean(car.expiresAt && car.expiresAt > 0)
   };
-}
-
-export function ticketPenalty(car: Pick<CarRow, 'modelId' | 'parkedAt'>, time: number) {
-  const model = modelOf(car);
-  return parkingFine(model.fine8h, time - car.parkedAt, model.style);
 }

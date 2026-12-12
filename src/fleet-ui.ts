@@ -89,6 +89,17 @@ export function createFleetUi({
         renderMarket();
 
     } },
+    { selector: '[data-claim-return]', run: async (button: HTMLButtonElement) => {
+        button.disabled = true;
+        try {
+          const result = await api('/api/shop/claim', { method: 'POST', body: { returnId: button.dataset.claimReturn! } });
+          toast('已领取「' + result.itemName + '」');
+          await loadAll();
+        } catch (err) {
+          button.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
     { selector: '[data-buy-item]', run: async (buyItemBtn: HTMLButtonElement) => {
         buyItemBtn.disabled = true;
         try {

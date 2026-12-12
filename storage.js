@@ -275,8 +275,63 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 10) throw new Error('数据库版本比当前程序更新');
-      if (version === 10) return;
+      if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
+      connection.exec(`
+        CREATE TABLE IF NOT EXISTS report_hides (
+          parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
+          createdAt INTEGER NOT NULL, hiddenUntil INTEGER NOT NULL, PRIMARY KEY(parkingId, createdAt)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS hides_pair ON report_hides(reporterId, ownerId, createdAt);
+        CREATE TABLE IF NOT EXISTS report_pool_deposits (
+          id TEXT PRIMARY KEY, createdAt INTEGER NOT NULL, amount INTEGER NOT NULL CHECK(amount >= 0)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS deposits_created ON report_pool_deposits(createdAt);
+        CREATE TABLE IF NOT EXISTS report_pool_days (
+          day TEXT PRIMARY KEY, opening INTEGER NOT NULL, added INTEGER NOT NULL,
+          released INTEGER NOT NULL, subsidy INTEGER NOT NULL, paid INTEGER NOT NULL,
+          closing INTEGER NOT NULL, awards TEXT NOT NULL,
+          CHECK(opening + added + subsidy = paid + closing)
+        ) STRICT;
+      `);
+      function upgradeParking() {
+        connection.exec(`CREATE TABLE IF NOT EXISTS item_returns (
+          id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
+          itemId TEXT NOT NULL, paid INTEGER NOT NULL, claimedAt INTEGER
+        ) STRICT`);
+        if (!db.all('PRAGMA table_info(player_items)').some(c => c.name === 'bountyPrices')) {
+          connection.exec("ALTER TABLE player_items ADD COLUMN bountyPrices TEXT NOT NULL DEFAULT '[]'");
+        }
+        // 旧背包只记最近购价，升级时一次锁定每张旧单，重启保留已排好的顺序。
+        for (const row of db.all(`SELECT playerId, qty, lastPaidPrice FROM player_items
+          WHERE itemId = 'bounty' AND qty > 0 AND bountyPrices = '[]'`)) {
+          db.run("UPDATE player_items SET bountyPrices = ? WHERE playerId = ? AND itemId = 'bounty'",
+            JSON.stringify(Array(row.qty).fill(row.lastPaidPrice)), row.playerId);
+        }
+        if (!db.all('PRAGMA table_info(parking_history)').some(c => c.name === 'valetFee')) {
+          connection.exec('ALTER TABLE parking_history ADD COLUMN valetFee INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'valetAt')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN valetAt INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!db.all('PRAGMA table_info(players)').some(c => c.name === 'valetDay')) {
+          connection.exec("ALTER TABLE players ADD COLUMN valetDay TEXT NOT NULL DEFAULT ''");
+          connection.exec('ALTER TABLE players ADD COLUMN valetUsed INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'parkingId')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN parkingId TEXT');
+        }
+        db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
+        connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
+        connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt)');
+        if (version === 10 && !db.get("SELECT 1 FROM meta WHERE key = 'economy43CutoverAt'")) {
+          const time = Date.now();
+          const { returnLegacyCars } = require('./runtime/server/economy-cutover');
+          returnLegacyCars(db, time, prefix => prefix + '_' + crypto.randomBytes(12).toString('hex'));
+          db.run("INSERT INTO meta VALUES ('economy43CutoverAt', ?)", String(time));
+        }
+        connection.exec('PRAGMA user_version = 11');
+      }
+      if (version >= 10) return upgradeParking();
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -288,7 +343,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 10');
+        upgradeParking();
         return;
       }
       if (version < 2) {
@@ -350,7 +405,7 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
-      connection.exec('PRAGMA user_version = 10');
+      upgradeParking();
     });
     return db;
   } catch (error) {
