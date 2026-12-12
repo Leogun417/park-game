@@ -289,6 +289,15 @@ function openStore(dir) {
         ) STRICT;
       `);
       function upgradeParking() {
+        if (!db.all('PRAGMA table_info(player_items)').some(c => c.name === 'bountyPrices')) {
+          connection.exec("ALTER TABLE player_items ADD COLUMN bountyPrices TEXT NOT NULL DEFAULT '[]'");
+        }
+        // 旧背包只记最近购价，升级时一次锁定每张旧单，重启保留已排好的顺序。
+        for (const row of db.all(`SELECT playerId, qty, lastPaidPrice FROM player_items
+          WHERE itemId = 'bounty' AND qty > 0 AND bountyPrices = '[]'`)) {
+          db.run("UPDATE player_items SET bountyPrices = ? WHERE playerId = ? AND itemId = 'bounty'",
+            JSON.stringify(Array(row.qty).fill(row.lastPaidPrice)), row.playerId);
+        }
         if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'parkingId')) {
           connection.exec('ALTER TABLE cars ADD COLUMN parkingId TEXT');
         }

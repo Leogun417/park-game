@@ -171,7 +171,11 @@ export function createItemEffects(services: Pick<GameServices,
       }
       const isBigFish = parkedMs >= REPORT_BIG_FISH_MS;
       const result = db.transaction(() => {
-        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
+        const paidRef = db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
+          WHERE playerId = ? AND itemId = 'bounty' AND qty > 0 AND json_array_length(bountyPrices) = qty`, player.id)?.price;
+        if (paidRef == null) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
+        db.run(`UPDATE player_items SET qty = qty - 1, bountyPrices = json_remove(bountyPrices, '$[0]')
+          WHERE playerId = ? AND itemId = 'bounty'`, player.id);
         const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
@@ -180,7 +184,6 @@ export function createItemEffects(services: Pick<GameServices,
           insured: existingEffect?.effectType === 'INSURE'
         });
         const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
-        const paidRef = inv.lastPaidPrice || itemPriceForPlayer(item, fleetEconomyIndex(player.id, player.maxActiveCars || 2));
         const informantFee = Math.min(Math.floor(amount * BOUNTY_INFORMANT_SHARE), Math.round(paidRef * 3));
         const poolBasis = reportPoolBasis(amount, informantFee);
         const poolCredit = isBigFish ? Math.round(poolBasis * quote.creditMultiplier) : 0;

@@ -376,3 +376,22 @@ test('版本 10 在停车辆补发唯一身份，重启保持身份、余额和�
     }
   }
 });
+
+test('v10 两张旧随手拍都锁定原最近购价，重启不重复补单', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const previous = openStore(dir);
+  try {
+    previous.run('ALTER TABLE player_items DROP COLUMN bountyPrices');
+    previous.run("INSERT INTO player_items VALUES ('p_a', 'bounty', 2, 2200)");
+    previous.run('PRAGMA user_version = 10');
+  } finally { previous.close(); }
+  for (let restart = 0; restart < 2; restart++) {
+    const db = openStore(dir);
+    try {
+      const stock = db.get("SELECT * FROM player_items WHERE playerId = 'p_a' AND itemId = 'bounty'");
+      assert.equal(stock.qty, 2);
+      assert.deepEqual(JSON.parse(stock.bountyPrices), [2200, 2200]);
+    } finally { db.close(); }
+  }
+});

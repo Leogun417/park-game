@@ -52,7 +52,8 @@ export function createShop(services: Pick<GameServices,
     if (!player) return;
     const time = Date.now();
     const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
-    const invRows = db.all('SELECT itemId, qty, lastPaidPrice FROM player_items WHERE playerId = ?', player.id);
+    const invRows = db.all(`SELECT itemId, qty, lastPaidPrice,
+      json_extract(bountyPrices, '$[0]') AS nextPaidPrice FROM player_items WHERE playerId = ?`, player.id);
     const invMap = Object.fromEntries(invRows.map(r => [r.itemId, r]));
     const items = SHOP_ITEMS.map(item => {
       const periodKey = itemPeriodKey(item, time);
@@ -61,7 +62,7 @@ export function createShop(services: Pick<GameServices,
       const inv = invMap[item.id] || { qty: 0, lastPaidPrice: 0 };
       const price = itemPriceForPlayer(item, eValue);
       return {
-        ...item, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice,
+        ...item, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice, nextPaidPrice: inv.nextPaidPrice ?? 0,
         boughtInPeriod: bought, remainingLimit: Math.max(0, item.limit - bought)
       };
     });
@@ -98,6 +99,10 @@ export function createShop(services: Pick<GameServices,
       db.run(`INSERT INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, ?, 1, ?)
         ON CONFLICT(playerId, itemId) DO UPDATE SET qty = qty + 1, lastPaidPrice = excluded.lastPaidPrice`,
       player.id, item.id, price);
+      if (item.id === 'bounty') {
+        db.run(`UPDATE player_items SET bountyPrices = json_insert(bountyPrices, '$[#]', CAST(? AS INTEGER))
+          WHERE playerId = ? AND itemId = 'bounty'`, price, player.id);
+      }
       db.run('INSERT INTO shop_purchases (id, playerId, itemId, periodKey, qty, spent, createdAt) VALUES (?, ?, ?, ?, 1, ?, ?)',
         uid('sp'), player.id, item.id, periodKey, price, time);
       pushLedger(player.id, 'BUY_ITEM', -price, item.id, time);
