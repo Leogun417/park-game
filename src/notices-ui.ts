@@ -56,6 +56,7 @@ export function createNoticesUi({
       '<div class="release-meta"><span class="badge hot">v' + esc(rel.version) + '</span>' +
       (rel.date ? '<small>' + esc(rel.date) + '</small>' : '') +
       (rel.subtitle ? '<span class="release-sub">' + esc(rel.subtitle) + '</span>' : '') + '</div>' +
+      (rel.notice ? '<p class="release-notice">' + esc(rel.notice) + '</p>' : '') +
       '<div class="release-body">' + renderReleaseSections(rel) + historyHtml + '</div>' +
       '<footer class="parking-dialog-footer"><p>随时可点击顶部「📢」或在「设置」中再次查看</p>' +
       '<button type="button" class="dialog-action" id="announcement-ack">我知道了</button></footer>';

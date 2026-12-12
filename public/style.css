@@ -1484,6 +1484,16 @@ td .btn { padding: 4px 9px; }
 }
 .release-detail-box li + li { margin-top: 3px; }
 .release-section .release-detail-box { margin-top: 7px; }
+.release-notice {
+  margin: 7px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fff8e6;
+  border: 1px solid #f0e2b8;
+  color: #7a5b1e;
+  font-size: 12px;
+  line-height: 1.55;
+}
 .guide-section b { color: var(--brand-dark); }
 .auth-guide-wrap {
   margin: 8px 0 0;

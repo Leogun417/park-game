@@ -8,8 +8,10 @@
 const RELEASES = [
   {
     version: '4.0.0',
+    revision: 2,
     date: '2026-12-12',
     title: 'v4.0 经济重构',
+    notice: '本次只重写了公告与游戏内文案，规则与数值没有变化。',
     subtitle: '三类车型重新平衡 · 举报三态 · 夜间保护 · 预约代驾',
     sections: [
       {

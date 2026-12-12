@@ -215,6 +215,20 @@ test('版本更新公告：首次上线提示、已读后不再弹出、发新�
   const upgradedA = await request('announcement', a.token);
   assert.equal(upgradedA.shouldShow, true);
   assert.equal(upgradedA.seenVersion, '2.9.0');
+
+  // 同一版本号只改了文案再发一次（revision > 1）：读过旧文案的人要重新看到一次
+  const latest = first.latest;
+  if ((latest.revision ?? 1) > 1) {
+    db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + a.player.id, latest.version);
+    const revisedA = await request('announcement', a.token);
+    assert.equal(revisedA.shouldShow, true);
+    assert.equal(revisedA.seenVersion, latest.version);
+
+    // 读过最新修订版后不再弹
+    await request('announcement/seen', a.token, { version: latest.version });
+    const afterRevised = await request('announcement', a.token);
+    assert.equal(afterRevised.shouldShow, false);
+  }
 });
 
 test('北京时间（UTC+8）切日/切周与黄金商圈 08:00 刷新及全员轮庄防连任', async t => {
