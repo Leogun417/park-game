@@ -275,8 +275,19 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 10) throw new Error('数据库版本比当前程序更新');
-      if (version === 10) return;
+      if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
+      connection.exec(`
+        CREATE TABLE IF NOT EXISTS report_pool_deposits (
+          id TEXT PRIMARY KEY, createdAt INTEGER NOT NULL, amount INTEGER NOT NULL CHECK(amount >= 0)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS deposits_created ON report_pool_deposits(createdAt);
+        CREATE TABLE IF NOT EXISTS report_pool_days (
+          day TEXT PRIMARY KEY, opening INTEGER NOT NULL, added INTEGER NOT NULL,
+          released INTEGER NOT NULL, subsidy INTEGER NOT NULL, paid INTEGER NOT NULL,
+          closing INTEGER NOT NULL, awards TEXT NOT NULL,
+          CHECK(opening + added + subsidy = paid + closing)
+        ) STRICT;
+      `);
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -288,7 +299,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 10');
+        connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt); PRAGMA user_version = 11');
         return;
       }
       if (version < 2) {
@@ -350,7 +361,7 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
-      connection.exec('PRAGMA user_version = 10');
+      connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt); PRAGMA user_version = 11');
     });
     return db;
   } catch (error) {

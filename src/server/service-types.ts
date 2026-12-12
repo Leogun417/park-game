@@ -151,7 +151,6 @@ export interface GameServices {
   REPORT_FAIL_COOLDOWN_MS: number;
   REPORT_MIN_PARKED: number;
   REPORT_POOL_FLOOR: number;
-  REPORT_POOL_RETURN_RATE: number;
   SAFE_PARK_MINUTES: number;
   SELL_REFUND_RATE: number;
   SHIELD_MAX_AGE_MS: number;

@@ -64,6 +64,15 @@ interface RankedPlayer {
   bestModel: string;
 }
 
+interface PoolSummary {
+  opening: number;
+  added: number;
+  released: number;
+  subsidy: number;
+  paid: number;
+  closing: number;
+}
+
 interface RankedReporter {
   id: string;
   username: string;
@@ -169,6 +178,8 @@ export interface ApiResponses {
     reports: RankedReporter[];
     todayReports: RankedReporter[];
     todayPool: number;
+    todayPoolSummary: PoolSummary;
+    yesterdayPoolSummary: PoolSummary | null;
     myReportsToday: number;
     reportDailyLimit: number | null;
   };

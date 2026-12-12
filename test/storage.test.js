@@ -121,7 +121,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
@@ -178,7 +178,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -218,7 +218,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -244,7 +244,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const car = upgraded.get("SELECT id, expiresAt FROM cars WHERE id = 'car_a'");
     assert.equal(car.expiresAt, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
@@ -253,7 +253,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
   }
 });
 
-test('v8 升级到 v10：无损补齐 reports.poolCredit 与 players.pokedexClaimed', t => {
+test('v8 升级到 v11：无损补齐 reports.poolCredit 与 players.pokedexClaimed', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
@@ -269,7 +269,7 @@ test('v8 升级到 v10：无损补齐 reports.poolCredit 与 players.pokedexClai
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 10);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
     const rep = upgraded.get("SELECT fineAmount, poolCredit FROM reports WHERE id = 'r_old'");
     assert.equal(rep.fineAmount, 4321);
     assert.equal(rep.poolCredit, 4321);
@@ -323,4 +323,24 @@ test('备份可打开且保留数据，重复使用路径时不覆盖文件', t 
   } finally {
     live.close();
   }
+});
+
+test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t => {
+  const { dir } = fixture(t);
+  let db = openStore(dir);
+  try {
+    db.run('DROP TABLE IF EXISTS report_pool_days');
+    db.run('DROP TABLE IF EXISTS report_pool_deposits');
+    db.run("INSERT INTO meta VALUES ('reportRewardDay','2026-03-04')");
+    db.run('PRAGMA user_version = 10');
+    db.close();
+    db = openStore(dir);
+    db.run("INSERT INTO report_pool_deposits(id, createdAt, amount) VALUES ('failure', 1, 101)");
+    db.close();
+    db = openStore(dir);
+    assert.equal(db.get('PRAGMA user_version').user_version, 11);
+    assert.equal(db.get("SELECT value FROM meta WHERE key='reportRewardDay'").value, '2026-03-04');
+    assert.equal(db.get('SELECT amount FROM report_pool_deposits').amount, 101);
+    assert.equal(db.get('SELECT count(*) AS n FROM report_pool_days').n, 0);
+  } finally { db.close(); }
 });

@@ -1,10 +1,11 @@
+import { reportPoolBasis } from '../shared/report-pool';
 import { MINUTE_MS, reportQuote } from '../shared/economy';
 import type { ActiveEffect, CarModel, CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
 export function createItemEffects(services: Pick<GameServices,
   'BOUNTY_INFORMANT_SHARE' | 'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'CONE_DURATION_MS' | 'CONE_FREE_KICK_MS'
   | 'CONE_HOST_CD_MS' | 'INSURE_MAX_AGE_MS' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS' | 'REPORT_BIG_FISH_MS'
-  | 'REPORT_POOL_RETURN_RATE' | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'db' | 'fail'
+  | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
   | 'settleToWallet' | 'ticketPenalty' | 'trimHistory' | 'uid'
@@ -12,7 +13,7 @@ export function createItemEffects(services: Pick<GameServices,
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
     CONE_HOST_CD_MS, INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS, REPORT_BIG_FISH_MS,
-    REPORT_POOL_RETURN_RATE, SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, db, fail, fleetEconomyIndex,
+    SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, db, fail, fleetEconomyIndex,
     itemPriceForPlayer, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
     recordParkingHistory, releaseCar, requireUser, sendSse, settleToWallet, ticketPenalty, trimHistory, uid
   } = services;
@@ -189,10 +190,9 @@ export function createItemEffects(services: Pick<GameServices,
         const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
         const paidRef = inv.lastPaidPrice || itemPriceForPlayer(item, fleetEconomyIndex(player.id, player.maxActiveCars || 2));
         const informantFee = Math.min(Math.floor(amount * BOUNTY_INFORMANT_SHARE), Math.round(paidRef * 3));
-        const maxPoolPayout = Math.max(0, Math.floor(amount * REPORT_POOL_RETURN_RATE) - informantFee);
-        const poolBasis = Math.floor(maxPoolPayout / REPORT_POOL_RETURN_RATE);
+        const poolBasis = reportPoolBasis(amount, informantFee);
         const quote = reportQuote(amount, parkedMs);
-        const poolCredit = Math.round(poolBasis * quote.creditMultiplier);
+        const poolCredit = isBigFish ? Math.round(poolBasis * quote.creditMultiplier) : 0;
         if (amount > 0) {
           db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
           pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);

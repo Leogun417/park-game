@@ -1,3 +1,4 @@
+import { reportPoolBasis } from '../shared/report-pool';
 import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
   parkingBoostBps, reportQuote, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
@@ -68,7 +69,6 @@ interface ParkingDependencies {
     reportCooldownMs: number;
     reportFailCooldownMs: number;
     reportEarlyFineRate: number;
-    reportPoolReturnRate: number;
     reportStreakMilestone: number;
     bigFineFeedThreshold: number;
   };
@@ -391,12 +391,11 @@ export function createParkingActions({
       const base = ticketPenalty(car, time).amount;
       const quote = reportQuote(base, parkedMs, quoteOpts);
       const { fine: amount, insured } = applyInsuranceDiscount(quote.fine, modelOf(car), carEffect);
-      // 现场即时举报赏金（15%→45% 随停放时长递增，人人当场到账），剩余至 70% 进次日全员分红池，严格 30% 永久销毁
+      // 入池基数只计实扣中扣除现场赏金后的回流部分。
       const instantReward = Math.floor(amount * quote.instantRewardRate);
-      const maxPoolPayout = Math.max(0, Math.floor(amount * limits.reportPoolReturnRate) - instantReward);
-      const poolBasis = Math.floor(maxPoolPayout / limits.reportPoolReturnRate);
-      const poolCredit = Math.round(poolBasis * quote.creditMultiplier);
+      const poolBasis = reportPoolBasis(amount, instantReward);
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
+      const poolCredit = isBigFish ? Math.round(poolBasis * quote.creditMultiplier) : 0;
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);

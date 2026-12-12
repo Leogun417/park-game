@@ -19,7 +19,7 @@ async function game(t, { fixedRoll = null } = {}) {
     db?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  ctx = vm.createContext({
+  const options = {
     require(name) {
       if (name === 'http') {
         return { createServer(callback) { handler = callback; return { listen() {} }; } };
@@ -43,8 +43,14 @@ async function game(t, { fixedRoll = null } = {}) {
     process: { env: { DATA_DIR: dir, ADMIN_PIN: 'test-admin-pin' } },
     console: { log() {}, error() {} },
     setInterval: () => ({ unref() {} })
-  });
-  vm.runInContext(fs.readFileSync(entry, 'utf8'), ctx, { filename: entry });
+  };
+  function restart() {
+    db?.close();
+    ctx = vm.createContext({ ...options });
+    vm.runInContext(fs.readFileSync(entry, 'utf8'), ctx, { filename: entry });
+    return db;
+  }
+  restart();
 
   async function request(route, token, body, expected = 200) {
     const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
@@ -66,7 +72,7 @@ async function game(t, { fixedRoll = null } = {}) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, username: '经' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken, ctx, setRoll: v => { rollOverride = v; } };
+  return { request, players, db, adminToken, ctx, restart, setRoll: v => { rollOverride = v; } };
 }
 
 test('同时出车上限（2→3→4 含自停）与 12 万 / 45 万解锁计入总资产榜', async t => {
@@ -234,6 +240,7 @@ test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返�
   const cWalletBefore3 = (await request('me', c.token)).player.coins;
   const r3 = await request('report', c.token, { slotId: bSlot.id, carId: aCar.id });
   assert.equal(r3.isBigFish, false);
+  assert.equal(r3.poolCredit, 0);
   assert.equal(r3.fine, Math.round(raw3h * 0.50));
   assert.equal(r3.instantReward, Math.floor(r3.fine * 0.15));
   assert.equal((await request('me', c.token)).player.coins, cWalletBefore3 + r3.instantReward);
@@ -276,6 +283,7 @@ test('3 小时养鱼举报（现场赏金 15%→45%、30m冷却、严格总返�
   }
   const allReporters = [c, d, ...extraPlayers]; // 共 6 位参与者
   const yesterdayTs = Date.now() - 24 * 60 * 60 * 1000;
+  db.run('DELETE FROM report_pool_days');
   db.run("DELETE FROM meta WHERE key = 'reportRewardDay'");
   // 第 1 人权重 30000，其余 5 人各 10000（实际 fineAmount 均为 10000，合计 60000 → 70% 奖池 = 42000）
   allReporters.forEach((p, idx) => {
@@ -436,4 +444,74 @@ test('8h 生存制衡：稳健车 4.5h 门槛、2/3 号低调位 +1h 门槛与 /
   assert.ok(Array.isArray(bootCore.fleet.cars));
   assert.ok(Array.isArray(bootCore.lots.slots));
   assert.equal(bootCore.feed, undefined);
+});
+
+test('早报只增加奖池，大肥鱼按正贡献预分红', async t => {
+  const { request, players: [a, b], db } = await game(t);
+  const report = (player, basis, credit) => db.run(
+    'INSERT INTO reports(id, reporterId, carOwnerId, hostId, createdAt, fineAmount, poolCredit) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'r_' + player.id, player.id, 'owner', 'host', Date.now(), basis, credit);
+  report(a.player, 5852, 0);
+  const early = await request('leaderboard', a.token);
+  assert.equal(early.todayReports[0].totalCredit, 0);
+  assert.equal(early.todayPoolSummary.added, 4096);
+  assert.equal(early.todayPoolSummary.closing, 4096);
+  assert.equal(early.todayPool, 0);
+  report(b.player, 11704, 14045);
+  const rank = await request('leaderboard', b.token);
+  assert.equal(rank.todayPool, 12289);
+  assert.deepEqual(rank.todayReports.map(r => [r.totalCredit, r.reward]), [[14045, 12289], [0, 0]]);
+});
+
+test('北京日界补结，失败款直接入池，无正贡献不补贴，次日仅释放新增等额结转', async t => {
+  const { request, players: [a, b], db } = await game(t);
+  const today = Math.floor((Date.now() + 28800000) / 86400000) * 86400000 - 28800000;
+  const day = offset => new Date(today + offset * 86400000 + 28800000).toISOString().slice(0, 10);
+  db.run('DELETE FROM report_pool_days');
+  db.run("UPDATE meta SET value = ? WHERE key = 'reportRewardDay'", day(-4));
+  for (const [offset, amount] of [[-3, 60000], [-2, 20000], [-1, 13000]]) {
+    db.run('INSERT INTO report_pool_deposits VALUES (?, ?, ?)', day(offset), today + offset * 86400000, amount);
+  }
+  db.run("INSERT INTO reports VALUES ('ok', ?, 'owner','host',NULL,?,10000,1)", a.player.id, today - 1);
+  const before = (await request('me', a.token)).player.coins;
+  const rank = await request('leaderboard', a.token);
+  assert.equal((await request('me', a.token)).player.coins - before, 40000);
+  assert.deepEqual(rank.yesterdayPoolSummary, { opening: 80000, added: 20000, released: 20000, subsidy: 0, paid: 40000, closing: 60000 });
+  assert.equal(rank.reports[0].reward, 40000);
+  assert.equal((await request('leaderboard', b.token)).todayPoolSummary.opening, 60000);
+  assert.equal((await request('ledger', a.token)).list.filter(r => r.type === 'REPORT_REWARD').length, 1);
+});
+
+test('分红完成标记写入失败，重启回滚重试，旧权益不重发，补贴和尾差逐日核算', async t => {
+  const { request, players: [a, b], db, restart } = await game(t);
+  const before = (await request('me', a.token)).player.coins;
+  const today = Math.floor((Date.now() + 28800000) / 86400000) * 86400000 - 28800000;
+  const day = offset => new Date(today + offset * 86400000 + 28800000).toISOString().slice(0, 10);
+  db.run('DELETE FROM report_pool_days');
+  db.run("UPDATE meta SET value = ? WHERE key = 'reportRewardDay'", day(-3));
+  for (const [offset, amount] of [[-3, 20000], [-2, 986], [-1, 2987]]) {
+    const time = today + offset * 86400000;
+    db.run('INSERT INTO report_pool_deposits VALUES (?, ?, ?)', day(offset), time, amount);
+    for (const {player} of [a, b]) {
+      db.run("INSERT INTO reports VALUES (?, ?, 'owner','host',NULL,?,10,2)", day(offset) + player.id, player.id, time);
+    }
+  }
+  db.run(`CREATE TRIGGER stop_payout BEFORE INSERT ON meta WHEN NEW.key = 'reportRewardDay'
+    BEGIN SELECT RAISE(ABORT, 'power failure'); END`);
+  const failed = restart();
+  assert.equal((await request('me', a.token)).player.coins, before);
+  assert.equal((await request('ledger', a.token)).list.filter(r => r.type === 'REPORT_REWARD').length, 0);
+  failed.run('DROP TRIGGER stop_payout');
+  const retried = restart();
+  assert.deepEqual(retried.all('SELECT day,opening,added,subsidy,paid,closing FROM report_pool_days ORDER BY day')
+    .map(r => Object.values(r)), [[day(-2), 0, 1000, 2000, 3000, 0], [day(-1), 0, 3001, 0, 3000, 1]]);
+  restart();
+  for (const p of [a, b]) {
+    assert.equal((await request('me', p.token)).player.coins, before + 3000);
+    const ledger = (await request('ledger', p.token)).list;
+    assert.deepEqual(ledger.filter(r => r.type === 'REPORT_REWARD').map(r => r.amount), [1500, 1500]);
+    const rank = await request('leaderboard', p.token);
+    assert.equal(rank.todayPoolSummary.opening, 1);
+    assert.equal(rank.yesterdayPoolSummary.closing, 1);
+  }
 });
