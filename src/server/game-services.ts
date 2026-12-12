@@ -39,7 +39,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const shop = createShop(base);
   const items = createItemEffects({ ...base, ...vehicles, ...shop });
   const community = createCommunity({ ...base, ...vehicles });
-  const views = createParkingViews({ ...base, ...vehicles, dividendEstimate: community.dividendEstimate });
+  const views = createParkingViews({ ...base, ...vehicles, ...shop, dividendEstimate: community.dividendEstimate });
   const accounts = createAccounts({
     ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
     getAdminPin: () => startup.pin
@@ -60,7 +60,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   });
 
   const parking = createParkingActions({
-    ...base, ...vehicles, ...items, getTopRival: views.getTopRival,
+    ...base, ...vehicles, ...items, ...shop, getTopRival: views.getTopRival,
     randomInt: (min, max) => crypto.randomInt(min, max),
     limits: {
       parkCooldownMs: rules.PARK_COOLDOWN,

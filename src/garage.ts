@@ -21,6 +21,7 @@ export interface OwnedCar {
   status: 'IDLE' | 'PARKED';
   factor: number;
   settledMinutes: number;
+  hiddenUntil?: number;
   valetAt: number;
   parkedAt: number;
   expiresAt: number;
@@ -134,6 +135,7 @@ export function renderGarageView({
       (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
       '<span class="badge ' + (c.status === 'IDLE' ? 'idle' : 'parked') + '">' +
       (c.status === 'IDLE' ? '空闲' : '停放中') + '</span></div>' +
+      (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<div class="sub">隐匿剩余 ' + Math.ceil((c.hiddenUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.valetAt ? '<div class="sub">代驾回库 ' + valetTime(c.valetAt) + ' · 收取本次停车收入的 12%</div>' : '') +
       '<div class="car-style-desc style-' + esc(c.model.style || 'B') + '">' + carStyleDesc(c.model.style) + '</div>' +
       '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +

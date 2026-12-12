@@ -35,6 +35,7 @@ export interface SceneSlot {
     settledMinutes?: number;
     myEffect?: { type: string; expiresAt: number } | null;
     ticketPenalty?: { report: { immune: boolean } };
+    hiddenUntil?: number;
     activeShield?: { expiresAt: number } | null;
   } | null;
 }
@@ -189,6 +190,9 @@ export class ParkingScene {
       const isForeign = Boolean(currentUserId && slot.ownerId === currentUserId && car.playerId !== currentUserId);
       if (isForeign && parkedMs < safeParkMinutes(car.model.style) * MINUTE_MS) return { text: '落位保护', short: '保护', kind: 'safe' };
       if (isForeign) return { text: '可贴条', short: '可贴', kind: 'alert' };
+      if (car.hiddenUntil && car.hiddenUntil > now) {
+        return { text: '隐匿 ' + Math.ceil((car.hiddenUntil - now) / MINUTE_MS) + ' 分钟', short: '隐匿', kind: 'safe' };
+      }
       const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
         car.playerId !== currentUserId && car.parkedAt);
       if (isOtherForeign && slot.ownerId !== car.playerId && !car.ticketPenalty?.report.immune) {

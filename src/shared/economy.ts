@@ -34,7 +34,7 @@ export const REPORT_REWARD_RATE_8H = 0.45;
 export const REPORT_BIG_FISH_BONUS_START = 1.20;
 export const REPORT_BIG_FISH_BONUS_MAX = 1.65;
 export const REPORT_COOLDOWN_MINUTES = 30;
-export const REPORT_FAIL_COOLDOWN_MINUTES = 5;
+export const REPORT_FAIL_COOLDOWN_MINUTES = 25;
 export const BOUNTY_MIN_MINUTES = 180;
 export const BOUNTY_INFORMANT_RATE = 0.50;
 
@@ -153,6 +153,7 @@ export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
 
 interface EnforcementParams {
   parkedMs: number; inc8h: number; fine8h: number; boostBps: number; style?: string;
+  reporterIndex?: number;
   insured?: boolean; income?: number; isPrime?: boolean;
   /** 白天权重的整数分子，0 为深夜，60 为白天。 */
   lightMinutes?: number;
@@ -206,8 +207,12 @@ export function enforcementQuote(params: EnforcementParams) {
   const relief = minutes >= first && minutes < OVERTIME_CAP_MINUTES ? reportRelief(params, first, minutes) : 0;
   const fine = immune ? 0 : Math.max(0, charge(quote.fine, income, 'bystander', overtime, params) - relief);
   const denominator = 100 * (quote.isBigFish ? CAP_MINUTES - quote.fullMinutes : quote.fullMinutes - quote.minMinutes);
+  const failureRate = quote.reportable && !immune ? 1 - quote.successRate : 0;
   const report = {
-    ...quote, fine, immune, estimatedDividendDelta: 0, reportable: quote.reportable && !immune,
+    ...quote, fine, immune, failureRate,
+    failureFine: failureRate > 0 && params.reporterIndex
+      ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0,
+    estimatedDividendDelta: 0, reportable: quote.reportable && !immune,
     ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
       Math.round(quote.creditMultiplier * denominator), denominator)
   };

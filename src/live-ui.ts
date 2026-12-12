@@ -123,6 +123,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
       slot.car = null;
       if (myCar) {
         myCar.status = 'IDLE';
+        myCar.hiddenUntil = 0;
         myCar.valetAt = 0;
         myCar.parkingId = null;
         myCar.parkedSlotId = null;

@@ -33,6 +33,7 @@ export function createLotsUi({
       return false;
     }
     if (slot.car.playerId === slot.ownerId || slot.car.ticketPenalty?.report.immune) return false;
+    if ((slot.car.hiddenUntil || 0) > now) return false;
     if (slot.car.activeShield && slot.car.activeShield.expiresAt > now) return false;
     const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
     const { radarMinutes } = reportThresholds(slot.car.model.style, isPrime);
@@ -303,7 +304,7 @@ export function createLotsUi({
         const q = canReport ? s.car?.ticketPenalty?.report : undefined;
         const details = q ? '<small>' + q.minMinutes / 60 + 'h 可报 · ' + q.radarMinutes / 60 + 'h 曝光 · ' + q.fullMinutes / 60 +
           'h 大肥鱼</small><small>成功率 ' + Number((q.successRate * 100).toFixed(2)) + '% · 预计扣 ' + q.fine +
-          ' · 赏金 +' + q.instantReward + (q.isBigFish ? ' · 分红估计 +' + q.estimatedDividendDelta : ' · 无贡献') + '</small>' : '';
+          (q.failureFine ? ' · 普通失败 ' + Number((q.failureRate * 100).toFixed(2)) + '% −' + q.failureFine : '') + ' · 赏金 +' + q.instantReward + (q.isBigFish ? ' · 分红估计 +' + q.estimatedDividendDelta : ' · 无贡献') + '</small>' : '';
         return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
           '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? (q?.isBigFish ? ' · 大肥鱼' : ' · 早报') : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
           '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong>' + details + '</span>';

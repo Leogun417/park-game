@@ -39,7 +39,7 @@ async function game(t, { fixedRoll = null } = {}) {
       }
       return serverRequire(name);
     },
-    __dirname: path.dirname(entry), URL, Buffer,
+    __dirname: path.dirname(entry), URL, Buffer, Date,
     process: { env: { DATA_DIR: dir, ADMIN_PIN: 'test-admin-pin' } },
     console: { log() {}, error() {} },
     setInterval: () => ({ unref() {} })
@@ -223,6 +223,7 @@ test('均衡车 20 分钟落位保护、贴条 15% 市政税与每日 6 次全�
 
 test('3 小时养鱼举报（现场赏金 12%→45%、30m冷却、严格总返还<=70%）与次日分红池', async t => {
   const { request, players: [a, b, c, d], db, adminToken, ctx, setRoll } = await game(t, { fixedRoll: 0.0 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 10000 });
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
   const aCar = (await request('cars', a.token)).cars[0];
   const bSlot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id);
@@ -340,49 +341,42 @@ test('图鉴阶段奖励：3/6款阶梯加成实时生效、手动领取与防�
   assert.equal(ledger[0].amount, 15000);
 });
 
-test('3h–6h 早报证据不足翻车（5m短冷却、搞笑播报、不给车主发钱、不触动暗盾）与 6h+/随手拍 100% 必成', async t => {
-  const { request, players: [a, b, c, d], db, adminToken, setRoll } = await game(t, { fixedRoll: 0.99 });
-  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
+test('普通失败奇数罚款分账，流水和今日榜可核对，随手拍可绕过冷却与隐匿', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T14:00:00+08:00') });
+  const { request, players: [a, b, c, d], db, adminToken, setRoll, ctx } = await game(t, { fixedRoll: 0.99 });
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
-  await request('shop/buy', a.token, { itemId: 'shield' });
   await request('shop/buy', c.token, { itemId: 'bounty' });
-
   const carA = (await request('cars', a.token)).cars[0];
   const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
-  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
-  await request('items/use', a.token, { itemId: 'shield', targetId: carA.id }, 200);
-
-  // 停满 3 小时，roll = 0.99 >= 0.40 → 触发早报失败！
-  const t3h = Date.now() - 3 * 3600000;
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t3h, t3h, carA.id);
-  db.run("UPDATE active_effects SET expiresAt = ? WHERE scopeType = 'car' AND targetId = ?", t3h + 8 * 3600000, carA.id);
-  const aBefore = (await request('me', a.token)).player.coins;
+  const target = { carId: carA.id, slotId: bSlot0.id };
+  await request('park', a.token, target);
+  t.mock.timers.tick(259 * 60000);
   const cBefore = (await request('me', c.token)).player.coins;
-
-  const failRes = await request('report', c.token, { slotId: bSlot0.id, carId: carA.id });
-  assert.equal(failRes.failed, true);
-  assert.equal(failRes.fine, 0);
-  assert.equal(failRes.instantReward, 0);
-  assert.equal(failRes.todayCount, 0);
-  assert.ok(failRes.reportCooldownUntil > Date.now() && failRes.reportCooldownUntil <= Date.now() + 5 * 60000 + 5000);
-  // 车主与举报人金币均不变，车仍在原位，且暗盾未被误触发
-  assert.equal((await request('me', a.token)).player.coins, aBefore);
-  assert.equal((await request('me', c.token)).player.coins, cBefore);
-  const slotAfterFail = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id);
-  assert.equal(slotAfterFail.car.id, carA.id);
-  assert.equal(slotAfterFail.car.activeShield, null);
-  // 朋友圈写入搞笑播报 REPORT_FAIL
-  const feed = (await request('feed', c.token)).list;
-  assert.equal(feed[0].type, 'REPORT_FAIL');
-  // 5 分钟短冷却内再次免费举报返回 429
-  await request('report', c.token, { slotId: bSlot0.id, carId: carA.id }, 429);
-
-  // 即使在 5 分钟短冷却内且 roll = 0.99，随手拍加急单仍 100% 必成（直接破开暗盾）
+  const quote = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.report;
+  assert.equal(quote.fine, 1330);
+  assert.equal(quote.failureFine, 333);
+  const failed = await request('report', c.token, target);
+  assert.equal(failed.failed, true);
+  assert.equal(failed.failureFine, 333);
+  assert.equal(failed.compensation, 166);
+  assert.equal(failed.poolDeposit, 167);
+  assert.equal(failed.todayCount, 0);
+  assert.equal(failed.reportCooldownUntil, Date.now() + 25 * 60000);
+  assert.equal((await request('me', a.token)).player.coins, 166);
+  assert.equal((await request('me', c.token)).player.coins, cBefore - 333);
+  for (const [actor, type, amount] of [[a, 'REPORT_COMPENSATION', 166], [c, 'REPORT_FAILURE', -333]]) {
+    const entries = (await request('ledger', actor.token)).list.filter(r => r.type === type);
+    assert.deepEqual(entries.map(r => r.amount), [amount]);
+  }
+  const rank = await request('leaderboard', c.token);
+  assert.equal(rank.todayPoolSummary.added, 167);
+  assert.deepEqual(rank.todayReports, []);
+  assert.equal((await request('feed', c.token)).list[0].type, 'REPORT_FAIL');
+  await request('report', c.token, target, 429);
   const bountyRes = await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id });
-  assert.equal(bountyRes.shielded, true);
+  assert.equal(bountyRes.shielded, false);
 
   // 换一辆无盾车停满 6 小时：即使 roll = 0.99，6h+ 大肥鱼也 100% 必成！
-  await request('unpark', a.token, { carId: carA.id, slotId: bSlot0.id });
   db.run('DELETE FROM lot_cooldowns');
   await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
   const t6h = Date.now() - 6 * 3600000;
@@ -392,10 +386,15 @@ test('3h–6h 早报证据不足翻车（5m短冷却、搞笑播报、不给车�
   assert.equal(ok6h.failed, undefined);
   assert.equal(ok6h.isBigFish, true);
   assert.ok(ok6h.fine > 0 && ok6h.instantReward > 0);
+  const today = await request('leaderboard', d.token);
+  assert.ok(today.todayReports.every(r => r.id !== c.player.id || r.totalCredit === 0));
+  vm.runInContext('settleReportRewards(' + (Date.now() + 86400000) + ')', ctx);
+  assert.equal((await request('me', d.token)).player.coins, ok6h.instantReward + today.todayPool);
 });
 
 test('8h 生存制衡：稳健车 4.5h 门槛、2/3 号低调位 +1h 门槛与 /api/bootstrap 聚合接口', async t => {
   const { request, players: [a, b, c], db, adminToken } = await game(t, { fixedRoll: 0.0 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 10000 });
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
   await request('cars/buy', a.token, { modelId: 'm02' }); // 比亚迪海鸥：🛡️ 稳健车
   const aCars = (await request('cars', a.token)).cars;
@@ -742,4 +741,72 @@ test('幻影低调位 8 小时免费举报保留此前到手峰值，赏金和�
   assert.equal(result.poolCredit, report.poolCredit);
   assert.equal(await coins(owner), before + 67249);
   assert.equal(await coins(reporter), balance + 36427);
+});
+
+test('普通失败风险在报价中列明，余额不足时即使抽中成功也拒绝且不新增冷却', async t => {
+  const { request, players: [a, b, c], db } = await game(t, { fixedRoll: 0 });
+  const carId = (await request('cars', a.token)).cars[0].id;
+  const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0).id;
+  await request('park', a.token, { carId, slotId });
+  const start = Date.now() - 180 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', start, start, carId);
+  const quote = (await request('slots', c.token)).slots.find(s => s.id === slotId).car.ticketPenalty.report;
+  assert.ok(quote.failureFine >= 320);
+  assert.match((await request('report', c.token, { carId, slotId }, 400)).error, /余额不足/);
+  const lots = await request('slots', c.token);
+  assert.equal(lots.reportCooldownUntil, 0);
+  assert.equal(lots.slots.find(s => s.id === slotId).car.id, carId);
+  assert.deepEqual((await request('ledger', c.token)).list, []);
+  assert.equal((await request('leaderboard', a.token)).todayPoolSummary.added, 0);
+});
+
+test('普通失败回滚后可重试，隐匿跨重启、每次停放最多两次、换车仍受配对限制', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T10:00:00+08:00') });
+  const { request, players: [a, b, c, d], db, adminToken, restart } = await game(t, { fixedRoll: 0.99 });
+  const { codes } = await request('admin/invites', adminToken, { count: 1 });
+  const e = await request('auth/register', null, { inviteCode: codes[0], username: '经五', pin: '1234' });
+  for (const actor of [a, c, d, e]) {
+    await request('admin/players/' + actor.player.id + '/adjust', adminToken, { amount: 100000 });
+  }
+  await request('cars/buy', a.token, { modelId: 'm02' });
+  const cars = (await request('cars', a.token)).cars;
+  const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0).id;
+  const target = { carId: cars.find(car => car.modelId === 'm01').id, slotId };
+  const slot = async actor => (await request('slots', actor.token)).slots.find(s => s.id === slotId).car;
+  await request('park', a.token, target);
+  t.mock.timers.tick(180 * 60000);
+  const wallet = async actor => (await request('me', actor.token)).player.coins;
+  const before = await wallet(a);
+  db.run("CREATE TRIGGER stop_failure BEFORE INSERT ON feed WHEN NEW.type = 'REPORT_FAIL' BEGIN SELECT RAISE(ABORT,'rollback'); END");
+  await request('report', c.token, target, 500);
+  assert.equal(await wallet(c), 100000);
+  assert.equal(await wallet(a), before);
+  assert.equal((await request('slots', c.token)).reportCooldownUntil, 0);
+  assert.equal((await request('leaderboard', a.token)).todayPoolSummary.added, 0);
+  db.run('DROP TRIGGER stop_failure');
+  const first = await request('report', c.token, target);
+  assert.equal(first.hiddenUntil, Date.now() + 3600000);
+  restart();
+  t.mock.timers.tick(25 * 60000);
+  assert.equal((await request('slots', c.token)).reportCooldownUntil, 0);
+  assert.equal((await slot(d)).hiddenUntil - Date.now(), 35 * 60000);
+  assert.equal((await slot(d)).ticketPenalty.report.reportable, false);
+  assert.equal((await request('cars', a.token)).cars.find(car => car.id === target.carId).hiddenUntil, first.hiddenUntil);
+  await request('report', d.token, target, 409);
+  t.mock.timers.tick(35 * 60000);
+  assert.equal((await request('report', d.token, target)).hiddenUntil, Date.now() + 3600000);
+  t.mock.timers.tick(60 * 60000);
+  const third = await request('report', e.token, target);
+  assert.equal(third.hiddenUntil, 0);
+  assert.equal(await wallet(e), 100000 - third.failureFine);
+  await request('unpark', a.token, target);
+  t.mock.timers.tick(5 * 60000);
+  target.carId = cars.find(car => car.modelId === 'm02').id;
+  await request('park', a.token, target);
+  t.mock.timers.tick(240 * 60000);
+  const paired = await request('report', c.token, target);
+  assert.equal(paired.hiddenUntil, 0);
+  assert.equal(await wallet(c), 100000 - first.failureFine - paired.failureFine);
+  assert.ok((await request('report', e.token, target)).hiddenUntil > Date.now());
+  assert.ok((await request('ticket', b.token, target)).fine > 0);
 });

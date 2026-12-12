@@ -485,3 +485,20 @@ test('回库完成标记失败时全量回滚，重试只补有效保险并保�
     assert.equal(db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(time));
   } finally { db.close(); }
 });
+
+test('v10 增补隐匿记录，重启保留配对与时间', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const old = openStore(dir);
+  try {
+    old.run('DROP TABLE report_hides');
+    old.run('PRAGMA user_version = 10');
+  } finally { old.close(); }
+  for (let restart = 0; restart < 2; restart++) {
+    const db = openStore(dir);
+    try {
+      if (!restart) db.run("INSERT INTO report_hides VALUES ('park', 'p_c', 'p_a', ?, ?)", time, time + 3600000);
+      assert.equal(db.get("SELECT hiddenUntil FROM report_hides WHERE reporterId = 'p_c' AND ownerId = 'p_a'").hiddenUntil, time + 3600000);
+    } finally { db.close(); }
+  }
+});

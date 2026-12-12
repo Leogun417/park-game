@@ -8,7 +8,7 @@ export function createParkingViews(services: Pick<GameServices,
   | 'REPORT_FAIL_COOLDOWN_MS' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
   | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
   | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
-  | 'requireUser' | 'slotMultiplier'
+  | 'fleetEconomyIndex' | 'requireUser' | 'slotMultiplier'
 > & { dividendEstimate(viewerId: string, time: number): (basis: number, credit: number) => number }) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
@@ -123,6 +123,8 @@ export function createParkingViews(services: Pick<GameServices,
 
   function allSlots(viewerId: string | null = null, hotspotSet: ReadonlySet<string> | null = null) {
     const time = Date.now();
+    const reporterIndex = viewerId ? services.fleetEconomyIndex(viewerId,
+      db.get('SELECT maxActiveCars FROM players WHERE id = ?', viewerId)?.maxActiveCars || 2) : undefined;
     const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
     const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
@@ -152,11 +154,12 @@ export function createParkingViews(services: Pick<GameServices,
       .map(slot => {
         const car = parked.get(slot.id) || null;
         if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
-          ...modelOf(car), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
+          ...modelOf(car), reporterIndex, parkedMs: time - car.parkedAt, boostBps: car.boostBps,
           insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
         });
         if (car) {
           const q = car.ticketPenalty?.report;
+          if (q && (car.hiddenUntil || 0) > time) q.reportable = false;
           if (q?.reportable && estimate && viewerId !== car.playerId && viewerId !== slot.ownerId) {
             q.estimatedDividendDelta = estimate(q.poolBasis, q.poolCredit);
           }
@@ -216,7 +219,7 @@ export function createParkingViews(services: Pick<GameServices,
       const lean = {
         id: row.id, playerId: row.playerId, modelId: row.modelId,
         status: row.parkedSlotId ? 'PARKED' : 'IDLE',
-        valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
+        hiddenUntil: row.hiddenUntil || 0, valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
         parkedAtOwnerId: row.parkedAtOwnerId || null,
         parkedAtOwner: row.parkedAtOwner || '',
         slotIndex: row.slotIndex ?? null,

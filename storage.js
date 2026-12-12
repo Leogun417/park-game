@@ -277,6 +277,11 @@ function openStore(dir) {
       const { user_version: version } = db.get('PRAGMA user_version');
       if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
       connection.exec(`
+        CREATE TABLE IF NOT EXISTS report_hides (
+          parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
+          createdAt INTEGER NOT NULL, hiddenUntil INTEGER NOT NULL, PRIMARY KEY(parkingId, createdAt)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS hides_pair ON report_hides(reporterId, ownerId, createdAt);
         CREATE TABLE IF NOT EXISTS report_pool_deposits (
           id TEXT PRIMARY KEY, createdAt INTEGER NOT NULL, amount INTEGER NOT NULL CHECK(amount >= 0)
         ) STRICT;
