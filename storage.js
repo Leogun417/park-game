@@ -326,7 +326,7 @@ function openStore(dir) {
         db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
         connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
         connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt)');
-        if (version === 10 && !db.get("SELECT 1 FROM meta WHERE key = 'economy43CutoverAt'")) {
+        if (version > 0 && version < 11 && !db.get("SELECT 1 FROM meta WHERE key = 'economy43CutoverAt'")) {
           const time = Date.now();
           const { returnLegacyCars } = require('./runtime/server/economy-cutover');
           returnLegacyCars(db, time, prefix => prefix + '_' + crypto.randomBytes(12).toString('hex'));

@@ -63,10 +63,10 @@ echo "sudo $*" >> "$DRILL_LOG"
 case "$*" in
   *journalctl*) exit 0 ;;
   *"systemctl stop"*) exit 0 ;;
-  *"systemctl restart"*)
+  *"systemctl restart"*|*"systemctl start"*)
     n="$(cat "$DRILL_RESTART_COUNT" 2>/dev/null || echo 0)"
     n=$((n + 1)); echo "$n" > "$DRILL_RESTART_COUNT"
-    echo "restart#$n" >> "$DRILL_LOG"
+    echo "start#$n" >> "$DRILL_LOG"
     ( cd "$DRILL_APP" && "$DRILL_NODE" -e "
       const { openStore } = require('./storage');
       const db = openStore('./data');
@@ -76,7 +76,8 @@ case "$*" in
       db.close();
     " ) >> "$DRILL_LOG" 2>&1
     rc=$?
-    echo "restart#$n rc=$rc" >> "$DRILL_LOG"
+    if [ "$n" -ge 2 ]; then touch "$DRILL_HEALTHY"; fi
+    echo "start#$n rc=$rc" >> "$DRILL_LOG"
     exit $rc
     ;;
   *) exit 0 ;;
@@ -84,6 +85,7 @@ esac
 STUB
 cat > "$BIN/curl" <<'STUB'
 #!/usr/bin/env bash
+[ -f "$DRILL_HEALTHY" ] && exit 0
 exit 1
 STUB
 cat > "$BIN/sleep" <<'STUB'
@@ -104,6 +106,7 @@ DRILL_LOG="$LOG" \
 DRILL_APP="$APP" \
 DRILL_NODE="$NODE" \
 DRILL_RESTART_COUNT="$WORK/restart-count" \
+DRILL_HEALTHY="$WORK/healthy" \
 bash "$ROOT/scripts/deploy-park-game.sh" incoming/park-game-drill.tar.gz > "$WORK/deploy.out" 2>&1
 RC=$?
 set -e
@@ -113,8 +116,8 @@ cat "$LOG"
 
 [ "$RC" -eq 1 ] || fail "健康检查失败时应以 1 退出，实际 $RC"
 grep -q 'Database restored from' "$WORK/deploy.out" || fail "回滚日志缺少数据库恢复记录"
-grep -q 'restart#1 rc=0' "$LOG" || fail "新版本首次启动未完成 v11 升级"
-grep -q 'restart#2 rc=0' "$LOG" || fail "旧程序无法打开恢复后的库"
+grep -q 'start#1 rc=0' "$LOG" || fail "新版本首次启动未完成 v11 升级"
+grep -q 'start#2 rc=0' "$LOG" || fail "旧程序无法打开恢复后的库"
 
 "$NODE" - "$APP" <<'NODE' || exit 1
 const path = require('node:path');
@@ -137,5 +140,51 @@ NODE
 
 cmp -s "$WORK/old-storage.js" "$APP/storage.js" || fail "回滚后 storage.js 未恢复为旧版本"
 cmp -s "$ROOT/server.js" "$APP/server.js" && fail "回滚后 server.js 不应为新版本"
+
+
+awk '/\[2\/7\]/{s=NR} /\[3\/7\]/{b=NR} /\[5\/7\]/{w=NR} /Backup saved/{k=NR} END{exit !(s&&b&&w&&k&&s<b&&b<k&&k<w)}' "$WORK/deploy.out" \
+  || fail "发布顺序应为：停服务 → 备份 → 换码"
+
+# 无备份保护：有库但 backup.js 丢失时必须中止，不能把 v11 库留给旧程序
+APP2="$WORK/app2"
+HOME2="$WORK/home2"
+LOG2="$WORK/drill2.log"
+cp -a "$APP" "$APP2"
+rm -f "$APP2/backup.js" "$APP2/data/park.sqlite.failed"
+mkdir -p "$HOME2/incoming"
+cp "$HOME_DIR/incoming/park-game-drill.tar.gz" "$HOME2/incoming/"
+: > "$LOG2"
+set +e
+PATH="$BIN:$PATH" \
+HOME="$HOME2" \
+APP_DIR="$APP2" \
+BACKUP_DIR="$APP2/backup" \
+SERVICE_NAME="parkgame" \
+NODE_BIN="$NODE" \
+HEALTH_URL="http://127.0.0.1:9/" \
+DRILL_LOG="$LOG2" \
+DRILL_APP="$APP2" \
+DRILL_NODE="$NODE" \
+DRILL_RESTART_COUNT="$WORK/restart-count2" \
+DRILL_HEALTHY="$WORK/healthy2" \
+bash "$ROOT/scripts/deploy-park-game.sh" incoming/park-game-drill.tar.gz > "$WORK/deploy2.out" 2>&1
+RC2=$?
+set -e
+[ "$RC2" -eq 1 ] || fail "无备份时应以 1 中止，实际 $RC2"
+grep -q 'refusing to upgrade without a recoverable snapshot' "$WORK/deploy2.out" || fail "无备份时未给出明确中止原因"
+grep -q '\[5/7\] Swapping' "$WORK/deploy2.out" && fail "无备份时不应替换代码"
+cmp -s "$ROOT/server.js" "$APP2/server.js" && fail "无备份中止后不应换上 server.js"
+"$NODE" - "$APP2" <<'NODE' || exit 1
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { DatabaseSync } = require('node:sqlite');
+const app = process.argv[2];
+const db = new DatabaseSync(path.join(app, 'data', 'park.sqlite'), { readOnly: true });
+try {
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 10);
+  assert.equal(db.prepare("SELECT coins FROM players WHERE id='p_a'").get().coins, 101);
+} finally { db.close(); }
+console.log('no-backup guard verified: code untouched, database still v10');
+NODE
 
 echo "PASS: deploy rollback restores both code and v10 database"

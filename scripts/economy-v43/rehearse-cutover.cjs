@@ -62,11 +62,18 @@ async function main() {
   const restoreDir = fixturePath('restore');
   const v11CopyDir = fixturePath('v11-copy');
   const freshDir = fixturePath('fresh');
-  for (const dir of [backupDir, failDir, restoreDir, v11CopyDir, freshDir]) fs.mkdirSync(dir, { recursive: true });
+  const inflightDir = fixturePath('inflight');
+  for (const dir of [backupDir, failDir, restoreDir, v11CopyDir, freshDir, inflightDir]) fs.mkdirSync(dir, { recursive: true });
 
   // 1. 基线 v10 程序与库
   const v10StoragePath = fixturePath('storage-v10.js');
-  fs.writeFileSync(v10StoragePath, execFileSync('git', ['show', 'origin/main:storage.js'], { cwd: REPO }));
+  let v10Source;
+  try {
+    v10Source = execFileSync('git', ['show', 'origin/main:storage.js'], { cwd: REPO });
+  } catch {
+    v10Source = execFileSync('git', ['show', 'main:storage.js'], { cwd: REPO });
+  }
+  fs.writeFileSync(v10StoragePath, v10Source);
   const v10 = require(v10StoragePath);
   const v10db = v10.openStore(liveDir);
   seedV10(v10db, liveDir);
@@ -83,9 +90,31 @@ async function main() {
     check('备份版本', backupCheck.prepare('PRAGMA user_version').get().user_version, 10);
   } finally { backupCheck.close(); }
 
-  // 3. 固定时刻执行真实升级事务
   const realNow = Date.now;
   Date.now = () => CUT;
+
+  // 2b. 在途写事务：升级等待锁超时后整体失败；事务回滚后重试成功
+  fs.copyFileSync(backupPath, path.join(inflightDir, 'park.sqlite'));
+  const lockConn = new DatabaseSync(path.join(inflightDir, 'park.sqlite'));
+  lockConn.exec('BEGIN IMMEDIATE');
+  lockConn.prepare("UPDATE players SET coins = coins + 1 WHERE id='p_a'").run();
+  const childCode = `require(${JSON.stringify(path.join(REPO, 'storage.js'))}).openStore(${JSON.stringify(inflightDir)})`;
+  let blocked = false;
+  try {
+    execFileSync(process.execPath, ['-e', childCode], { cwd: REPO, stdio: 'pipe', timeout: 10000 });
+  } catch {
+    blocked = true;
+  }
+  check('在途写事务时升级被锁阻止', blocked, true);
+  lockConn.exec('ROLLBACK');
+  lockConn.close();
+  const afterLock = openStore(inflightDir);
+  try {
+    check('在途事务回滚后升级成功', afterLock.get('PRAGMA user_version').user_version, 11);
+    check('未提交写入不生效', afterLock.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
+  } finally { afterLock.close(); }
+
+  // 3. 固定时刻执行真实升级事务
   let db;
   try {
     db = openStore(liveDir);
@@ -259,6 +288,9 @@ function verifyUpgrade(db, liveDir) {
   check('乙余额', db.get("SELECT coins FROM players WHERE id='p_b'").coins, 29 + incB.income);
   check('丙余额', db.get("SELECT coins FROM players WHERE id='p_c'").coins, 5000 + incExp.income + incFuture.income);
   check('停用玩家余额不变', db.get("SELECT coins FROM players WHERE id='p_x'").coins, 0);
+  check('旧公式基准-甲', incA.income, 16696);
+  check('旧公式基准-乙', incB.income, 2046);
+  check('旧公式基准-丙', incExp.income + incFuture.income, 34039);
 
   const ledger = db.all("SELECT playerId,amount,ref FROM ledger WHERE type='PARK_INCOME' AND id <> 'l_old' ORDER BY playerId,ref");
   check('回库流水条数', ledger.length, 4);
@@ -424,6 +456,7 @@ function renderReport(passed) {
     '- 旧随手拍库存逐张锁定最近购价，重启不重复补单。',
     '- 旧日奖池按原口径补发，无人领取时结转；切换日新旧贡献共用一次保底，逐日恒等式成立。',
     '- 重复启动不重入账；升级后的新停车不被回库、不被再次结算。',
+    '- 在途写事务未提交时升级等待锁超时后整体失败，事务回滚后可重试成功；部署脚本先停服务再备份/换码。',
     '- 强制中断时整笔升级事务回退到 v10；旧程序拒开 v11 库，恢复热备份后正常打开。',
     '- 新建库直接为 v11，不产生回库流水或待领补偿。',
     ''

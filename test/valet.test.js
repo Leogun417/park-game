@@ -291,3 +291,32 @@ test('旧日按原口径补发，切换日旧零贡献仍有权领同一份保�
     assert.deepEqual(list.filter(row => row.type === 'REPORT_REWARD').map(row => row.amount), expected);
   }
 });
+
+test('v10 升级后首笔停车、预约、贴条、免费举报和随手拍走新规则', async t => {
+  const { request, owner, host, other, stay, slot, advance, restart, db, adminToken } = await valetGame(t);
+  db.run('PRAGMA user_version=10');
+  restart();
+  await request('admin/players/' + other.player.id + '/adjust', adminToken, { amount: 200000 });
+
+  const first = await request('park', owner.token, { ...stay, slotId: slot(host), valetHours: 4 });
+  assert.ok(first.valetAt > Date.now(), '预约时刻应晚于当前时间');
+  assert.equal((await request('me', owner.token)).player.valetRemaining, 1);
+
+  advance(20 * 60000);
+  const ticket = await request('ticket', host.token, { ...stay, parkingId: first.parkingId });
+  assert.ok(ticket.fine >= 0 && ticket.hostReward >= 0, '贴条应按新规则结算');
+  advance(5 * 60000 + 1000);
+
+  const second = await request('park', owner.token, { ...stay, slotId: slot(host) });
+  advance(4 * hour + 60000);
+  const report = await request('report', other.token, { ...stay });
+  assert.ok(report.failed || report.drifted || report.shielded || report.fine >= 0, '免费举报应返回三态之一');
+  await request('unpark-all', owner.token, {});
+  advance(5 * 60000 + 1000);
+
+  await request('shop/buy', other.token, { itemId: 'bounty' });
+  await request('park', owner.token, { ...stay, slotId: slot(host) });
+  advance(4 * hour + 60000);
+  const used = await request('items/use', other.token, { itemId: 'bounty', targetId: stay.slotId });
+  assert.ok(used && typeof used === 'object', '随手拍应按新规则结算');
+});

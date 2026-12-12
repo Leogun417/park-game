@@ -183,13 +183,14 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
     assert.equal(pA.usernameChanged, 0);
-    // 原 101 + 挂账 120 + m16 原价 98000 = 98221
-    assert.equal(pA.coins, 101 + 120 + 98000);
+    // 原 101 + 挂账 120 + m16 原价 98000 + 统一回库结清 car_a 的 58 = 98279
+    assert.equal(pA.coins, 101 + 120 + 98000 + 58);
     const remainingCars = upgraded.all("SELECT id, modelId, factor FROM cars WHERE playerId = 'p_a' ORDER BY id");
     assert.equal(remainingCars.length, 2);
     assert.deepEqual(remainingCars.map(c => c.modelId), ['m01', 'm02']);
-    // 仍在停的 car_a factor 归一化为 10000
-    assert.equal(remainingCars.find(c => c.id === 'car_a').factor, 10000);
+    // car_a 已统一回库，停车状态与倍率清零
+    assert.equal(remainingCars.find(c => c.id === 'car_a').factor, 0);
+    assert.equal(upgraded.get("SELECT parkedSlotId FROM cars WHERE id = 'car_a'").parkedSlotId, null);
     // 图鉴仍保留 m16 点亮
     assert.deepEqual(pA.unlockedModels.split(',').sort(), ['m01', 'm02', 'm16']);
     const refundLedger = upgraded.get("SELECT amount, ref FROM ledger WHERE playerId = 'p_a' AND type = 'MIGRATION_REFUND'");
@@ -378,6 +379,20 @@ test('版本 10 统一回库补计 6696，重启保留重新停入的身份、�
     assert.deepEqual(store.all('SELECT amount FROM ledger ORDER BY rowid').map(r => r.amount), [58, 16696]);
     assert.equal(store.get('PRAGMA user_version').user_version, 11);
   } finally { store.close(); }
+});
+
+test('版本 9 老库升级同样执行统一回库', t => {
+  const { dir, time, previous } = oldParking(t);
+  previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
+  previous.run('PRAGMA user_version = 9');
+  previous.close();
+  const db = openStore(dir);
+  try {
+    assert.equal(db.get('PRAGMA user_version').user_version, 11);
+    assert.equal(db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(time));
+    assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
+    assert.equal(db.get('SELECT count(*) n FROM cars WHERE parkedSlotId IS NOT NULL').n, 0);
+  } finally { db.close(); }
 });
 
 test('v10 两张旧随手拍都锁定原最近购价，重启不重复补单', t => {
