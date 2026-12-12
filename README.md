@@ -49,7 +49,7 @@ npm start
 | `WXP_TOKEN` | 未配置 | 公众号测试号回调验签 Token（与测试号「接口配置信息」里填写的一致），配置后开启 `/api/wechat/callback` 回调与绑定流程 |
 | `WXP_APPID` / `WXP_SECRET` | 未配置 | 测试号 appID / appsecret（与 `WXP_TEMPLATE_ID` 三项齐全才启用私信推送） |
 | `WXP_TEMPLATE_ID` | 未配置 | 全局兜底测试模板 ID，模板内容需含 `first/keyword1/keyword2/remark` 占位符 |
-| `WXP_TPL_<事件类型>` | 未配置 | 按事件独立的模板 ID（新版微信只展示卡片标题，标题即通知文案）。可用键：`WXP_TPL_BIG_TICKET` / `WXP_TPL_REVENGE_TICKET` / `WXP_TPL_BIG_REPORT` / `WXP_TPL_REPORT_FAIL` / `WXP_TPL_CONE_LOCK` / `WXP_TPL_REPORT_REWARD` / `WXP_TPL_WEEKLY_REPORT`；未配置的事件回退 `WXP_TEMPLATE_ID` |
+| `WXP_TPL_<事件类型>` | 未配置 | 按事件独立的模板 ID（测试号模板正文需单行内容才渲染）。可用键：`WXP_TPL_BIG_TICKET` / `WXP_TPL_REVENGE_TICKET` / `WXP_TPL_BIG_REPORT` / `WXP_TPL_REPORT_FAIL` / `WXP_TPL_CONE_LOCK` / `WXP_TPL_REPORT_REWARD` / `WXP_TPL_WEEKLY_REPORT` / `WXP_TPL_GAME_UPDATE`；未配置的事件回退 `WXP_TEMPLATE_ID` |
 | `WXP_GAME_URL` | 未配置 | 模板消息点击跳转地址（可选，如 `http://服务器IP:8080`） |
 
 ## 目录结构

@@ -77,6 +77,8 @@ export interface WechatChannel {
   /** 处理回调 XML：返回需被动回复的 XML 文本，无需回复返回 null */
   handleMessage(rawXml: string): string | null;
   onFeedEvent(event: FeedEvent): void;
+  /** 版本更新提醒：每个版本只向全部绑定玩家推一次（meta 落盘标记） */
+  notifyGameUpdate(info: { version: string; title?: string }): void;
   meBindCode(req: Request, res: Response, url: URL): void;
   meUnbind(req: Request, res: Response, url: URL): void;
 }
@@ -104,6 +106,7 @@ const BIND_CODE_TTL_MS = 10 * 60 * 1000;
 const BIND_FAIL_LIMIT = 5;
 const BIND_FAIL_WINDOW_MS = 10 * 60 * 1000;
 const MAX_PENDING_SENDS = 200;
+const UPDATE_NOTIFIED_KEY = 'wxUpdateNotifiedVersion';
 
 function xmlField(rawXml: string, tag: string): string {
   const cdata = rawXml.match(new RegExp('<' + tag + '><!\\[CDATA\\[([\\s\\S]*?)\\]\\]></' + tag + '>'));
@@ -351,5 +354,23 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (queue.length) scheduleFlush(flushDelayMs);
   }
 
-  return { verifyCallback, handleMessage, onFeedEvent, meBindCode, meUnbind };
+  function notifyGameUpdate(info: { version: string; title?: string }): void {
+    if (!pushEnabled || !templateIdFor('GAME_UPDATE') || !info.version) return;
+    const last = db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", UPDATE_NOTIFIED_KEY)?.value;
+    if (last === info.version) return;
+    // 先落盘再入队：崩溃最多漏发一次，绝不因重启对同一版本重复轰炸
+    db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', UPDATE_NOTIFIED_KEY, info.version);
+    const time = now();
+    for (const row of db.all<{ wxOpenid: string }>("SELECT wxOpenid FROM players WHERE wxOpenid != '' AND status = 'active'")) {
+      queue.push({
+        openid: row.wxOpenid, type: 'GAME_UPDATE',
+        title: '游戏更新到 v' + info.version,
+        body: info.title || '体验优化与问题修复',
+        time
+      });
+    }
+    if (queue.length) scheduleFlush(flushDelayMs);
+  }
+
+  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind };
 }

@@ -180,7 +180,8 @@ const { vehicles, fleet, shop, items, views, community, accounts, admin, notices
     REPORT_FAIL: process.env.WXP_TPL_REPORT_FAIL,
     CONE_LOCK: process.env.WXP_TPL_CONE_LOCK,
     REPORT_REWARD: process.env.WXP_TPL_REPORT_REWARD,
-    WEEKLY_REPORT: process.env.WXP_TPL_WEEKLY_REPORT
+    WEEKLY_REPORT: process.env.WXP_TPL_WEEKLY_REPORT,
+    GAME_UPDATE: process.env.WXP_TPL_GAME_UPDATE
   },
   wxGameUrl: process.env.WXP_GAME_URL
 }, process.env.ADMIN_PIN);
@@ -189,6 +190,11 @@ const { purgeExpiredCars, settle } = vehicles;
 
 if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.join('\n'));
 if (startup.generatedPin) console.log('初始管理员口令：' + startup.generatedPin);
+
+// 新版本上线提醒：每个版本向绑定玩家推一次（releases.js 顶部版本号变化时触发）
+if (RELEASES[0]) {
+  try { wechat.notifyGameUpdate({ version: RELEASES[0].version, title: RELEASES[0].title }); } catch (e) { console.error('更新提醒推送失败', e); }
+}
 
 try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
 

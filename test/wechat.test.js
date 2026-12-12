@@ -255,3 +255,39 @@ test('按事件类型选择模板，缺省回退全局模板', async t => {
   assert.equal(tplByText['周报详情'], 'tpl_weekly');
   assert.equal(tplByText['锁位详情'], 'tpl_default');
 });
+
+test('游戏更新提醒：每个版本只推送一次，推给全部绑定玩家', async t => {
+  const { db, clock } = fixture(t);
+  const calls = [];
+  const channel = createWechatChannel({
+    callbackToken: 'test-token', appid: 'wxappid', secret: 'wxsecret-value',
+    templateId: 'tpl_default',
+    db,
+    requireUser: () => undefined, ok: () => {}, fail: () => {},
+    makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
+    sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
+    fetchImpl: async (url, init) => {
+      calls.push({ url: url.replace(/access_token=[^&]+/, 'access_token=***'), body: init && init.body ? JSON.parse(init.body) : null });
+      if (url.includes('/cgi-bin/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'TOKEN', expires_in: 7200 }) };
+      return { ok: true, status: 200, json: async () => ({ errcode: 0 }) };
+    },
+    log: () => {},
+    now: () => clock.now,
+    flushDelayMs: 5
+  });
+  channel.notifyGameUpdate({ version: '3.5.0', title: '微信提醒上线' });
+  await sleep(80);
+  let sends = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends.length, 2); // p1 + p3
+  assert.ok(sends[0].body.data.first.value.includes('3.5.0'));
+  assert.equal(sends[0].body.data.keyword1.value, '微信提醒上线');
+  channel.notifyGameUpdate({ version: '3.5.0', title: '微信提醒上线' });
+  await sleep(80);
+  assert.equal(calls.filter(c => c.url.includes('template/send')).length, 2, '同版本不重复推送');
+  channel.notifyGameUpdate({ version: '3.6.0', title: '' });
+  await sleep(80);
+  sends = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends.length, 4);
+  assert.ok(sends[2].body.data.keyword1.value.includes('体验优化'), '空标题用兜底文案');
+  assert.equal(db.get("SELECT value FROM meta WHERE key = 'wxUpdateNotifiedVersion'").value, '3.6.0');
+});
