@@ -3,8 +3,8 @@ import { BASE_INC8H_ANCHOR, BASE_PRICE_ANCHOR, BASE_RATE, FLEET_EXPANSIONS, INCO
 
 const CAR_STYLES = {
   S: { code: 'S', label: '稳健', badge: '🛡️ 稳健', inc: 0.82, risk: 0.50 },
-  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡', inc: 0.94, risk: 0.90 },
-  A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.26, risk: 1.08 }
+  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡', inc: 0.86, risk: 0.72 },
+  A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.29, risk: 1.08 }
 };
 
 export function baseIncomeForPrice(price: number) {

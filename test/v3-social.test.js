@@ -84,39 +84,39 @@ test('每日热门商圈与 1 号黄金旺位倍率叠加（1.00× / 1.15× / 1.
 
   const t8h = Date.now() - 8 * 3600000;
 
-  // 1) 热门商圈 + 1 号旺位：15000 × 1.25 × 1.15 = 21562
+  // 1) 热门商圈 + 1 号旺位：13800 × 1.25 × 1.15 = 19837
   const p1 = await request('park', driver.token, { carId: dCar.id, slotId: hotPrime.id });
   assert.equal(p1.isHotspot, true);
   assert.equal(p1.isPrime, true);
   assert.equal(p1.factor, 14375);
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, dCar.id);
-  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 21562);
+  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 19837);
 
-  // 2) 热门商圈 + 2 号普通位：15000 × 1.25 = 18750
+  // 2) 热门商圈 + 2 号普通位：13800 × 1.25 = 17250
   db.run('DELETE FROM lot_cooldowns');
   const p2 = await request('park', driver.token, { carId: dCar.id, slotId: hotNormal.id });
   assert.equal(p2.isHotspot, true);
   assert.equal(p2.isPrime, false);
   assert.equal(p2.factor, 12500);
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, dCar.id);
-  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 18750);
+  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 17250);
 
-  // 3) 非热门 + 1 号旺位：15000 × 1.15 = 17250
+  // 3) 非热门 + 1 号旺位：13800 × 1.15 = 15870
   const p3 = await request('park', driver.token, { carId: dCar.id, slotId: coldPrime.id });
   assert.equal(p3.isHotspot, false);
   assert.equal(p3.isPrime, true);
   assert.equal(p3.factor, 11500);
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, dCar.id);
-  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 17250);
+  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 15870);
 
-  // 4) 非热门 + 2 号普通位：15000 × 1.00 = 15000
+  // 4) 非热门 + 2 号普通位：13800 × 1.00 = 13800
   db.run('DELETE FROM lot_cooldowns');
   const p4 = await request('park', driver.token, { carId: dCar.id, slotId: coldNormal.id });
   assert.equal(p4.isHotspot, false);
   assert.equal(p4.isPrime, false);
   assert.equal(p4.factor, 10000);
   db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, dCar.id);
-  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 15000);
+  assert.equal((await request('unpark', driver.token, { carId: dCar.id })).income, 13800);
 });
 
 test('宿敌统计与复仇专属全服播报', async t => {
@@ -139,10 +139,10 @@ test('宿敌统计与复仇专属全服播报', async t => {
   assert.equal(meA.topRival.count, 1);
   assert.equal(meA.topRival.totalFine, firstTick.fine);
 
-  // 再让 B 停在 A 家 7 小时，A 反手给头号宿敌贴大条（>= 5000）触发 REVENGE_TICKET
+  // 再让 B 停在 A 家 8 小时，A 反手给头号宿敌贴大条（>= 5000）触发 REVENGE_TICKET
   await request('park', b.token, { carId: carB.id, slotId: aSlot0.id });
-  const t7h = Date.now() - 7 * 3600000;
-  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t7h, t7h, carB.id);
+  const t8h = Date.now() - 8 * 3600000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', t8h, t8h, carB.id);
   const revengeTick = await request('ticket', a.token, { slotId: aSlot0.id, carId: carB.id });
   assert.equal(revengeTick.isRevenge, true);
 

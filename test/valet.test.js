@@ -106,8 +106,7 @@ test('4 小时代驾延迟到第 6 小时重启，按预约时刻入账且只扣
   const ordinary = slots.find(s => s.ownerId !== owner.player.id && !s.isHotspot && !s.isPrime);
   const host = players.find(p => p.player.id === ordinary.ownerId);
   db.run("UPDATE cars SET modelId = 'm04' WHERE id = ?", stay.carId);
-  const { cars: [car] } = await request('cars', owner.token);
-  const [gross, fee, net] = car.model.styleInfo.inc === 0.94 ? [15933, 1911, 14022] : [14570, 1748, 12822];
+  const [gross, fee, net] = [14570, 1748, 12822];
   const before = (await request('me', owner.token)).player.coins;
   const { parkingId, valetAt, factor } = await request('park', owner.token, { ...stay, slotId: ordinary.id, valetHours: 4 });
   assert.equal(factor, 10000);
