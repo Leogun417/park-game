@@ -23,7 +23,9 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # 还原一份基线 v10 程序与存档
-git -C "$ROOT" show origin/main:storage.js > "$APP/storage.js" 2>/dev/null \
+BASELINE="${V10_BASELINE:-bcabd7b}"
+git -C "$ROOT" show "$BASELINE":storage.js > "$APP/storage.js" 2>/dev/null \
+  || git -C "$ROOT" show origin/main:storage.js > "$APP/storage.js" 2>/dev/null \
   || git -C "$ROOT" show main:storage.js > "$APP/storage.js"
 cp "$ROOT/backup.js" "$APP/backup.js"
 printf "'use strict';\n// 回滚基线占位\n" > "$APP/server.js"

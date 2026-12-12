@@ -17,6 +17,7 @@ const REPO = path.resolve(__dirname, '../..');
 const DAY = 86400000;
 const HOUR = 3600000;
 const CUT = Date.parse('2026-11-02T12:00:00+08:00');
+const V10_BASELINE = process.env.V10_BASELINE || 'bcabd7b';
 const BEIJING = '+08:00';
 const reportArg = process.argv.indexOf('--report');
 const REPORT = reportArg > -1 ? path.resolve(process.argv[reportArg + 1])
@@ -68,11 +69,13 @@ async function main() {
   // 1. 基线 v10 程序与库
   const v10StoragePath = fixturePath('storage-v10.js');
   let v10Source;
-  try {
-    v10Source = execFileSync('git', ['show', 'origin/main:storage.js'], { cwd: REPO });
-  } catch {
-    v10Source = execFileSync('git', ['show', 'main:storage.js'], { cwd: REPO });
+  for (const ref of [V10_BASELINE, 'origin/main', 'main']) {
+    try {
+      v10Source = execFileSync('git', ['show', `${ref}:storage.js`], { cwd: REPO });
+      break;
+    } catch {}
   }
+  if (!v10Source) throw new Error('找不到 v10 基线 storage.js；请设置 V10_BASELINE=<commit>');
   fs.writeFileSync(v10StoragePath, v10Source);
   const v10 = require(v10StoragePath);
   const v10db = v10.openStore(liveDir);
