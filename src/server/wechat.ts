@@ -58,6 +58,7 @@ export interface WechatChannelOptions {
   gameUrl?: string;
   db: WechatDb;
   requireUser(req: Request, url: URL, res: Response): { id: string } | undefined;
+  requireAdmin(req: Request, url: URL, res: Response): object | undefined;
   ok(res: Response, data?: object): void;
   fail(res: Response, status: number, message: string): void;
   readBody(req: Request): Promise<RequestBody>;
@@ -84,6 +85,10 @@ export interface WechatChannel {
   meUnbind(req: Request, res: Response, url: URL): void;
   /** 保存玩家级提醒开关（wxNotifyOff CSV），合法值见 NOTIFY_TYPES */
   mePrefs(req: Request, res: Response, url: URL): Promise<void>;
+  /** 管理台读取模板配置（meta wxTpl:* 与环境变量的关系见 docs/微信通知配置.md） */
+  adminWxTemplates(req: Request, res: Response, url: URL): void;
+  /** 管理台保存模板配置：优先于环境变量，保存即生效；配置了 appsecret 时会校验 ID 真实存在 */
+  adminWxTemplatesSave(req: Request, res: Response, url: URL): Promise<void>;
 }
 
 // 定向推送路由：target=事件受害玩家；all=全体已绑定玩家
@@ -113,6 +118,7 @@ const BIND_FAIL_LIMIT = 5;
 const BIND_FAIL_WINDOW_MS = 10 * 60 * 1000;
 const MAX_PENDING_SENDS = 200;
 const UPDATE_NOTIFIED_KEY = 'wxUpdateNotifiedVersion';
+const TPL_META_PREFIX = 'wxTpl:';
 
 function xmlField(rawXml: string, tag: string): string {
   const cdata = rawXml.match(new RegExp('<' + tag + '><!\\[CDATA\\[([\\s\\S]*?)\\]\\]></' + tag + '>'));
@@ -133,6 +139,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   const templateMap = options.templateMap || {};
   const gameUrl = String(options.gameUrl || '').trim();
   const { db, requireUser, ok, fail, makeCode, sha1 } = options;
+  const requireAdmin = options.requireAdmin;
   const readBody = options.readBody;
   const now = options.now || (() => Date.now());
   const log = options.log || (() => {});
@@ -148,13 +155,20 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   if (typeof rawFetch !== 'function' || typeof scheduleFn !== 'function') {
     log('[wxnotify] 运行环境缺少 fetch/setTimeout，私信推送停用');
   }
-  const pushEnabled = Boolean(appid && secret && (templateId || Object.values(templateMap).some(v => String(v || '').trim())) &&
-    typeof rawFetch === 'function' && typeof scheduleFn === 'function');
   const send = rawFetch as FetchLike;
   const scheduleWith = scheduleFn as (fn: () => void, ms: number) => TimerLike;
 
+  // 模板解析优先级：管理台 meta wxTpl:<TYPE> > 环境变量 WXP_TPL_<TYPE> > WXP_TEMPLATE_ID 兜底
   function templateIdFor(type: string): string {
-    return String(templateMap[type] || templateId || '').trim();
+    const stored = db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', TPL_META_PREFIX + type)?.value;
+    return String(stored || templateMap[type] || templateId || '').trim();
+  }
+
+  function pushEnabledNow(): boolean {
+    if (!appid || !secret) return false;
+    if (templateId) return true;
+    if (Object.values(templateMap).some(v => String(v || '').trim())) return true;
+    return Boolean(db.get("SELECT 1 FROM meta WHERE key LIKE ? AND value != '' LIMIT 1", TPL_META_PREFIX + '%'));
   }
 
   let tokenCache: { value: string; expiresAt: number } | null = null;
@@ -285,6 +299,53 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     return ok(res, { off });
   }
 
+  function storedTemplates(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const row of db.all<{ key: string; value: string }>('SELECT key, value FROM meta WHERE key LIKE ?', TPL_META_PREFIX + '%')) {
+      out[row.key.slice(TPL_META_PREFIX.length)] = row.value;
+    }
+    return out;
+  }
+
+  function adminWxTemplates(req: Request, res: Response, url: URL): void {
+    if (!requireAdmin(req, url, res)) return;
+    return ok(res, { types: NOTIFY_TYPES, templates: storedTemplates() });
+  }
+
+  async function adminWxTemplatesSave(req: Request, res: Response, url: URL): Promise<void> {
+    if (!requireAdmin(req, url, res)) return;
+    const body = await readBody(req);
+    const input = body.templates && typeof body.templates === 'object' && !Array.isArray(body.templates)
+      ? body.templates as Record<string, unknown> : {};
+    const cleaned: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (!NOTIFY_TYPES.includes(key)) continue;
+      cleaned[key] = String(value ?? '').trim();
+    }
+    const nonEmpty = Object.values(cleaned).filter(Boolean);
+    if (nonEmpty.length && appid && secret && typeof send === 'function') {
+      // 尽力校验模板 ID 真实存在（微信 API 不可达时跳过校验直接保存）
+      try {
+        const tokenData = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
+          '&appid=' + encodeURIComponent(appid) + '&secret=' + encodeURIComponent(secret))
+          .then(r => r.json().catch(() => null)) as { access_token?: string } | null;
+        if (tokenData && tokenData.access_token) {
+          const listData = await send('https://api.weixin.qq.com/cgi-bin/template/get_all_private_template?access_token=' + tokenData.access_token)
+            .then(r => r.json().catch(() => null)) as { template_list?: { template_id?: string }[] } | null;
+          const valid = new Set(((listData && listData.template_list) || []).map(t => String(t.template_id || '')));
+          const invalid = nonEmpty.filter(id => !valid.has(id));
+          if (invalid.length) return fail(res, 400, '以下模板 ID 在测试号中不存在，请检查：' + invalid.join('、'));
+        }
+      } catch { /* 校验通道不可用，按原样保存 */ }
+    }
+    db.transaction(() => {
+      for (const [key, value] of Object.entries(cleaned)) {
+        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', TPL_META_PREFIX + key, value);
+      }
+    });
+    return ok(res, { types: NOTIFY_TYPES, templates: cleaned });
+  }
+
   // ---------------- 模板消息推送（事务外异步） ----------------
 
   function scheduleFlush(delay: number): void {
@@ -364,7 +425,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   }
 
   function onFeedEvent(event: FeedEvent): void {
-    if (!pushEnabled) return;
+    if (!pushEnabledNow()) return;
     const route = PUSH_ROUTES[event.type];
     if (!route || !templateIdFor(event.type)) return;
     if (route.to === 'all') {
@@ -384,7 +445,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   }
 
   function notifyGameUpdate(info: { version: string; title?: string }): void {
-    if (!pushEnabled || !templateIdFor('GAME_UPDATE') || !info.version) return;
+    if (!pushEnabledNow() || !templateIdFor('GAME_UPDATE') || !info.version) return;
     const last = db.get<{ value: string }>("SELECT value FROM meta WHERE key = ?", UPDATE_NOTIFIED_KEY)?.value;
     if (last === info.version) return;
     // 先落盘再入队：崩溃最多漏发一次，绝不因重启对同一版本重复轰炸
@@ -403,5 +464,5 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (queue.length) scheduleFlush(flushDelayMs);
   }
 
-  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs };
+  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs, adminWxTemplates, adminWxTemplatesSave };
 }

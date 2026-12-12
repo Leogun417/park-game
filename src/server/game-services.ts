@@ -41,7 +41,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const wechat = createWechatChannel({
     callbackToken: infra.wxCallbackToken, appid: infra.wxAppId, secret: infra.wxAppSecret,
     templateId: infra.wxTemplateId, templateMap: infra.wxTemplateMap, gameUrl: infra.wxGameUrl,
-    db, requireUser: infra.requireUser, ok: infra.ok, fail: infra.fail, readBody: infra.readBody,
+    db, requireUser: infra.requireUser, requireAdmin: infra.requireAdmin, ok: infra.ok, fail: infra.fail, readBody: infra.readBody,
     makeCode: () => crypto.randomBytes(4).toString('hex').toUpperCase(),
     sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
     log: (...args: unknown[]) => console.error(...args)

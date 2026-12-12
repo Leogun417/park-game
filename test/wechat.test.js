@@ -39,6 +39,7 @@ function makeChannel(db, clock, options = {}) {
     ok: (res, data) => res.end(JSON.stringify(Object.assign({ ok: true }, data))),
     fail: (res, status, message) => res.end(JSON.stringify({ ok: false, status, error: message })),
     readBody: options.readBody || (async () => ({})),
+    requireAdmin: options.requireAdmin || (() => undefined),
     makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
     sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
     fetchImpl: async (url, init) => {
@@ -48,6 +49,9 @@ function makeChannel(db, clock, options = {}) {
       });
       if (url.includes('/cgi-bin/token')) {
         return { ok: true, status: 200, json: async () => state.tokenFail ? ({ errcode: 40013 }) : ({ access_token: 'TOKEN', expires_in: 7200 }) };
+      }
+      if (url.includes('get_all_private_template')) {
+        return { ok: true, status: 200, json: async () => ({ template_list: (state.validTemplates || []).map(id => ({ template_id: id })) }) };
       }
       return { ok: true, status: 200, json: async () => ({ errcode: state.sendErrcode, errmsg: state.sendErrcode === 0 ? 'ok' : 'mock error' }) };
     },
@@ -327,4 +331,49 @@ test('玩家级提醒开关：定向与广播均按偏好过滤', async t => {
   await sleep(80);
   const updateSends = calls.filter(c => c.body && c.body.data && String(c.body.data.keyword1.value).includes('3.6.0'));
   assert.deepEqual(updateSends.map(s => s.body.touser).sort(), ['openid_c'], '关闭更新提醒的 p1 不收更新推送');
+});
+
+test('管理台模板配置：保存入库、读取回显、拒绝未授权', async t => {
+  const { db, clock } = fixture(t);
+  const admin = { role: 'admin' };
+  const { channel } = makeChannel(db, clock, {
+    requireAdmin: () => admin,
+    state: { validTemplates: ['tpl_admin_ticket'] },
+    readBody: async () => ({ templates: { BIG_TICKET: 'tpl_admin_ticket', WEEKLY_REPORT: '', HACK: 'x' } })
+  });
+  const saved = await callHandlerAsync(channel.adminWxTemplatesSave);
+  assert.equal(saved.templates.BIG_TICKET, 'tpl_admin_ticket');
+  assert.equal(saved.templates.WEEKLY_REPORT, '');
+  assert.equal(saved.templates.HACK, undefined, '非法类型应被过滤');
+  assert.equal(db.get("SELECT value FROM meta WHERE key = 'wxTpl:BIG_TICKET'").value, 'tpl_admin_ticket');
+  const readBack = callHandler(channel.adminWxTemplates);
+  assert.equal(readBack.templates.BIG_TICKET, 'tpl_admin_ticket');
+
+  const deniedLogs = [];
+  // 真实 requireAdmin 会自行向 res 写 403，这里模拟同样行为
+  const denied = makeChannel(db, clock, {
+    requireAdmin: (req, url, res) => { res.writeHead(403); res.end('{"ok":false}'); return undefined; },
+    log: (...a) => deniedLogs.push(a.join(' '))
+  });
+  let deniedPayload = null;
+  const denyRes = { writeHead(s) { deniedPayload = s; }, end() {} };
+  await denied.channel.adminWxTemplatesSave({ method: 'POST' }, denyRes, new URL('http://localhost/x'));
+  assert.equal(deniedPayload, 403, '未授权应返回 403');
+});
+
+test('模板优先级：管理台配置覆盖环境变量', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, calls } = makeChannel(db, clock, {});
+  db.run("INSERT OR REPLACE INTO meta VALUES ('wxTpl:BIG_TICKET', 'tpl_admin')");
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: 'x', time: clock.now });
+  await sleep(40);
+  const sends = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends.length, 1);
+  assert.equal(sends[0].body.template_id, 'tpl_admin', 'meta 配置应优先于环境变量模板');
+  db.run("DELETE FROM meta WHERE key = 'wxTpl:BIG_TICKET'");
+  channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: 'y', time: clock.now });
+  await sleep(40);
+  const sends2 = calls.filter(c => c.url.includes('template/send'));
+  assert.equal(sends2.length, 2);
+  assert.equal(sends2[1].body.template_id, 'tpl1', '清空后回退环境变量');
 });

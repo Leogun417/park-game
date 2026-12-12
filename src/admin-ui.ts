@@ -17,11 +17,23 @@ export function createAdminUi({
     { id: 'delete', label: '删除账号', hint: '永久删除所选玩家的账号、金币、车辆、车位、流水和登录态。' }
   ];
 
+  const WX_TPL_LABELS: Record<string, string> = {
+    BIG_TICKET: '车被贴条', REVENGE_TICKET: '宿敌复仇贴条', BIG_REPORT: '车被举报拖走',
+    REPORT_FAIL: '举报翻车播报', CONE_LOCK: '空位被路霸锁', REPORT_REWARD: '每日举报分红',
+    WEEKLY_REPORT: '每周小报', GAME_UPDATE: '游戏更新提醒'
+  };
+  let wxTplState: { ok?: boolean; types?: string[]; templates?: Record<string, string> } | null = null;
+
   async function loadAdmin() {
     try {
       state.overview = await api('/api/admin/overview');
     } catch (e) {
       state.overview = null;
+    }
+    try {
+      wxTplState = await api('/api/admin/wx-templates');
+    } catch (e) {
+      wxTplState = null;
     }
     renderAdminPage();
   }
@@ -87,9 +99,28 @@ export function createAdminUi({
     $<HTMLButtonElement>('#adm-batch-open').disabled = !checked || !action.value;
   }
 
+  function renderWxTemplates() {
+    const box = $('#adm-wx-templates');
+    if (!box) return;
+    const st = wxTplStateSafe();
+    if (!st) {
+      box.innerHTML = '<div class="empty-state">模板配置不可用（服务端未配置 WXP_APPID/WXP_SECRET 时仍可保存，回退环境变量）</div>';
+      return;
+    }
+    box.innerHTML = (st.types || []).map(t =>
+      '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
+      '<span style="min-width:120px">' + esc(WX_TPL_LABELS[t] || t) + '</span>' +
+      '<input class="inline-input" style="flex:1;min-width:0" data-wx-tpl="' + esc(t) + '" value="' + esc(st.templates[t] || '') + '" placeholder="留空回退环境变量"></label>').join('');
+  }
+
+  function wxTplStateSafe(): { types: string[]; templates: Record<string, string> } | null {
+    return wxTplState && Array.isArray(wxTplState.types) ? wxTplState as { types: string[]; templates: Record<string, string> } : null;
+  }
+
   function renderAdminPage() {
     const codesBox = $('#adm-codes');
     const playersBox = $('#adm-players');
+    renderWxTemplates();
     if (!state.overview) {
       state.adminSelected.clear();
       $<HTMLButtonElement>('#adm-copy-unused').disabled = true;
@@ -333,6 +364,22 @@ export function createAdminUi({
           await api('/api/admin/settle', { method: 'POST', body: {} });
           toast('全员结算完成');
           await refreshAdminView();
+        } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '#adm-wx-save', run: async () => {
+        const st = wxTplStateSafe();
+        if (!st) return toast('模板配置尚未加载，无法保存', true);
+        const templates: Record<string, string> = {};
+        for (const t of st.types) {
+          const input = $<HTMLInputElement>('[data-wx-tpl="' + t + '"]');
+          if (input) templates[t] = input.value.trim();
+        }
+        try {
+          const d = await api('/api/admin/wx-templates', { method: 'POST', body: { templates } });
+          wxTplState = { types: st.types, templates: d.templates || {} };
+          renderWxTemplates();
+          toast('模板配置已保存，即时生效');
         } catch (err) { toast(errorMessage(err), true); }
 
     } },
