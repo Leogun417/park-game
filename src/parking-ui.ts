@@ -1,6 +1,6 @@
 import { VALET_HOURS, VALET_LIMIT, valetClock, valetTime, valetFee } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
-import { styleCopy, tempCarBadge, type CarModel } from './garage.js';
+import { tempCarBadge, type CarModel } from './garage.js';
 import type { createGameApi, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
 import type { ShopState } from './item-shop.js';
@@ -532,16 +532,16 @@ export function createParkingUi({
     const minHStr = Number((th.minMinutes / 60).toFixed(1));
     const fullHStr = Number((th.fullMinutes / 60).toFixed(1));
     const isShieldActive = Boolean(car.activeShield && car.activeShield.expiresAt > now);
-    const styleInfo = styleCopy(car.model.style);
     const facts: Array<[string, string]> = [];
     const pct = (n: number) => Math.round(n * 100) + '%';
     const money = (n: number) => n.toLocaleString('zh-CN');
 
     if (car.factor > 0) {
-      facts.push(['收益节奏', full
-        ? '已满 8 小时封顶，再停不会多赚，只会让罚金继续涨'
-        : styleInfo.income + '（现在 ' + money(curRate) + '/时 → 8 小时约 ' + money(rateEnd) + '/时，还剩 ' +
-          fmtDuration(CAP_MINUTES * MINUTE_MS - parkedMs) + ' 满产）']);
+      if (full) {
+        facts.push(['⏱', '已满 8h，再停只涨罚金']);
+      } else {
+        facts.push(['⏱', money(curRate) + ' → ' + money(rateEnd) + '/时 @8h']);
+      }
     }
 
     let flow: TicketPenalty['report'] | null = null;
@@ -554,53 +554,44 @@ export function createParkingUi({
       const q = flow;
 
       if (parkedMs < safeMin * MINUTE_MS) {
-        facts.push(['免贴保护', '还有 ' + fmtDuration(safeMin * MINUTE_MS - parkedMs) + '（' + styleInfo.protect + '，这段时间贴条 0 罚金）']);
+        facts.push(['🛡', '免贴 ' + fmtDuration(safeMin * MINUTE_MS - parkedMs)]);
       } else {
-        const hostNow = enforcementQuote({
+        const hostFine = enforcementQuote({
           lightMinutes: daylightMinutes(now), parkedMs, inc8h: baseInc8h, fine8h: car.model.fine8h || 0,
           boostBps, style: car.model.style, isPrime
         }).hostFine;
-        facts.push(['被贴条', '现在贴条要扣 ' + money(hostNow) + '，停满 8 小时最多扣 ' +
-          money(car.model.fine8h || 0) + '（约为这趟满产的 ' + pct((car.model.fine8h || 0) / (est8h || 1)) + '）']);
+        facts.push(['✂', '贴条 ' + money(hostFine) + ' → ' + money(car.model.fine8h || 0) + '@8h']);
       }
 
       if (parkedMs < reportMinMs) {
-        facts.push(['被举报', fmtDuration(reportMinMs - parkedMs) + '后才能被免费举报（满 ' + minHStr + 'h），满 ' + fullHStr + 'h 长成大肥鱼']);
-      } else if (!q.isBigFish) {
-        facts.push(['被举报', '现在就能举报：成功率 ' + pct(q.successRate) + '，成功扣 ' + money(q.fine) +
-          '、赏金 ' + money(q.instantReward) + '；再养到 ' + fullHStr + 'h 成大肥鱼，成功率 100%']);
+        facts.push(['🎣', '还差 ' + fmtDuration(reportMinMs - parkedMs) + ' 可报']);
       } else {
-        facts.push(['被举报', '🐟 已是大肥鱼：成功率 ' + pct(q.successRate) + '，成功扣 ' + money(q.fine) +
-          '、赏金 ' + money(q.instantReward) + '（实扣的 ' + pct(q.instantRewardRate) + '）']);
+        facts.push(['🎣', q.isBigFish ? '大肥鱼 · 成功 ' + pct(q.successRate) : '早报 · 成功 ' + pct(q.successRate)]);
+        facts.push(['💰', '扣 ' + money(q.fine) + ' · 赏金 ' + money(q.instantReward)]);
       }
 
-      if (car.model.style === 'A' && q.driftRate > 0) {
-        facts.push(['甩尾', '现在有 ' + pct(q.driftRate) + ' 概率甩尾逃跑：举报人白跑一趟、15 分钟不能再举报，这辆车 60 分钟免疫免费举报（每次停放最多一次）']);
-      } else if (car.model.style === 'A') {
-        facts.push(['甩尾', '长成大肥鱼后白天最高 25% 概率甩尾（夜里不会甩尾），让举报人白跑一趟，每次停放最多一次']);
+      if (car.model.style === 'A') {
+        facts.push(['💨', '成鱼后甩尾 25%（仅白天）']);
       }
 
       if (car.playerId === me.id && q.reportable) {
-        facts.push(['你的到手', '被成功举报扣 ' + money(q.fine) + ' 后到手约 ' + money(car.accruedCoin - q.fine) +
-          '；8 小时前只会越停越多，过了 8 小时才开始变少']);
+        facts.push(['📥', '到手约 ' + money(car.accruedCoin - q.fine)]);
       }
     }
 
-    if (car.valetAt) facts.push(['预约代驾', '北京时间 ' + valetTime(car.valetAt) + ' 自动回库，扣本次收入的 12% 作代驾费']);
-    if (car.expiresAt && car.expiresAt > 0) facts.push(['体验车', fmt(car.expiresAt) + ' 到期，自动结清收益并回收']);
+    if (car.valetAt) {
+      facts.push(['⏰', valetClock(car.valetAt) + ' 回库 · -12% 约 ' + money(valetFee(car.accruedCoin))]);
+    }
+    if (car.expiresAt && car.expiresAt > 0) facts.push(['⏳', fmt(car.expiresAt) + ' 到期回收']);
     if (isShieldActive && car.activeShield) {
-      facts.push(['金牌护盾', '还剩约 ' + fmtDuration(car.activeShield.expiresAt - now) + '，期间免疫一切贴条与举报']);
+      facts.push(['🛡️', '护盾 ' + fmtDuration(car.activeShield.expiresAt - now)]);
     }
-    if (car.driftUntil && car.driftUntil > now) {
-      facts.push(['甩尾免疫', '还剩 ' + fmtDuration(car.driftUntil - now) + '，只挡免费举报，车位主贴条和随手拍照常']);
-    }
-    if (car.hiddenUntil && car.hiddenUntil > now) {
-      facts.push(['隐匿中', '还剩 ' + fmtDuration(car.hiddenUntil - now) + '，只挡免费举报，车位主贴条和随手拍照常']);
-    }
-    if (car.ticketPenalty?.insured) facts.push(['已投保', '罚单减免 60%，6 小时前免疫免费举报']);
+    if (car.driftUntil && car.driftUntil > now) facts.push(['💨', '甩尾免疫 ' + fmtDuration(car.driftUntil - now)]);
+    if (car.hiddenUntil && car.hiddenUntil > now) facts.push(['🫥', '隐匿 ' + fmtDuration(car.hiddenUntil - now)]);
+    if (car.ticketPenalty?.insured) facts.push(['🧾', '投保 · 罚单 -60%']);
 
     const factsHtml = '<div class="vehicle-facts">' +
-      facts.map(([key, val]) => '<p><span class="fact-key">' + esc(key) + '</span><span class="fact-val">' + esc(val) + '</span></p>').join('') +
+      facts.map(([icon, val]) => '<span class="fact-chip"><i aria-hidden="true">' + esc(icon) + '</i>' + esc(val) + '</span>').join('') +
       '</div>';
 
     $('#vehicle-detail-stats').innerHTML = '<dl class="vehicle-metrics">' +
@@ -653,10 +644,10 @@ export function createParkingUi({
           '<p><b>被扣钱最多扣多少</b>：前 ' + safeMin + ' 分钟 0 罚金；之后越停越贵，8 小时封顶 ' + money(car.model.fine8h || 0) +
             '（约占本次收入的 ' + riskPct + '%），拖到 12 小时最多再涨 35%。<br>' +
             '一次停放最多只扣掉这一趟的收入，不会动到你之前的存款；违停险还能把这笔罚单再打 4 折。</p>' +
-          '<p><b>什么时候轮到你被举报</b>：' + styleInfo.report + '。早报成功率从 40% 起步、越养越高，罚金只按 45%→100% 折算；' +
-            '成大肥鱼后白天必成、赏金 35%→45%。<br>' +
-            '报价会随昼夜变化：北京时间 23:00–07:30 路人罚金最低只有白天的 75%，车位主贴条不受影响。' +
-            (car.model.style === 'A' ? '<br>这辆激进车成为大肥鱼后，每次停放最多能甩尾一次（白天最高 25%），让举报人白跑一趟。' : '') + '</p>';
+          '<p><b>什么时候轮到你被举报</b>：这辆 <b>' + minHStr + ' 小时</b> 起可被举报、<b>' + fullHStr + ' 小时</b> 成大肥鱼。' +
+            '早报成功率 <b>40%→80%</b>（激进车再打 8 折），罚金只按 <b>45%→100%</b> 折算；成大肥鱼后白天必成、赏金 <b>35%→45%</b>。<br>' +
+            '报价随昼夜变化：<b>23:00–07:30</b> 路人罚金最低只有白天的 <b>75%</b>，车位主贴条不受影响。' +
+            (car.model.style === 'A' ? '<br>成鱼后每次停放还有 <b>25%</b> 概率甩尾（仅白天）让举报人扑空。' : '') + '</p>';
       } else {
         formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
       }

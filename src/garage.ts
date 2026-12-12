@@ -55,55 +55,88 @@ interface GarageViewData {
 }
 
 /**
- * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片、车辆详情、新手教学都从这里取词，
- * 不允许出现 S / B / A 这类内部代号，也不写只有开发者看得懂的系数。
+ * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片、车辆详情弹窗共用。
+ * 规则：卡片只放关键词标签，点开标签才展开细节；不出现 S / B / A 代号。
  */
 export interface StyleCopy {
   name: string;
   badge: string;
-  cardLine: string;
-  income: string;
-  fine: string;
-  protect: string;
-  report: string;
+  chips: string[];
+  rows: [string, string][];
 }
 
-export function styleCopy(style?: string): StyleCopy {
-  if (style === 'S') {
-    return {
-      name: '稳健型',
-      badge: '🛡️ 稳健型',
-      cardLine: '🛡️ 稳健型 · 罚金约收入 3 成 · 旺位 4 小时才可举报 · 收益略低但最抗揍',
-      income: '停多久时薪都差不多，不用掐点收车，适合放着稳挂',
-      fine: '8 小时最多扣收入的 3 成左右，三类里最轻',
-      protect: '停入前 10 分钟不会被贴条',
-      report: '旺位满 4 小时才可被举报，满 7 小时长成大肥鱼'
-    };
-  }
-  if (style === 'A') {
-    return {
-      name: '激进型',
-      badge: '⚡ 激进型',
-      cardLine: '⚡ 激进型 · 收益约 1.5 倍 · 罚金约收入 7 成 · 起步慢、后 2 小时爆发',
-      income: '起步只有平均时薪的一半，最后两小时时薪是刚停入时的 3 倍多',
-      fine: '8 小时最多扣收入的 7 成左右，三类里最重',
-      protect: '停入前 10 分钟不会被贴条',
-      report: '旺位满 3 小时可被举报，满 7 小时长成大肥鱼，成鱼后还能甩尾'
-    };
-  }
-  return {
+const STYLE_COPY: Record<string, StyleCopy> = {
+  S: {
+    name: '稳健型',
+    badge: '🛡️ 稳健型',
+    chips: ['收益 0.82×', '罚金 3 成', '免贴 10 分钟', '旺位 4h 可报'],
+    rows: [
+      ['满产', '同价车 **0.82×**，三类最低'],
+      ['罚金', '8 小时最多扣这趟收入的 **30%**，三类最轻'],
+      ['免贴', '停入前 **10 分钟** 不能被贴条'],
+      ['可报', '旺位 **4h** / 低调位 **5h** 才开放举报，三类最晚'],
+      ['成鱼', '旺位 **7h** / 低调位 **7.5h** 成大肥鱼'],
+      ['适合', '白天不常看手机，放着稳挂']
+    ]
+  },
+  B: {
     name: '均衡型',
     badge: '⚖️ 均衡型',
-    cardLine: '⚖️ 均衡型 · 收益罚金都居中 · 停入 20 分钟免贴 · 白天短线最灵活',
-    income: '停多久时薪都差不多，起身就能换位，白天短线最灵活',
-    fine: '8 小时最多扣收入的 5 成左右',
-    protect: '停入前 20 分钟不会被贴条，三类里最长',
-    report: '旺位满 3 小时可被举报，满 6 小时长成大肥鱼'
-  };
+    chips: ['收益 0.86×', '罚金 5 成', '免贴 20 分钟', '旺位 3h 可报'],
+    rows: [
+      ['满产', '同价车 **0.86×**，居中'],
+      ['罚金', '8 小时最多扣这趟收入的 **50%**'],
+      ['免贴', '停入前 **20 分钟** 不能被贴条，三类最长'],
+      ['可报', '旺位 **3h** / 低调位 **4h** 开放举报'],
+      ['成鱼', '旺位 **6h** / 低调位 **7h** 成大肥鱼，三类最早'],
+      ['适合', '白天短线游击、抢热门旺位']
+    ]
+  },
+  A: {
+    name: '激进型',
+    badge: '⚡ 激进型',
+    chips: ['8h 收益 1.5 倍', '罚金 7 成', '2h 后反超', '曝光晚 2h'],
+    rows: [
+      ['满产', '同价车 **1.29×**，8 小时约 **1.5 倍**'],
+      ['节奏', '起步只有一半时薪，**约 2 小时** 后反超另外两类'],
+      ['罚金', '8 小时最多扣这趟收入的 **70%**，三类最贵'],
+      ['免贴', '停入前 **10 分钟** 不能被贴条'],
+      ['可报', '与均衡型同时开放，但**晚 2 小时**出现在可举报列表'],
+      ['甩尾', '成鱼后有 **25%** 概率甩尾躲过举报（仅白天），每次停放最多一次'],
+      ['适合', '睡前长挂、配道具搏高回报']
+    ]
+  }
+};
+
+export function styleCopy(style?: string): StyleCopy {
+  return STYLE_COPY[style || ''] || STYLE_COPY.B;
+}
+
+/** 卡片上的关键词标签，点标签可看细节。 */
+export function styleChips(style?: string): string {
+  const copy = styleCopy(style);
+  return '<div class="style-chips">' + copy.chips.map(chip =>
+    '<span class="style-chip">' + esc(chip) + '</span>').join('') + '</div>';
+}
+
+/** 关键词 → 一句话（**重点** 会被加粗）。 */
+export function styleDetailRows(style?: string): { name: string; badge: string; rows: [string, string][] } {
+  const copy = styleCopy(style);
+  return { name: copy.name, badge: copy.badge, rows: copy.rows };
+}
+
+/** 点开车型标签时弹窗里的内容。 */
+export function styleDetailHtml(style?: string): string {
+  const { badge, rows } = styleDetailRows(style);
+  const bold = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  return '<p class="style-detail-lead">' + esc(badge) + ' 的固定属性</p>' +
+    '<div class="style-detail">' +
+    rows.map(([key, value]) => '<p><b>' + esc(key) + '</b>' + bold(value) + '</p>').join('') +
+    '</div>';
 }
 
 export function carStyleDesc(style?: string): string {
-  return styleCopy(style).cardLine;
+  return styleChips(style);
 }
 
 export function tempCarBadge(car: OwnedCar): string {
@@ -185,7 +218,7 @@ export function renderGarageView({
       (c.driftUntil && c.driftUntil > Date.now() ? '<div class="sub">甩尾免疫剩余 ' + Math.ceil((c.driftUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<div class="sub">隐匿剩余 ' + Math.ceil((c.hiddenUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.valetAt ? '<div class="sub">代驾回库 ' + valetTime(c.valetAt) + ' · 收取本次停车收入的 12%</div>' : '') +
-      '<div class="car-style-desc style-' + esc(c.model.style || 'B') + '">' + carStyleDesc(c.model.style) + '</div>' +
+      '<div class="style-chips-row style-' + esc(c.model.style || 'B') + '">' + styleChips(c.model.style) + '</div>' +
       '<div class="stat-line"><span>8 小时满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
       '<span>最多被扣 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
       '<div class="actions"><button class="btn" ' +

@@ -1,5 +1,5 @@
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
-import { carStyleDesc, type CarModel, type OwnedCar } from './garage.js';
+import { styleChips, type CarModel, type OwnedCar } from './garage.js';
 import { BOOST_BPS, incomeCurveRates } from './shared/economy.js';
 
 export type MarketFilter = 'all' | 'available' | 'unavailable';
@@ -36,12 +36,13 @@ export function renderMarketCars({
     const { start: rStart, end: rEnd } = incomeCurveRates(inc8h, BOOST_BPS, m.style);
     cards.push('<div class="card car-market-card">' + carImg(m, 'car-thumb big') +
       '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
-      '<div class="car-style-desc style-' + esc(m.style || 'B') + '">' + carStyleDesc(m.style) + '</div>' +
+      '<div class="style-chips-row style-' + esc(m.style || 'B') + '">' + styleChips(m.style) + '</div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
-      '<span>8 小时满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
-      '<div class="sub">时薪：刚停入 ' + rStart.toLocaleString('zh-CN') + '/时，停到 8 小时约 ' + rEnd.toLocaleString('zh-CN') + '/时</div>' +
-      '<div class="sub">8 小时最多被扣 ' + (m.fine8h || 0).toLocaleString('zh-CN') + '（占收入 ' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%） · 卖车回收 ' +
-      Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
+      '<span>8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
+      '<div class="sub">时薪 <b>' + rStart.toLocaleString('zh-CN') + ' → ' + rEnd.toLocaleString('zh-CN') + '</b>' +
+      ' · 回收 ' + Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
+      '<div class="sub">8h 罚金 <b>' + (m.fine8h || 0).toLocaleString('zh-CN') + '</b>（占收入 ' +
+      Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%）</div>' +
       '<div class="actions"><span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +
       action + '</div></div>');
   }

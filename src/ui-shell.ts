@@ -29,7 +29,8 @@ export function isCarFull(car: Pick<GameCar, 'factor' | 'settledMinutes' | 'park
 export function modelStyleBadge(m: CarModel) {
   const code = m.style || 'B';
   const label = m.styleInfo?.badge || styleCopy(code).badge;
-  return '<span class="badge style-' + esc(code) + '">T' + (m.tier || 1) + ' · ' + esc(label) + '</span>';
+  return '<button type="button" class="badge style-' + esc(code) + '" data-style-info="' + esc(code) +
+    '" title="点开看这个性格的详细数值">T' + (m.tier || 1) + ' · ' + esc(label) + ' ⓘ</button>';
 }
 
 export function fmtDuration(ms: number) {
