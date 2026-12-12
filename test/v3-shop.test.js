@@ -356,3 +356,94 @@ test('路霸反光锥：好友空位锁定、单人单锥、24h防骚扰、1h免
   // 拆完后可正常停入
   await request('park', c.token, { carId: carC.id, slotId: bSlot0.id }, 200);
 });
+
+test('相同价格的稳健、均衡和激进车共享商店报价、实付价和拆锥费', async t => {
+  const { request, players: [a], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
+  // 正式目录没有同价车型，临时将三款不同产值的车定为 25 万。
+  const { MODELS } = require('../runtime/server/catalog');
+  for (const id of ['m08', 'm04', 'm05']) {
+    const model = MODELS.find(m => m.id === id);
+    const originalPrice = model.price;
+    t.after(() => { model.price = originalPrice; });
+    model.price = 250000;
+    db.run('UPDATE cars SET modelId = ? WHERE playerId = ?', id, a.player.id);
+    const shop = await request('shop', a.token);
+    assert.equal(shop.economyIndex, 36100);
+    assert.equal(shop.coneUnlockFee, 1800);
+    assert.deepEqual(Object.fromEntries(shop.items.map(i => [i.id, i.price])),
+      { insure: 9000, shield: 27100, bounty: 3600, cone: 5400 });
+  }
+  const balance = (await request('me', a.token)).player.coins;
+  const purchase = await request('shop/buy', a.token, { itemId: 'bounty' });
+  assert.equal(purchase.price, 3600);
+  assert.equal((await request('me', a.token)).player.coins, balance - 3600);
+  assert.equal((await request('shop', a.token)).items.find(i => i.id === 'bounty').qty, 1);
+  const ledger = (await request('ledger', a.token)).list;
+  assert.equal(ledger.find(row => row.type === 'BUY_ITEM').amount, -3600);
+});
+
+test('购买道具在扣款时按已扩容的名额选取最高基础满产，卖车后按实际辆数报价', async t => {
+  const { request, players: [a], adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 1000000 });
+  await request('cars/buy', a.token, { modelId: 'm04' });
+  await request('cars/buy', a.token, { modelId: 'm08' });
+  assert.equal((await request('shop', a.token)).economyIndex, 36700);
+  // 购买请求仍在读取正文时，另一终端完成了扩容。
+  const [purchase, expanded] = await Promise.all([
+    request('shop/buy', a.token, { itemId: 'insure' }),
+    request('me/expand-fleet', a.token, {})
+  ]);
+  assert.equal((await request('shop', a.token)).economyIndex, 29800);
+  assert.equal(purchase.price, 7500);
+  assert.equal(purchase.coins, expanded.coins - 7500);
+  const suv = (await request('cars', a.token)).cars.find(c => c.modelId === 'm08');
+  await request('cars/sell', a.token, { carId: suv.id });
+  assert.equal((await request('shop', a.token)).economyIndex, 26000);
+  assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 6500);
+});
+
+test('拆锥按最新名额核价，并保留另一终端已经支付的扩容费', async t => {
+  const { request, players: [a, b], adminToken } = await game(t);
+  for (const p of [a, b]) {
+    await request('admin/players/' + p.player.id + '/adjust', adminToken, { amount: 1000000 });
+  }
+  await request('cars/buy', a.token, { modelId: 'm04' });
+  await request('cars/buy', a.token, { modelId: 'm08' });
+  const slotId = (await request('slots', b.token)).slots.find(s => s.ownerId === a.player.id).id;
+  await request('shop/buy', b.token, { itemId: 'cone' });
+  await request('items/use', b.token, { itemId: 'cone', targetId: slotId });
+  const [paid, expanded] = await Promise.all([
+    request('slots/unlock', a.token, { slotId, mode: 'paid' }),
+    request('me/expand-fleet', a.token, {})
+  ]);
+  assert.equal(paid.fee, 1500);
+  assert.equal((await request('shop', a.token)).coneUnlockFee, paid.fee);
+  assert.equal((await request('me', a.token)).player.coins, expanded.coins - 1500);
+  const ledger = (await request('ledger', a.token)).list;
+  assert.equal(ledger.find(row => row.type === 'CONE_UNLOCK').amount, -1500);
+});
+
+test('仅有体验车时按下限报价，余额不足、限购和满包都不改变钱包、库存或流水', async t => {
+  const { request, players: [a], adminToken, db } = await game(t);
+  db.run("UPDATE cars SET modelId = 'm15', expiresAt = ? WHERE playerId = ?", Date.now() + 3600000, a.player.id);
+  assert.equal((await request('shop', a.token)).economyIndex, 16000);
+  async function snapshot() {
+    return [
+      (await request('me', a.token)).player.coins,
+      (await request('shop', a.token)).items,
+      (await request('ledger', a.token)).list
+    ];
+  }
+  async function rejectsPurchase(itemId, status) {
+    const before = await snapshot();
+    await request('shop/buy', a.token, { itemId }, status);
+    assert.deepEqual(await snapshot(), before);
+  }
+  await rejectsPurchase('shield', 400);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 50000 });
+  await request('shop/buy', a.token, { itemId: 'bounty' });
+  await rejectsPurchase('bounty', 429);
+  await request('shop/buy', a.token, { itemId: 'shield' });
+  await rejectsPurchase('shield', 400);
+});

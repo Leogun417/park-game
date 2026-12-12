@@ -230,9 +230,9 @@ export function createItemEffects(services: Pick<GameServices,
   }
 
   async function slotsUnlock(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    const b = await readBody(req);
     const slot = db.get('SELECT * FROM slots WHERE id = ?', String(b.slotId || ''));
     if (!slot) return fail(res, 400, '车位不存在');
     if (slot.playerId !== player.id) return fail(res, 403, '只能拆除自己车位的反光锥');

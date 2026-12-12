@@ -7,10 +7,14 @@ const CAR_STYLES = {
   A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.18, risk: 1.38 }
 };
 
+export function baseIncomeForPrice(price: number) {
+  return BASE_INC8H_ANCHOR * Math.pow(price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
+}
+
 // 全公式驱动 25 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T7/T8+ 只需往后加行）
 function car(id: string, name: string, tier: number, style: keyof typeof CAR_STYLES, price: number, imgVer = '') {
   const styleInfo = CAR_STYLES[style];
-  const baseInc = BASE_INC8H_ANCHOR * Math.pow(price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
+  const baseInc = baseIncomeForPrice(price);
   const inc8h = Math.round((baseInc * styleInfo.inc) / 100) * 100;
   return {
     id, name, tier, style, styleInfo, price, inc8h, maxIncome: inc8h,

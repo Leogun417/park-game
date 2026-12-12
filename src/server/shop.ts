@@ -1,3 +1,4 @@
+import { baseIncomeForPrice } from './catalog';
 import type { GameServices, Request, Response, ShopItem } from './service-types';
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
@@ -36,7 +37,7 @@ export function createShop(services: Pick<GameServices,
     const cap = maxActiveCars || 2;
     const cars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
     if (!cars.length) return BASE_INC8H_ANCHOR;
-    const incList = cars.map(c => modelOf(c).inc8h).sort((a, b) => b - a);
+    const incList = cars.map(c => baseIncomeForPrice(modelOf(c).price)).sort((a, b) => b - a);
     const take = Math.min(incList.length, cap);
     const avg = incList.slice(0, take).reduce((s, v) => s + v, 0) / take;
     return Math.max(BASE_INC8H_ANCHOR, Math.round(avg / 100) * 100);
@@ -72,9 +73,9 @@ export function createShop(services: Pick<GameServices,
   }
 
   async function shopBuy(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    const b = await readBody(req);
     const item = ITEM_MAP[String(b.itemId || '')];
     if (!item) return fail(res, 400, '道具不存在');
     const time = Date.now();
