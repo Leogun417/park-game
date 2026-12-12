@@ -264,7 +264,9 @@ const routes = new Map([
   ['POST /api/me/wechat-unbind', wechat.meUnbind],
   ['POST /api/me/wechat-prefs', wechat.mePrefs],
   ['GET /api/admin/wx-templates', wechat.adminWxTemplates],
-  ['POST /api/admin/wx-templates', wechat.adminWxTemplatesSave]
+  ['POST /api/admin/wx-templates', wechat.adminWxTemplatesSave],
+  ['POST /api/admin/wx-qrcode', wechat.adminGenerateQr],
+  ['GET /api/wx-qr', wechat.qrImage]
 ]);
 
 async function handleApi(req, res, url) {

@@ -257,8 +257,10 @@ export function createAccountUi({
         try {
           const d = await api('/api/me/wechat-bind-code', { method: 'POST', body: {} });
           openModal('绑定微信通知',
-            '<p>1. 在微信里打开房主的<b>公众号测试号</b>会话（还没关注就先扫测试号二维码关注）。</p>' +
-            '<p>2. 在会话里回复绑定码（<b>10 分钟内有效</b>，重复点「绑定微信」拿到的是同一个码）：</p>' +
+            '<p><b>1. 微信扫码</b>关注房主的公众号测试号（已关注可跳过）：</p>' +
+            '<p style="text-align:center;margin:10px 0"><img src="/api/wx-qr?t=' + Date.now() + '" alt="关注二维码" ' +
+            'style="width:180px;height:180px" onerror="this.onerror=null;this.parentElement.innerHTML=&quot;二维码未生成，请联系房主在管理台生成，或直接搜索测试号关注&quot;"></p>' +
+            '<p><b>2. 在会话里回复绑定码</b>（<b>10 分钟内有效</b>，重复点「绑定微信」拿到的是同一个码）：</p>' +
             '<p style="text-align:center;margin:14px 0"><b style="font-size:26px;letter-spacing:3px">' + esc(d.code) + '</b></p>' +
             '<p class="vehicle-status-note">绑定成功后，被贴条、被举报、空位被锁、周报分红会私信提醒到微信；换微信号绑定会自动转移，回复「解绑」可随时取消。</p>' +
             '<footer class="parking-dialog-footer"><button type="button" class="btn" id="wx-bind-done">好的，我去回复</button></footer>');

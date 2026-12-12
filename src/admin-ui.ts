@@ -118,6 +118,13 @@ export function createAdminUi({
       credField('appID', 'appId', '测试号 appID') +
       credField('appSecret', 'appSecret', '测试号 appSecret（留空回退环境变量）') +
       credField('跳转地址', 'gameUrl', '模板卡片点击跳转，如 http://IP:8080/') +
+      '<div class="sub" style="margin:10px 0 2px">关注二维码（玩家绑定弹窗直接展示，扫码即关注）</div>' +
+      '<div class="actions" style="align-items:center">' +
+      '<img id="adm-wx-qr-img" src="/api/wx-qr?t=' + Date.now() + '" alt="关注二维码" ' +
+      'onerror="this.replaceWith(document.createTextNode(\'尚未生成，点右侧按钮生成\'))" ' +
+      'style="width:120px;height:120px;border:1px solid #ddd">' +
+      '<button class="btn" id="adm-wx-qr-gen" type="button">生成/刷新二维码</button>' +
+      '</div>' +
       '<div class="sub" style="margin:10px 0 2px">模板 ID（留空回退环境变量）</div>' +
       (st.types || []).map(t =>
         '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
@@ -378,6 +385,14 @@ export function createAdminUi({
           await api('/api/admin/settle', { method: 'POST', body: {} });
           toast('全员结算完成');
           await refreshAdminView();
+        } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '#adm-wx-qr-gen', run: async () => {
+        try {
+          const d = await api('/api/admin/wx-qrcode', { method: 'POST', body: {} });
+          toast('关注二维码已生成');
+          renderWxTemplates();
         } catch (err) { toast(errorMessage(err), true); }
 
     } },

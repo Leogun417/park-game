@@ -53,6 +53,13 @@ function makeChannel(db, clock, options = {}) {
       if (url.includes('get_all_private_template')) {
         return { ok: true, status: 200, json: async () => ({ template_list: (state.validTemplates || []).map(id => ({ template_id: id })) }) };
       }
+      if (url.includes('qrcode/create')) {
+        return { ok: true, status: 200, json: async () => state.qrFail ? ({ errcode: 40007 }) : ({ ticket: 'TICKET', url: 'http://weixin/qr' }) };
+      }
+      if (url.includes('showqrcode')) {
+        const bytes = new Uint8Array(600).fill(7);
+        return { ok: true, status: 200, json: async () => ({ errcode: 0 }), arrayBuffer: async () => bytes.buffer };
+      }
       return { ok: true, status: 200, json: async () => ({ errcode: state.sendErrcode, errmsg: state.sendErrcode === 0 ? 'ok' : 'mock error' }) };
     },
     log: (...args) => logs.push(args.join(' ')),
@@ -396,4 +403,24 @@ test('凭据也可在管理台配置：入库、验签用管理台值', async t 
   assert.equal(channel.verifyCallback(new URLSearchParams({ signature: sigStored, timestamp: '1', nonce: 'n', echostr: 'E' })), 'E');
   const sigEnv = crypto.createHash('sha1').update(['test-token', '1', 'n'].sort().join('')).digest('hex');
   assert.equal(channel.verifyCallback(new URLSearchParams({ signature: sigEnv, timestamp: '1', nonce: 'n', echostr: 'E' })), null, '环境变量兜底应被管理台覆盖');
+});
+
+test('关注二维码：管理台生成存 meta，公开路由可取图', async t => {
+  const { db, clock } = fixture(t);
+  const admin = { role: 'admin' };
+  const { channel } = makeChannel(db, clock, { requireAdmin: () => admin });
+  const res = await callHandlerAsync(channel.adminGenerateQr);
+  assert.equal(res.url, 'http://weixin/qr');
+  const stored = db.get("SELECT value FROM meta WHERE key = 'wxQrImage'").value;
+  assert.ok(stored.length > 100, '二维码图片应存 meta');
+  assert.ok(db.get("SELECT value FROM meta WHERE key = 'wxQrUrl'").value.includes('weixin'));
+  let body = null;
+  let headers = null;
+  channel.qrImage({ method: 'GET' }, {
+    writeHead(status, h) { headers = Object.assign({ status }, h); },
+    end(b) { body = b; }
+  }, new URL('http://localhost/api/wx-qr'));
+  assert.equal(headers && headers.status, 200);
+  assert.equal(headers && headers['Content-Type'], 'image/jpeg');
+  assert.ok(body instanceof Uint8Array && body.length === 600);
 });

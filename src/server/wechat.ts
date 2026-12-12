@@ -35,6 +35,7 @@ interface FetchResponse {
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
+  arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<FetchResponse>;
@@ -89,6 +90,10 @@ export interface WechatChannel {
   adminWxTemplates(req: Request, res: Response, url: URL): void;
   /** 管理台保存模板配置：优先于环境变量，保存即生效；配置了 appsecret 时会校验 ID 真实存在 */
   adminWxTemplatesSave(req: Request, res: Response, url: URL): Promise<void>;
+  /** 管理台生成/刷新关注二维码（微信带参数永久二维码，图片存 meta） */
+  adminGenerateQr(req: Request, res: Response, url: URL): Promise<void>;
+  /** 公开路由：返回关注二维码图片（未生成时 404） */
+  qrImage(req: Request, res: Response, url: URL): void;
 }
 
 // 定向推送路由：target=事件受害玩家；all=全体已绑定玩家
@@ -119,6 +124,10 @@ const BIND_FAIL_WINDOW_MS = 10 * 60 * 1000;
 const MAX_PENDING_SENDS = 200;
 const UPDATE_NOTIFIED_KEY = 'wxUpdateNotifiedVersion';
 const TPL_META_PREFIX = 'wxTpl:';
+const QR_SCENE_STR = 'wx-follow';
+const QR_META_IMAGE = 'wxQrImage';
+const QR_META_URL = 'wxQrUrl';
+const QR_META_AT = 'wxQrGeneratedAt';
 
 function xmlField(rawXml: string, tag: string): string {
   const cdata = rawXml.match(new RegExp('<' + tag + '><!\\[CDATA\\[([\\s\\S]*?)\\]\\]></' + tag + '>'));
@@ -377,6 +386,62 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     return ok(res, { types: NOTIFY_TYPES, templates: cleaned, credentials: storedCredentials() });
   }
 
+  function bytesToBase64(bytes: Uint8Array): string {
+    let binary = '';
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+  }
+
+  async function adminGenerateQr(req: Request, res: Response, url: URL): Promise<void> {
+    if (!requireAdmin(req, url, res)) return;
+    const appIdNow = resolveAppId();
+    const secretNow = resolveSecret();
+    if (!appIdNow || !secretNow) return fail(res, 400, '请先在上方填写并保存 appID/appSecret，再生成二维码');
+    if (typeof send !== 'function') return fail(res, 500, '运行环境缺少 fetch');
+    try {
+      const tokenData = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
+        '&appid=' + encodeURIComponent(appIdNow) + '&secret=' + encodeURIComponent(secretNow))
+        .then(r => r.json().catch(() => null)) as { access_token?: string; errcode?: number } | null;
+      if (!tokenData || !tokenData.access_token) {
+        return fail(res, 400, '获取 access_token 失败（errcode=' + String(tokenData && tokenData.errcode) + '），请检查 appID/appSecret');
+      }
+      const qrData = await send('https://api.weixin.qq.com/cgi-bin/qrcode/create?access_token=' + tokenData.access_token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action_name: 'QR_LIMIT_STR_SCENE', action_info: { scene: { scene_str: QR_SCENE_STR } } })
+      }).then(r => r.json().catch(() => null)) as { ticket?: string; url?: string } | null;
+      if (!qrData || !qrData.ticket) return fail(res, 400, '生成二维码失败：' + JSON.stringify(qrData).slice(0, 80));
+      const imgRes = await send('https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=' + encodeURIComponent(qrData.ticket));
+      const bytes = new Uint8Array(await imgRes.arrayBuffer());
+      if (bytes.length < 500) return fail(res, 400, '二维码图片下载失败，请稍后重试');
+      const base64 = bytesToBase64(bytes);
+      db.transaction(() => {
+        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', QR_META_IMAGE, base64);
+        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', QR_META_URL, String(qrData.url || ''));
+        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', QR_META_AT, String(now()));
+      });
+      return ok(res, { url: String(qrData.url || '') });
+    } catch (error) {
+      return fail(res, 500, '生成二维码失败：' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  function qrImage(req: Request, res: Response, url: URL): void {
+    const base64 = storedValue(QR_META_IMAGE);
+    if (!base64) {
+      const raw = res as unknown as { writeHead(status: number, headers: Record<string, string>): void; end(body?: string): void };
+      raw.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      raw.end('二维码未生成');
+      return;
+    }
+    const raw = res as unknown as { writeHead(status: number, headers: Record<string, string>): void; end(body?: Uint8Array): void };
+    raw.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-cache' });
+    raw.end(Uint8Array.from(atob(base64), c => c.charCodeAt(0)));
+  }
+
   // ---------------- 模板消息推送（事务外异步） ----------------
 
   function scheduleFlush(delay: number): void {
@@ -496,5 +561,5 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (queue.length) scheduleFlush(flushDelayMs);
   }
 
-  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs, adminWxTemplates, adminWxTemplatesSave };
+  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs, adminWxTemplates, adminWxTemplatesSave, adminGenerateQr, qrImage };
 }

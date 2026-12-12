@@ -143,6 +143,7 @@ export interface ApiResponses {
   '/api/me/wechat-prefs': { ok: true; off: string[] };
   '/api/admin/wx-templates': { ok: boolean; types?: string[]; templates?: Record<string, string>;
     credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } };
+  '/api/admin/wx-qrcode': { ok: boolean; url: string };
   '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null };
   '/api/bootstrap': {
     account: ApiResponses['/api/me'];
