@@ -4,19 +4,19 @@ import type { GameServices, Request, Response, ShopItem } from './service-types'
 export const SHOP_ITEMS: readonly ShopItem[] = [
   {
     id: 'insure', name: '防破防违停险', icon: '🧾', mult: 0.25, period: 'day', limit: 2, bagCap: 2,
-    summary: '停车后 1 小时内投保才生效：6 小时前免疫路人免费举报（车位主贴条、随手拍照常）；挨罚时罚单减免 60%（超过 8 小时的加罚部分不保）。离线也算。'
+    summary: '停入后 **1 小时**内投保：**6 小时前**免路人免费举报（不防贴条与随手拍）；挨罚再减 **60%**（8 小时后加罚不保）。离线也生效。'
   },
   {
     id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.75, period: 'week', limit: 1, bagCap: 1,
-    summary: '停入 30 分钟内激活；第一次被贴条或举报时免掉这次处罚，并公开开盾一路护送到停满 8 小时。同一个院子的车位主 48 小时内只能用一次。'
+    summary: '停入 **30 分钟**内激活：首次被贴条或举报免罚，并开公开护盾保护到 **8 小时**；同院车位主 **48 小时**限一次。'
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
-    summary: '停满 3 小时可用：必定抓到，无视举报冷却、隐匿与甩尾，按全额罚金结算。早报拿实扣的 35%（最多 1.2 倍购价，不计分红），大肥鱼拿 50%（最多 3 倍购价，计分红）。每张按买入价单独计算，先买的先用；违停险与夜间折算仍然生效。'
+    summary: '停满 **3 小时**可用：**必定抓到**，跳过冷却、隐匿与甩尾，按全额罚金结算。早报拿实扣 **35%**（上限 **1.2 倍**购价，不计分红），大肥鱼拿 **50%**（上限 **3 倍**购价，计分红）；逐张按购价结算，先买先用。'
   },
   {
     id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,
-    summary: '往好友的空位插锥锁 2 小时，并挂一条 24 字告示到朋友圈（不占出车名额）。每个院子只能锁 1 个位，同一位好友 24 小时只能被锁 1 次，满 1 小时后车位主能免费踢飞。'
+    summary: '锁好友空位 **2 小时**，挂 24 字告示（不占出车名额）。每院限锁 1 位、每好友 **24 小时**限 1 次；满 **1 小时**车位主可免费踢飞。'
   }
 ];
 export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));

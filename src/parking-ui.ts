@@ -14,6 +14,9 @@ import {
   parkingIncomeAt, daylightMinutes, enforcementQuote, reportThresholds, safeParkMinutes, ticketHostReward
 } from './shared/economy.js';
 
+/** 先转义，再把 **文字** 变成加粗。只用于我们自己写死的玩家文案。 */
+const rich = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
 interface ParkingUiOptions {
   view: () => {
     token: string; me: GamePlayer | null; cars: GameCar[]; models: CarModel[]; slots: GameSlot[];
@@ -131,7 +134,7 @@ export function createParkingUi({
         const action = parked ? 'data-car-details' : 'data-park-car';
         const temptChip = tip
           ? (tip.urgent
-            ? '<span class="lot-car-tempt is-urgent">🚨 已满8h · 快收菜</span>'
+            ? '<span class="lot-car-tempt is-urgent">🚨 已满 8h · 建议回库</span>'
             : '<span class="lot-car-tempt">' + (tip.badge.startsWith('🏁') ? '🏁' : '🔥') + ' 再等' + tip.waitMinutes + 'm <b>+' + tip.deltaCoins.toLocaleString('zh-CN') + '</b></span>')
           : '';
         return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
@@ -429,17 +432,17 @@ export function createParkingUi({
         parkedMs: CAP_MINUTES * MINUTE_MS, inc8h: car.model.inc8h || car.model.maxIncome,
         fine8h: car.model.fine8h || 0, boostBps: boost, style: car.model.style, isPrime
       });
-      const ratePair = '（时薪 ' + rates.start.toLocaleString('zh-CN') + ' → ' +
-        rates.end.toLocaleString('zh-CN') + '/时）· 停满 8 小时最多被扣 ' + risk.hostFine.toLocaleString('zh-CN');
+      const ratePair = ' · 时薪 ' + rates.start.toLocaleString('zh-CN') + ' → ' +
+        rates.end.toLocaleString('zh-CN') + ' · 8h 贴条上限 ' + risk.hostFine.toLocaleString('zh-CN');
       $('#park-estimate').textContent = cd > 0
         ? (slot.ownerId === me.id
           ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
           : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
         : slot.ownerId === me.id ? '自家车位无收益（仍占用同时出车名额）'
-          : (slot.isHotspot && isPrime ? '🔥👑 黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '×！8h 满产 ' + est8h + ratePair
-            : slot.isHotspot ? '🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×（🌿低调位防举报+1h）！8h 满产 ' + est8h + ratePair
-              : isPrime ? '👑 1 号黄金旺位 ' + PRIME_SLOT_MULTIPLIER + '×！8h 满产 ' + est8h + ratePair
-                : '🌿 低调位（举报门槛 +1h，雷达曝光更晚）· 8h 满产 ' + est8h + ratePair);
+          : (slot.isHotspot && isPrime ? '黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '× · 8h 满产 ' + est8h + ratePair
+            : slot.isHotspot ? '黄金商圈 ' + HOTSPOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
+              : isPrime ? '1 号旺位 ' + PRIME_SLOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
+                : '低调位（举报门槛 +1h）· 8h 满产 ' + est8h + ratePair);
     }
     updateEstimate();
     form.onchange = updateEstimate;
@@ -452,10 +455,10 @@ export function createParkingUi({
       try {
         const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
         const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message, valetHours: Number(valet.value) || undefined } });
-        toast(d.valetAt ? '停车成功，代驾将在北京时间 ' + valetTime(d.valetAt) + ' 回库' : d.self ? '已停入自家车位'
-          : (d.isHotspot && d.isPrime) ? '🔥👑 抢到黄金商圈 1 号旺位，享 ' + slotMultiplier(true, true).toFixed(2) + '× 顶级收益！'
-            : d.isHotspot ? '🔥 停入今日黄金商圈，享 ' + HOTSPOT_MULTIPLIER + '× 收益！'
-              : d.isPrime ? '👑 抢到 1 号黄金旺位，享 ' + PRIME_SLOT_MULTIPLIER + '× 收益！'
+        toast(d.valetAt ? '停车成功，代驾 ' + valetTime(d.valetAt) + ' 回库' : d.self ? '已停入自家车位'
+          : (d.isHotspot && d.isPrime) ? '已停入黄金商圈 1 号旺位（' + slotMultiplier(true, true).toFixed(2) + '×）'
+            : d.isHotspot ? '已停入今日黄金商圈（' + HOTSPOT_MULTIPLIER + '×）'
+              : d.isPrime ? '已停入 1 号旺位（' + PRIME_SLOT_MULTIPLIER + '×）'
                 : '停车成功，开始赚金币');
         finishMovement(d.event, { stay: !fixedSlot });
       } catch (error) {
@@ -538,9 +541,9 @@ export function createParkingUi({
 
     if (car.factor > 0) {
       if (full) {
-        facts.push(['⏱', '已满 8h，再停只涨罚金']);
+        facts.push(['⏱', '已满 **8 小时**，再停只涨罚金']);
       } else {
-        facts.push(['⏱', money(curRate) + ' → ' + money(rateEnd) + '/时 @8h']);
+        facts.push(['⏱', '时薪 **' + money(curRate) + ' → ' + money(rateEnd) + '**']);
       }
     }
 
@@ -554,44 +557,44 @@ export function createParkingUi({
       const q = flow;
 
       if (parkedMs < safeMin * MINUTE_MS) {
-        facts.push(['🛡', '免贴 ' + fmtDuration(safeMin * MINUTE_MS - parkedMs)]);
+        facts.push(['🛡', '免贴还有 **' + fmtDuration(safeMin * MINUTE_MS - parkedMs) + '**']);
       } else {
         const hostFine = enforcementQuote({
           lightMinutes: daylightMinutes(now), parkedMs, inc8h: baseInc8h, fine8h: car.model.fine8h || 0,
           boostBps, style: car.model.style, isPrime
         }).hostFine;
-        facts.push(['✂', '贴条 ' + money(hostFine) + ' → ' + money(car.model.fine8h || 0) + '@8h']);
+        facts.push(['✂', '贴条 **' + money(hostFine) + ' → ' + money(car.model.fine8h || 0) + '**']);
       }
 
       if (parkedMs < reportMinMs) {
-        facts.push(['🎣', '还差 ' + fmtDuration(reportMinMs - parkedMs) + ' 可报']);
+        facts.push(['🎣', '可报还差 **' + fmtDuration(reportMinMs - parkedMs) + '**']);
       } else {
-        facts.push(['🎣', q.isBigFish ? '大肥鱼 · 成功 ' + pct(q.successRate) : '早报 · 成功 ' + pct(q.successRate)]);
-        facts.push(['💰', '扣 ' + money(q.fine) + ' · 赏金 ' + money(q.instantReward)]);
+        facts.push(['🎣', (q.isBigFish ? '大肥鱼' : '早报') + ' · 成功 **' + pct(q.successRate) + '**']);
+        facts.push(['💰', '扣 **' + money(q.fine) + '** · 赏金 **' + money(q.instantReward) + '**']);
       }
 
       if (car.model.style === 'A') {
-        facts.push(['💨', '成鱼后甩尾 25%（仅白天）']);
+        facts.push(['💨', '成鱼后甩尾 **25%**（仅白天）']);
       }
 
       if (car.playerId === me.id && q.reportable) {
-        facts.push(['📥', '到手约 ' + money(car.accruedCoin - q.fine)]);
+        facts.push(['📥', '到手约 **' + money(car.accruedCoin - q.fine) + '**']);
       }
     }
 
     if (car.valetAt) {
-      facts.push(['⏰', valetClock(car.valetAt) + ' 回库 · -12% 约 ' + money(valetFee(car.accruedCoin))]);
+      facts.push(['⏰', valetClock(car.valetAt) + ' 回库 · 扣 **12%** 约 **' + money(valetFee(car.accruedCoin)) + '**']);
     }
-    if (car.expiresAt && car.expiresAt > 0) facts.push(['⏳', fmt(car.expiresAt) + ' 到期回收']);
+    if (car.expiresAt && car.expiresAt > 0) facts.push(['⏳', '**' + fmt(car.expiresAt) + '** 到期回收']);
     if (isShieldActive && car.activeShield) {
-      facts.push(['🛡️', '护盾 ' + fmtDuration(car.activeShield.expiresAt - now)]);
+      facts.push(['🛡️', '护盾还有 **' + fmtDuration(car.activeShield.expiresAt - now) + '**']);
     }
-    if (car.driftUntil && car.driftUntil > now) facts.push(['💨', '甩尾免疫 ' + fmtDuration(car.driftUntil - now)]);
-    if (car.hiddenUntil && car.hiddenUntil > now) facts.push(['🫥', '隐匿 ' + fmtDuration(car.hiddenUntil - now)]);
-    if (car.ticketPenalty?.insured) facts.push(['🧾', '投保 · 罚单 -60%']);
+    if (car.driftUntil && car.driftUntil > now) facts.push(['💨', '甩尾免疫还有 **' + fmtDuration(car.driftUntil - now) + '**']);
+    if (car.hiddenUntil && car.hiddenUntil > now) facts.push(['🫥', '隐匿还有 **' + fmtDuration(car.hiddenUntil - now) + '**']);
+    if (car.ticketPenalty?.insured) facts.push(['🧾', '投保中 · 罚单 **-60%**']);
 
     const factsHtml = '<div class="vehicle-facts">' +
-      facts.map(([icon, val]) => '<span class="fact-chip"><i aria-hidden="true">' + esc(icon) + '</i>' + esc(val) + '</span>').join('') +
+      facts.map(([icon, val]) => '<span class="fact-chip"><i aria-hidden="true">' + esc(icon) + '</i>' + rich(val) + '</span>').join('') +
       '</div>';
 
     $('#vehicle-detail-stats').innerHTML = '<dl class="vehicle-metrics">' +

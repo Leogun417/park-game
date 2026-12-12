@@ -459,6 +459,11 @@ td .btn { padding: 4px 9px; }
 .vehicle-metrics .metric-warn { background: #fdecea; color: var(--red); }
 .vehicle-parked-at { margin: 8px 0 0; color: #55685b; font-size: 12px; }
 .vehicle-status-note { margin: 4px 0 0; color: #486051; font-size: 12px; }
+.fact-chip strong {
+  color: #a63a32;
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
 .vehicle-facts {
   margin: 10px 0 0;
   padding: 9px 10px;

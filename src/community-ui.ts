@@ -104,7 +104,7 @@ export function createCommunityUi({
       bodyHtml += '</div>';
     }
     const note = state.rankTab === 'todayReports' || state.rankTab === 'reports'
-      ? '<p class="sub">北京时间每天 00:00 结算。早报不进奖池，只有成功举报大肥鱼才算贡献。没人有贡献时，池子里的钱全部留到明天；有人有贡献时最多从昨天攒下的钱里拿等额加发，合计不足 3,000 会补到 3,000，按贡献分完，零头留到明天。预告会随当天举报实时变化。</p>'
+      ? '<p class="sub">每天 00:00（北京时间）结算，只有大肥鱼成功举报计入贡献。当日无人贡献则全额结转；有人贡献时等额释放昨日结转，合计不足 <b>3,000</b> 补足，按贡献分配，零头结转。预告随当天举报实时变化。</p>'
       : '<p class="sub">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。</p>';
     $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
   }

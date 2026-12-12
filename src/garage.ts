@@ -124,7 +124,7 @@ export function styleDetailHtml(style?: string): string {
     '</tr>').join('');
   return '<div class="style-table-wrap"><table class="style-table">' +
     '<thead><tr><th scope="col">项目</th>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-    '<p class="style-table-note">高亮列是你正在看的车型。同价车对比，数值随车位加成等比放大。</p>';
+    '<p class="style-table-note">高亮列为你正在看的车型；同价车对比，数值随车位加成等比放大。</p>';
 }
 
 export function carStyleDesc(style?: string): string {
