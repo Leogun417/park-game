@@ -12,6 +12,7 @@ module.exports = function parkingRequest(request) {
       const { slots } = await request('slots', token);
       const slotId = body.itemId === 'bounty' ? body.targetId : body.slotId;
       const slot = slots.find(s => slotId ? s.id === slotId : s.car?.id === (body.carId || body.targetId));
+      if (route === 'report') body = { reportStage: slot?.car?.ticketPenalty?.report.stage, ...body };
       body = { ...body, parkingId: slot?.car?.parkingId };
     }
     return request(route, token, body, expected);

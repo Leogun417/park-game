@@ -38,7 +38,19 @@ export function createCommunity(services: Pick<GameServices,
     const awards = board.map(row => ({ ...row, reward: poolShare(distributable, row.totalCredit, totalCredit) }));
     const paid = awards.reduce((sum, row) => sum + row.reward, 0);
     const closing = opening + added + subsidy - paid;
-    return { awards, distributable, summary: { opening, added, released, subsidy, paid, closing } };
+    return { awards, distributable, basis, direct, totalCredit, summary: { opening, added, released, subsidy, paid, closing } };
+  }
+
+  function dividendEstimate(viewerId: string, time: number) {
+    const pool = previewPool(beijingDayStartMs(time));
+    const mine = pool.awards.find(row => row.id === viewerId);
+    return (basis: number, credit: number) => {
+      const total = pool.totalCredit + credit;
+      if (!total) return 0;
+      const added = poolCoins(pool.basis + basis) + pool.direct;
+      const amount = Math.max(REPORT_POOL_FLOOR, added + Math.min(pool.summary.opening, added));
+      return poolShare(amount, (mine?.totalCredit ?? 0) + credit, total) - (mine?.reward ?? 0);
+    };
   }
 
   function settleReportRewards(now: number) {
@@ -193,5 +205,5 @@ export function createCommunity(services: Pick<GameServices,
     return ok(res, { list });
   }
 
-  return { settleReportRewards, settleWeeklyReport, leaderboard, feed, ledger, messages };
+  return { dividendEstimate, settleReportRewards, settleWeeklyReport, leaderboard, feed, ledger, messages };
 }

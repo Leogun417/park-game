@@ -32,6 +32,7 @@ export function createLotsUi({
     if (!slot?.car || slot.ownerId === state.me?.id || slot.car.playerId === state.me?.id || !slot.car.parkedAt) {
       return false;
     }
+    if (slot.car.playerId === slot.ownerId || slot.car.ticketPenalty?.report.immune) return false;
     if (slot.car.activeShield && slot.car.activeShield.expiresAt > now) return false;
     const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
     const { radarMinutes } = reportThresholds(slot.car.model.style, isPrime);
@@ -276,7 +277,7 @@ export function createLotsUi({
     $('#friends-count').textContent = items.length + ' / ' + allFriends.length + ' 位朋友';
     if (!items.length) {
       const msg = state.friendsFilter === 'reportable'
-        ? '暂无可举报车辆的好友（需停满 3 小时且无金牌护盾）'
+        ? '雷达暂无目标，主动拜访可发现已开放但未曝光的早报车辆'
         : state.friendsFilter === 'revenge'
           ? '还没有贴过你条的好友'
           : state.friendsFilter === 'reportedMe'
@@ -299,9 +300,13 @@ export function createLotsUi({
       const statuses = f.spots.map(s => {
         const canReport = isSlotReportable(s);
         const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
+        const q = canReport ? s.car?.ticketPenalty?.report : undefined;
+        const details = q ? '<small>' + q.minMinutes / 60 + 'h 可报 · ' + q.radarMinutes / 60 + 'h 曝光 · ' + q.fullMinutes / 60 +
+          'h 大肥鱼</small><small>成功率 ' + Number((q.successRate * 100).toFixed(2)) + '% · 预计扣 ' + q.fine +
+          ' · 赏金 +' + q.instantReward + (q.isBigFish ? ' · 分红估计 +' + q.estimatedDividendDelta : ' · 无贡献') + '</small>' : '';
         return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
-          '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? ' · 可举报' : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
-          '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong></span>';
+          '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? (q?.isBigFish ? ' · 大肥鱼' : ' · 早报') : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
+          '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong>' + details + '</span>';
       }).join('');
       return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
         '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +

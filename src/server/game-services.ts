@@ -38,8 +38,8 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const fleet = createFleet({ ...base, ...vehicles });
   const shop = createShop(base);
   const items = createItemEffects({ ...base, ...vehicles, ...shop });
-  const views = createParkingViews({ ...base, ...vehicles });
   const community = createCommunity({ ...base, ...vehicles });
+  const views = createParkingViews({ ...base, ...vehicles, dividendEstimate: community.dividendEstimate });
   const accounts = createAccounts({
     ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
     getAdminPin: () => startup.pin
