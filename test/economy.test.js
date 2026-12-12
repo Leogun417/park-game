@@ -142,21 +142,21 @@ test('8h 生存制衡：稳健车 +60m / 低调位 +60m / 5h 雷达门槛与大�
 });
 
 test('三性格专属收益曲线与均衡车 20 分钟落位保护', () => {
-  // 同 8h 满产下：前 3h 均衡快充 > 稳健标准 > 激进后爆；满 8h 均严格收敛到 100%
+  // 同 8h 满产下：前 3h 均衡 = 稳健 > 激进后爆；满 8h 均严格收敛到 100%
   const incB3 = economy.parkingIncomeAt(10000, 10000, 180, 'B');
   const incS3 = economy.parkingIncomeAt(10000, 10000, 180, 'S');
   const incA3 = economy.parkingIncomeAt(10000, 10000, 180, 'A');
-  assert.ok(incB3 > incS3 && incS3 > incA3);
+  assert.ok(incB3 === incS3 && incS3 > incA3);
   assert.equal(economy.parkingIncomeAt(10000, 10000, 480, 'B'), 10000);
   assert.equal(economy.parkingIncomeAt(10000, 10000, 480, 'S'), 10000);
   assert.equal(economy.parkingIncomeAt(10000, 10000, 480, 'A'), 10000);
 
-  // 末段实时时薪：激进 (1.45x) > 稳健 (1.30x) > 均衡 (1.15x)
+  // 末段实时时薪：激进 (1.55x) > 稳健 = 均衡 (1.12x)
   const rA = economy.incomeCurveRates(16000, 10000, 'A');
   const rS = economy.incomeCurveRates(16000, 10000, 'S');
   const rB = economy.incomeCurveRates(16000, 10000, 'B');
-  assert.ok(rB.start > rS.start && rS.start > rA.start);
-  assert.ok(rA.end > rS.end && rS.end > rB.end);
+  assert.ok(rB.start === rS.start && rS.start > rA.start);
+  assert.ok(rA.end > rS.end && rS.end === rB.end);
 
   // 落位保护期：均衡 20 分钟，稳健/激进 10 分钟
   assert.equal(economy.safeParkMinutes('B'), 20);

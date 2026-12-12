@@ -1,4 +1,4 @@
-import type { parkingFine, parkingIncomeAt, slotMultiplier } from '../shared/economy';
+import type { enforcementQuote, parkingIncomeAt, slotMultiplier } from '../shared/economy';
 import type { MovementEvent } from '../shared/movement';
 
 type SqlValue = string | number | null | Uint8Array;
@@ -102,8 +102,9 @@ export interface Response {
 export type RequestBody = Record<string, unknown>;
 type Expansion = { next: number; price: number };
 type ParkingOwner = { id: string; username: string; parkName: string; displayParkName: string };
-type TicketPenalty = ReturnType<typeof parkingFine>;
+type TicketPenalty = ReturnType<typeof enforcementQuote>;
 type CarView = Pick<CarRow, 'id' | 'playerId' | 'modelId' | 'parkedAt'> & {
+  boostBps: number;
   ticketPenalty?: TicketPenalty;
   myEffect?: { type: string; expiresAt: number } | null;
   activeShield?: { expiresAt: number } | null;
@@ -204,7 +205,6 @@ export interface GameServices {
   settle(playerIds?: ReadonlySet<string>): void;
   settleToWallet(car: CarRow, time: number): number;
   slotMultiplier: typeof slotMultiplier;
-  ticketPenalty(car: Pick<CarRow, 'modelId' | 'parkedAt'> | CarView, time: number): TicketPenalty;
   trimHistory(table: string, maxRows: number): void;
   uid(prefix: string): string;
 }

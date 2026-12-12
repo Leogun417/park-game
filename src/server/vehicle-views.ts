@@ -1,4 +1,4 @@
-import { BOOST_BPS, parkingFine } from '../shared/economy';
+import { BOOST_BPS } from '../shared/economy';
 import { modelOf } from './catalog';
 import type { CarRow } from './service-types';
 
@@ -63,9 +63,4 @@ export function carView(car: CarRow) {
     lastSlotId: car.lastSlotId || null, lastParkAt: car.lastParkAt || 0,
     expiresAt: car.expiresAt || 0, isTemporary: Boolean(car.expiresAt && car.expiresAt > 0)
   };
-}
-
-export function ticketPenalty(car: Pick<CarRow, 'modelId' | 'parkedAt'>, time: number) {
-  const model = modelOf(car);
-  return parkingFine(model.fine8h, time - car.parkedAt, model.style);
 }

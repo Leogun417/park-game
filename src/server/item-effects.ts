@@ -1,5 +1,5 @@
-import { MINUTE_MS, reportQuote } from '../shared/economy';
-import type { ActiveEffect, CarModel, CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
+import { MINUTE_MS, PRIME_SLOT_INDEX, enforcementQuote } from '../shared/economy';
+import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
 export function createItemEffects(services: Pick<GameServices,
   'BOUNTY_INFORMANT_SHARE' | 'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'CONE_DURATION_MS' | 'CONE_FREE_KICK_MS'
@@ -7,14 +7,14 @@ export function createItemEffects(services: Pick<GameServices,
   | 'REPORT_POOL_RETURN_RATE' | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
-  | 'settleToWallet' | 'ticketPenalty' | 'trimHistory' | 'uid'
+  | 'settleToWallet' | 'trimHistory' | 'uid'
 >) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
     CONE_HOST_CD_MS, INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS, REPORT_BIG_FISH_MS,
     REPORT_POOL_RETURN_RATE, SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, db, fail, fleetEconomyIndex,
     itemPriceForPlayer, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
-    recordParkingHistory, releaseCar, requireUser, sendSse, settleToWallet, ticketPenalty, trimHistory, uid
+    recordParkingHistory, releaseCar, requireUser, sendSse, settleToWallet, trimHistory, uid
   } = services;
 
   function getActiveCarEffect(carId: string, time: number) {
@@ -37,15 +37,6 @@ export function createItemEffects(services: Pick<GameServices,
       message: payload.message || '施工中，请绕行',
       createdAt: row.createdAt, expiresAt: row.expiresAt
     };
-  }
-
-  function applyInsuranceDiscount(rawFine: number, model: CarModel, carEffect: ActiveEffect | null) {
-    if (!carEffect || carEffect.effectType !== 'INSURE' || rawFine <= 0) return { fine: rawFine, insured: false };
-    const baseCap = model.fine8h;
-    const normalPart = Math.min(rawFine, baseCap);
-    const overtimePart = Math.max(0, rawFine - baseCap);
-    const fine = Math.round(normalPart * 0.40) + overtimePart;
-    return { fine, insured: true };
   }
 
   function triggerShieldEscape(slot: SlotRow, car: CarRow, actor: Pick<PlayerRow, 'id' | 'username'>, time: number, actorKind: 'ticket' | 'report') {
@@ -182,16 +173,15 @@ export function createItemEffects(services: Pick<GameServices,
         const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
-        const carEffect = getActiveCarEffect(car.id, time);
-        // 随手拍加急单跳过 3–6h 养鱼折算，直接按 100% 全额罚金执法，无视且不触发 30 分钟举报冷却
-        const base = ticketPenalty(car, time).amount;
-        const { fine: amount, insured } = applyInsuranceDiscount(base, modelOf(car), carEffect);
+        const { bountyFine: amount, insured, report: quote } = enforcementQuote({
+          ...modelOf(car), parkedMs, isPrime: slot.index === PRIME_SLOT_INDEX, boostBps: car.factor, income,
+          insured: existingEffect?.effectType === 'INSURE'
+        });
         const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
         const paidRef = inv.lastPaidPrice || itemPriceForPlayer(item, fleetEconomyIndex(player.id, player.maxActiveCars || 2));
         const informantFee = Math.min(Math.floor(amount * BOUNTY_INFORMANT_SHARE), Math.round(paidRef * 3));
         const maxPoolPayout = Math.max(0, Math.floor(amount * REPORT_POOL_RETURN_RATE) - informantFee);
         const poolBasis = Math.floor(maxPoolPayout / REPORT_POOL_RETURN_RATE);
-        const quote = reportQuote(amount, parkedMs);
         const poolCredit = Math.round(poolBasis * quote.creditMultiplier);
         if (amount > 0) {
           db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
@@ -261,5 +251,5 @@ export function createItemEffects(services: Pick<GameServices,
     return ok(res, { fee, coins });
   }
 
-  return { getActiveCarEffect, getActiveSlotCone, applyInsuranceDiscount, triggerShieldEscape, itemsUse, slotsUnlock };
+  return { getActiveCarEffect, getActiveSlotCone, triggerShieldEscape, itemsUse, slotsUnlock };
 }
