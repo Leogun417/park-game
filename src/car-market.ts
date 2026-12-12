@@ -38,9 +38,9 @@ export function renderMarketCars({
       '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
       '<div class="car-style-desc style-' + esc(m.style || 'B') + '">' + carStyleDesc(m.style) + '</div>' +
       '<div class="stat-line"><span>价格 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
-      '<span>8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
-      '<div class="sub">递增时薪：起步 ' + rStart.toLocaleString('zh-CN') + '/时 → 8h 满速 ' + rEnd.toLocaleString('zh-CN') + '/时</div>' +
-      '<div class="sub">8h 贴条罚金上限 ' + (m.fine8h || 0).toLocaleString('zh-CN') + '（' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%） · 回收 ' +
+      '<span>8 小时满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
+      '<div class="sub">时薪：刚停入 ' + rStart.toLocaleString('zh-CN') + '/时，停到 8 小时约 ' + rEnd.toLocaleString('zh-CN') + '/时</div>' +
+      '<div class="sub">8 小时最多被扣 ' + (m.fine8h || 0).toLocaleString('zh-CN') + '（占收入 ' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%） · 卖车回收 ' +
       Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
       '<div class="actions"><span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +
       action + '</div></div>');

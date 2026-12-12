@@ -24,7 +24,7 @@ export interface ShopState {
 
 export function renderItemShop(shop: ShopState, coins: number): { summary: string; cards: string } {
   const items = shop.items || [];
-  const summary = '主力车队基准产值 E = ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' · 道具价格动态锚定 · 日限购 00:00 / 周限购周一 00:00 刷新（北京时间）';
+  const summary = '道具价格跟着你主力车队的收益浮动（当前基准 ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' 金币/8 小时）· 每日 00:00、每周一 00:00 重置限购（北京时间）';
   const cards = items.map(it => {
     const periodText = it.period === 'week' ? '本周剩余 ' : '今日剩余 ';
     const fullBag = it.qty >= it.bagCap;

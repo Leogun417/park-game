@@ -459,6 +459,31 @@ td .btn { padding: 4px 9px; }
 .vehicle-metrics .metric-warn { background: #fdecea; color: var(--red); }
 .vehicle-parked-at { margin: 8px 0 0; color: #55685b; font-size: 12px; }
 .vehicle-status-note { margin: 4px 0 0; color: #486051; font-size: 12px; }
+.vehicle-facts {
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  border: 1px solid #e3e7d8;
+  border-radius: 10px;
+  background: #fbfaf3;
+  display: grid;
+  gap: 5px;
+}
+.vehicle-facts p {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 4.4em 1fr;
+  gap: 8px;
+  align-items: start;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #40514a;
+}
+.vehicle-facts .fact-key {
+  color: #1f6b43;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.vehicle-facts .fact-val { overflow-wrap: anywhere; }
 .park-msg-wrap { margin-top: 10px; }
 .quick-phrases { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .phrase-chip {

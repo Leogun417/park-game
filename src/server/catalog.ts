@@ -2,9 +2,9 @@ import { CAP_MINUTES, pokedexBonusForCount } from '../shared/economy';
 import { BASE_INC8H_ANCHOR, BASE_PRICE_ANCHOR, BASE_RATE, FLEET_EXPANSIONS, INCOME_ALPHA, SELL_REFUND_RATE } from './rules';
 
 const CAR_STYLES = {
-  S: { code: 'S', label: '稳健', badge: '🛡️ 稳健', inc: 0.82, risk: 0.50 },
-  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡', inc: 0.86, risk: 0.72 },
-  A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.29, risk: 1.08 }
+  S: { code: 'S', label: '稳健', badge: '🛡️ 稳健型', inc: 0.82, risk: 0.50 },
+  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡型', inc: 0.86, risk: 0.72 },
+  A: { code: 'A', label: '激进', badge: '⚡ 激进型', inc: 1.29, risk: 1.08 }
 };
 
 export function baseIncomeForPrice(price: number) {

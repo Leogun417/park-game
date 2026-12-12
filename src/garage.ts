@@ -54,10 +54,56 @@ interface GarageViewData {
   modelStyleBadge: (model: CarModel) => string;
 }
 
+/**
+ * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片、车辆详情、新手教学都从这里取词，
+ * 不允许出现 S / B / A 这类内部代号，也不写只有开发者看得懂的系数。
+ */
+export interface StyleCopy {
+  name: string;
+  badge: string;
+  cardLine: string;
+  income: string;
+  fine: string;
+  protect: string;
+  report: string;
+}
+
+export function styleCopy(style?: string): StyleCopy {
+  if (style === 'S') {
+    return {
+      name: '稳健型',
+      badge: '🛡️ 稳健型',
+      cardLine: '🛡️ 稳健型 · 罚金约收入 3 成 · 旺位 4 小时才可举报 · 收益略低但最抗揍',
+      income: '停多久时薪都差不多，不用掐点收车，适合放着稳挂',
+      fine: '8 小时最多扣收入的 3 成左右，三类里最轻',
+      protect: '停入前 10 分钟不会被贴条',
+      report: '旺位满 4 小时才可被举报，满 7 小时长成大肥鱼'
+    };
+  }
+  if (style === 'A') {
+    return {
+      name: '激进型',
+      badge: '⚡ 激进型',
+      cardLine: '⚡ 激进型 · 收益约 1.5 倍 · 罚金约收入 7 成 · 起步慢、后 2 小时爆发',
+      income: '起步只有平均时薪的一半，最后两小时时薪是刚停入时的 3 倍多',
+      fine: '8 小时最多扣收入的 7 成左右，三类里最重',
+      protect: '停入前 10 分钟不会被贴条',
+      report: '旺位满 3 小时可被举报，满 7 小时长成大肥鱼，成鱼后还能甩尾'
+    };
+  }
+  return {
+    name: '均衡型',
+    badge: '⚖️ 均衡型',
+    cardLine: '⚖️ 均衡型 · 收益罚金都居中 · 停入 20 分钟免贴 · 白天短线最灵活',
+    income: '停多久时薪都差不多，起身就能换位，白天短线最灵活',
+    fine: '8 小时最多扣收入的 5 成左右',
+    protect: '停入前 20 分钟不会被贴条，三类里最长',
+    report: '旺位满 3 小时可被举报，满 6 小时长成大肥鱼'
+  };
+}
+
 export function carStyleDesc(style?: string): string {
-  if (style === 'S') return '🛡️ 佛系抗揍：罚金 -38% · 路人举报 4h 起（低调位 5h）· 收益 -14%';
-  if (style === 'A') return '⚡ 后程核爆：收益 +18% · 后段 2.6× 爆发 · 罚金 +38%（宜夜挂/配道具）';
-  return '⚖️ 快充游击：前程快充（起步 0.85×）· 20 分钟落位保护 · 罚金 -5%';
+  return styleCopy(style).cardLine;
 }
 
 export function tempCarBadge(car: OwnedCar): string {
@@ -140,8 +186,8 @@ export function renderGarageView({
       (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<div class="sub">隐匿剩余 ' + Math.ceil((c.hiddenUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.valetAt ? '<div class="sub">代驾回库 ' + valetTime(c.valetAt) + ' · 收取本次停车收入的 12%</div>' : '') +
       '<div class="car-style-desc style-' + esc(c.model.style || 'B') + '">' + carStyleDesc(c.model.style) + '</div>' +
-      '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
-      '<span>8h 罚金 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
+      '<div class="stat-line"><span>8 小时满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
+      '<span>最多被扣 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
       '<div class="actions"><button class="btn" ' +
       (c.status === 'IDLE' ? 'data-park-car' : 'data-car-details') + '="' + esc(c.id) + '">' +
       (c.status === 'IDLE' ? '去停车' : '查看详情') + '</button>' + sellBtn + '</div></div>';
