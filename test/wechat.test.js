@@ -170,7 +170,7 @@ test('定向推送：贴条事件只发给已绑定的当事玩家', async t => 
   assert.ok(sends[0].body.data.first.value.includes('贴条'));
   assert.ok(sends[0].body.data.keyword1.value.includes('乙'));
   assert.ok(sends[0].body.template_id === 'tpl1');
-  assert.ok(logs.join(' ').length === 0, '成功发送不产生日志');
+  assert.ok(logs.some(l => l.includes('已受理') && l.includes('msgid')), '成功发送应记录受理日志（含 msgid）');
   // 未绑定的玩家不发送
   channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p1', targetId: 'p2', text: 'x', time: clock.now });
   await sleep(40);
@@ -280,7 +280,8 @@ test('游戏更新提醒：每个版本只推送一次，推给全部绑定玩�
   let sends = calls.filter(c => c.url.includes('template/send'));
   assert.equal(sends.length, 2); // p1 + p3
   assert.ok(sends[0].body.data.first.value.includes('3.5.0'));
-  assert.equal(sends[0].body.data.keyword1.value, '微信提醒上线');
+  assert.ok(sends[0].body.data.keyword1.value.includes('3.5.0'), '版本号应在会渲染的字段中');
+  assert.ok(sends[0].body.data.keyword1.value.includes('微信提醒上线'));
   channel.notifyGameUpdate({ version: '3.5.0', title: '微信提醒上线' });
   await sleep(80);
   assert.equal(calls.filter(c => c.url.includes('template/send')).length, 2, '同版本不重复推送');

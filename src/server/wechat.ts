@@ -322,9 +322,13 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
             }
           })
         });
-        const data = await res.json().catch(() => null) as { errcode?: number } | null;
+        const data = await res.json().catch(() => null) as { errcode?: number; msgid?: number } | null;
         const errcode = data && typeof data.errcode === 'number' ? data.errcode : -1;
-        if (errcode === 0) continue;
+        if (errcode === 0) {
+          // 受理成功也记一条日志，便于运维比对投递问题（msgid 可向微信侧核查）
+          log(`[wxnotify] 已受理 type=${item.type} tpl=${templateIdFor(item.type).slice(0, 8)}… openid=${item.openid.slice(0, 10)}… msgid=${String(data?.msgid)}`);
+          continue;
+        }
         if (errcode === 43004) {
           // 用户已取关/未关注：自动解除绑定，避免继续白发
           db.run("UPDATE players SET wxOpenid = '' WHERE wxOpenid = ?", item.openid);
@@ -365,7 +369,8 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
       queue.push({
         openid: row.wxOpenid, type: 'GAME_UPDATE',
         title: '游戏更新到 v' + info.version,
-        body: info.title || '体验优化与问题修复',
+        // first 字段在部分微信版本不渲染，版本号放进会渲染的 keyword1
+        body: '游戏更新到 v' + info.version + '：' + (info.title || '体验优化与问题修复'),
         time
       });
     }
