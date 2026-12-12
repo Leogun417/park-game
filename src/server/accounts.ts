@@ -1,14 +1,15 @@
+import { valetRemaining } from '../shared/valet';
 import type { GameServices, PlayerRow, Request, Response } from './service-types';
 
 export function createAccounts(services: Pick<GameServices,
   'MAX_ACTIVE_CARS_LIMIT' | 'MODELS' | 'PARK_NAME_COOLDOWN' | 'SLOT3_PRICE' | 'TICKET_DAILY_FULL_LIMIT'
-  | 'TOKEN_TTL' | 'closeStream' | 'createStarter' | 'crypto' | 'db' | 'displayParkName' | 'fail'
+  | 'purgeExpiredCars' | 'TOKEN_TTL' | 'closeStream' | 'createStarter' | 'crypto' | 'db' | 'displayParkName' | 'fail'
   | 'getToken' | 'getTopRival' | 'localDayKey' | 'nextFleetExpansion' | 'ok' | 'parseUnlocked'
   | 'pokedexBonusPct' | 'pushFeed' | 'readBody' | 'requireUser' | 'sendSse' | 'uid' | 'getAdminPin'
 >) {
   const {
     MAX_ACTIVE_CARS_LIMIT, MODELS, PARK_NAME_COOLDOWN, SLOT3_PRICE, TICKET_DAILY_FULL_LIMIT, TOKEN_TTL,
-    closeStream, createStarter, crypto, db, displayParkName, fail, getToken, getTopRival, localDayKey,
+    purgeExpiredCars, closeStream, createStarter, crypto, db, displayParkName, fail, getToken, getTopRival, localDayKey,
     nextFleetExpansion, ok, parseUnlocked, pokedexBonusPct, pushFeed, readBody, requireUser, sendSse, uid,
     getAdminPin
   } = services;
@@ -66,6 +67,7 @@ export function createAccounts(services: Pick<GameServices,
       maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
       nextExpansion: nextFleetExpansion(maxActiveCars),
       slot3Price: SLOT3_PRICE,
+      valetRemaining: valetRemaining(p, today),
       dailyTicketCount: p.dailyTicketDay === today ? (p.dailyTicketCount || 0) : 0,
       dailyTicketLimit: TICKET_DAILY_FULL_LIMIT,
       pokedexBonusPct: pokedexBonusPct(unlockedModels.length),
@@ -126,7 +128,8 @@ export function createAccounts(services: Pick<GameServices,
       db.run('UPDATE players SET lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', time, player.id);
       return newSession('user', player.id, time);
     });
-    return ok(res, { token, player: publicPlayer(player) });
+    purgeExpiredCars(time);
+    return ok(res, { token, player: publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', player.id)!) });
   }
 
   async function authSetupPin(req: Request, res: Response, url: URL) {
@@ -145,7 +148,8 @@ export function createAccounts(services: Pick<GameServices,
         hashPin(salt, pin), salt, time, player.id);
       return newSession('user', player.id, time);
     });
-    return ok(res, { token, player: publicPlayer(player) });
+    purgeExpiredCars(time);
+    return ok(res, { token, player: publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', player.id)!) });
   }
 
   async function adminLogin(req: Request, res: Response, url: URL) {

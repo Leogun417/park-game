@@ -22,19 +22,19 @@ export function createParkingRecords({ db, uid }: Pick<GameServices, 'db' | 'uid
   function recordExitCooldown(playerId: string, hostId: string, time: number) {
     if (!playerId || !hostId || playerId === hostId) return;
     db.run(`INSERT INTO lot_cooldowns (playerId, hostId, untilAt) VALUES (?, ?, ?)
-      ON CONFLICT(playerId, hostId) DO UPDATE SET untilAt = excluded.untilAt`,
+      ON CONFLICT(playerId, hostId) DO UPDATE SET untilAt = MAX(lot_cooldowns.untilAt, excluded.untilAt)`,
     playerId, hostId, time + EXIT_LOT_COOLDOWN_MS);
   }
 
-  function recordParkingHistory(slot: SlotRow, car: CarRow, visitorUsername: string, time: number, earnedCoin: number, fineAmount: number, exitReason: string, skipTrim = false) {
+  function recordParkingHistory(slot: SlotRow, car: CarRow, visitorUsername: string, time: number, earnedCoin: number, fineAmount: number, exitReason: string, skipTrim = false, valetFee = 0) {
     if (!slot || !car || slot.playerId === car.playerId) return;
     const durationMin = Math.max(0, Math.floor((time - (car.parkedAt || time)) / 60000));
     db.run(`INSERT INTO parking_history
-      (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason, valetFee)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     uid('h'), slot.playerId, slot.id, slot.index, car.playerId, visitorUsername,
     car.id, car.modelId, car.parkedAt || time, time, durationMin,
-    Math.max(0, Math.floor(earnedCoin || 0)), Math.max(0, Math.floor(fineAmount || 0)), exitReason);
+    Math.max(0, Math.floor(earnedCoin || 0)), Math.max(0, Math.floor(fineAmount || 0)), exitReason === 'valet' ? 'unpark' : exitReason, valetFee);
     if (!skipTrim) trimHistory('parking_history', HISTORY_MAX_ROWS);
   }
 

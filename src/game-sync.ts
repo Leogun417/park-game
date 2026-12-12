@@ -24,7 +24,7 @@ function parseEvent(raw: string): GameEvent | null {
     case 'movement': {
       const model = data.model;
       if ((data.direction === 'in' || data.direction === 'out') && typeof data.slotIndex === 'number' &&
-          [data.id, data.slotId, data.lotOwnerId, data.carId, data.carOwnerId, data.by, data.reason]
+          [data.id, data.slotId, data.lotOwnerId, data.parkingId, data.carId, data.carOwnerId, data.by, data.reason]
             .every(value => typeof value === 'string') &&
           isRecord(model) && typeof model.name === 'string' && typeof model.image === 'string' &&
           typeof model.multiplier === 'number') {

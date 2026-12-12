@@ -10,7 +10,8 @@ export interface LedgerEntry {
 type RenderPlayer = (playerId: string, username: string) => string;
 
 const LEDGER_NAME: Record<string, string> = {
-  PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
+  REPORT_FAILURE: '举报失败罚款', REPORT_COMPENSATION: '举报失败补偿',
+  VALET_FEE: '预约代驾费', PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
   BUY_CAR: '买车', SELL_CAR: '二手卖车', ADMIN_ADJUST: '管理员调整', MIGRATION_REFUND: '版本升级原价退车',
   EXPAND_FLEET: '解锁出车名额', BUY_ITEM: '购买道具', ITEM_REFUND: '道具安抚金', BOUNTY_REWARD: '悬赏线人费',
   CONE_UNLOCK: '拆除反光锥', POKEDEX_REWARD: '图鉴阶段奖励'

@@ -1,0 +1,19 @@
+﻿rule,activity,milestone,first_week_count,players,reached_count,median_day
+v4.3-original,积极,海鸥,10,10,10,2.37
+v4.3-original,积极,第3名额,10,10,10,3.74
+v4.3-original,积极,海豚,10,10,10,5.36
+v4.3-original,积极,第4名额,0,10,10,8.73
+v4.3-original,积极,Model 3,0,10,10,10.50
+v4.3-original,积极,极氪001,0,10,10,11.71
+v4.3-original,积极,奥迪A6L,0,10,10,14.06
+v4.3-original,积极,奔驰大G,0,10,10,21.35
+v4.3-original,积极,幻影,0,10,10,42.57
+v4.3-candidate,积极,海鸥,10,10,10,2.41
+v4.3-candidate,积极,第3名额,10,10,10,4.32
+v4.3-candidate,积极,海豚,10,10,10,5.56
+v4.3-candidate,积极,第4名额,0,10,10,8.71
+v4.3-candidate,积极,Model 3,0,10,10,10.62
+v4.3-candidate,积极,极氪001,0,10,10,12.16
+v4.3-candidate,积极,奥迪A6L,0,10,10,14.32
+v4.3-candidate,积极,奔驰大G,0,10,10,21.49
+v4.3-candidate,积极,幻影,0,10,10,43.37

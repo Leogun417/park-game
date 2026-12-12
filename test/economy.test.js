@@ -37,25 +37,25 @@ test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', ()
 
   const q3h = economy.reportQuote(10000, 180 * economy.MINUTE_MS);
   assert.equal(q3h.reportable, true);
-  assert.equal(q3h.fineRate, 0.5);
-  assert.equal(q3h.successRate, 0.55);
-  assert.equal(q3h.fine, 5000);
-  assert.equal(q3h.instantRewardRate, 0.15);
-  assert.equal(q3h.instantReward, 750);
-  assert.equal(q3h.creditMultiplier, 1);
+  assert.equal(q3h.fineRate, 0.45);
+  assert.equal(q3h.successRate, 0.40);
+  assert.equal(q3h.fine, 4500);
+  assert.equal(q3h.instantRewardRate, 0.12);
+  assert.equal(q3h.instantReward, 540);
+  assert.equal(q3h.creditMultiplier, 0);
 
   const q4h = economy.reportQuote(10000, 240 * economy.MINUTE_MS);
-  assert.ok(Math.abs(q4h.successRate - 0.70) < 1e-9);
+  assert.ok(Math.abs(q4h.successRate - 0.485919202) < 1e-9);
 
   const q45h = economy.reportQuote(10000, 270 * economy.MINUTE_MS);
-  assert.equal(q45h.fineRate, 0.75);
-  assert.ok(Math.abs(q45h.successRate - 0.775) < 1e-9);
-  assert.equal(q45h.fine, 7500);
-  assert.equal(q45h.instantRewardRate, 0.25);
-  assert.equal(q45h.instantReward, 1875);
+  assert.equal(q45h.fineRate, 0.725);
+  assert.ok(Math.abs(q45h.successRate - 0.551571657) < 1e-9);
+  assert.equal(q45h.fine, 7250);
+  assert.equal(q45h.instantRewardRate, 0.21);
+  assert.equal(q45h.instantReward, 1522);
 
   const q5h = economy.reportQuote(10000, 300 * economy.MINUTE_MS);
-  assert.ok(Math.abs(q5h.successRate - 0.85) < 1e-9);
+  assert.ok(Math.abs(q5h.successRate - 0.626742133) < 1e-9);
 
   const q6h = economy.reportQuote(10000, 360 * economy.MINUTE_MS);
   assert.equal(q6h.isBigFish, true);
@@ -64,15 +64,15 @@ test('举报养鱼折算曲线、现场赏金阶梯与大肥鱼贡献权重', ()
   assert.equal(q6h.fine, 10000);
   assert.equal(q6h.instantRewardRate, 0.35);
   assert.equal(q6h.instantReward, 3500);
-  assert.equal(q6h.creditMultiplier, 1.15);
-  assert.equal(q6h.poolCredit, 11500);
+  assert.equal(q6h.creditMultiplier, 1.2);
+  assert.equal(q6h.poolCredit, 6000);
 
   const q8h = economy.reportQuote(10000, 480 * economy.MINUTE_MS);
   assert.equal(q8h.successRate, 1);
   assert.equal(q8h.instantRewardRate, 0.45);
   assert.equal(q8h.instantReward, 4500);
-  assert.equal(q8h.creditMultiplier, 1.5);
-  assert.equal(q8h.poolCredit, 15000);
+  assert.equal(q8h.creditMultiplier, 1.65);
+  assert.equal(q8h.poolCredit, 5892);
 });
 
 test('罚金跨越保护期、收益封顶时间和超时上限', () => {
@@ -117,24 +117,24 @@ test('图鉴绝对数量阶梯奖励：新增新车永不倒退且自动延展�
 test('8h 生存制衡：稳健车 +60m / 低调位 +60m / 5h 雷达门槛与大肥鱼线封顶 7.5h', () => {
   // 1 号旺位 + 均衡/激进车：3h 起、6h 大肥鱼、3h 上雷达
   assert.deepEqual(economy.reportThresholds('B', true), { minMinutes: 180, fullMinutes: 360, radarMinutes: 180, steadyBonus: 0, quietBonus: 0 });
-  assert.deepEqual(economy.reportThresholds('A', true), { minMinutes: 180, fullMinutes: 360, radarMinutes: 180, steadyBonus: 0, quietBonus: 0 });
+  assert.deepEqual(economy.reportThresholds('A', true), { minMinutes: 180, fullMinutes: 420, radarMinutes: 300, steadyBonus: 0, quietBonus: 0 });
   // 2/3 号低调位 + 均衡/激进车：4h 起、7h 大肥鱼、5h 才上雷达
   assert.deepEqual(economy.reportThresholds('B', false), { minMinutes: 240, fullMinutes: 420, radarMinutes: 300, steadyBonus: 0, quietBonus: 60 });
   // 1 号旺位 + 稳健车：4h 起、7h 大肥鱼
   assert.deepEqual(economy.reportThresholds('S', true), { minMinutes: 240, fullMinutes: 420, radarMinutes: 240, steadyBonus: 60, quietBonus: 0 });
-  // 2/3 号低调位 + 稳健车：5h 起、7.5h 大肥鱼封顶（早报窗口 2.5h，仍从 55% 连续涨到 100%）
+  // 2/3 号低调位 + 稳健车：5h 起、7.5h 大肥鱼封顶（早报窗口 2.5h，仍从 40% 连续涨至接近 80%）
   assert.deepEqual(economy.reportThresholds('S', false), { minMinutes: 300, fullMinutes: 450, radarMinutes: 300, steadyBonus: 60, quietBonus: 60 });
 
-  // 稳健车在低调位：4.5h 不可举报，5h 起步 55%，6.25h 中点 77.5%，7.5h 大肥鱼 100%
+  // 稳健车在低调位：4.5h 不可举报，5h 起步 40%，6.25h 中点约 55.16%，7.5h 大肥鱼 100%
   const q45h = economy.reportQuote(10000, 270 * economy.MINUTE_MS, { style: 'S', isPrime: false });
   assert.equal(q45h.reportable, false);
   const q5h = economy.reportQuote(10000, 300 * economy.MINUTE_MS, { style: 'S', isPrime: false });
   assert.equal(q5h.reportable, true);
-  assert.equal(q5h.fineRate, 0.5);
-  assert.ok(Math.abs(q5h.successRate - 0.55) < 1e-9);
+  assert.equal(q5h.fineRate, 0.45);
+  assert.ok(Math.abs(q5h.successRate - 0.40) < 1e-9);
   const q625h = economy.reportQuote(10000, 375 * economy.MINUTE_MS, { style: 'S', isPrime: false });
-  assert.ok(Math.abs(q625h.fineRate - 0.75) < 1e-9);
-  assert.ok(Math.abs(q625h.successRate - 0.775) < 1e-9);
+  assert.ok(Math.abs(q625h.fineRate - 0.725) < 1e-9);
+  assert.ok(Math.abs(q625h.successRate - 0.551571657) < 1e-9);
   const q75h = economy.reportQuote(10000, 450 * economy.MINUTE_MS, { style: 'S', isPrime: false });
   assert.equal(q75h.isBigFish, true);
   assert.equal(q75h.fineRate, 1);
@@ -142,21 +142,21 @@ test('8h 生存制衡：稳健车 +60m / 低调位 +60m / 5h 雷达门槛与大�
 });
 
 test('三性格专属收益曲线与均衡车 20 分钟落位保护', () => {
-  // 同 8h 满产下：前 3h 均衡快充 > 稳健标准 > 激进后爆；满 8h 均严格收敛到 100%
+  // 同 8h 满产下：前 3h 均衡 = 稳健 > 激进后爆；满 8h 均严格收敛到 100%
   const incB3 = economy.parkingIncomeAt(10000, 10000, 180, 'B');
   const incS3 = economy.parkingIncomeAt(10000, 10000, 180, 'S');
   const incA3 = economy.parkingIncomeAt(10000, 10000, 180, 'A');
-  assert.ok(incB3 > incS3 && incS3 > incA3);
+  assert.ok(incB3 === incS3 && incS3 > incA3);
   assert.equal(economy.parkingIncomeAt(10000, 10000, 480, 'B'), 10000);
   assert.equal(economy.parkingIncomeAt(10000, 10000, 480, 'S'), 10000);
   assert.equal(economy.parkingIncomeAt(10000, 10000, 480, 'A'), 10000);
 
-  // 末段实时时薪：激进 (1.45x) > 稳健 (1.30x) > 均衡 (1.15x)
+  // 末段实时时薪：激进 (1.55x) > 稳健 = 均衡 (1.12x)
   const rA = economy.incomeCurveRates(16000, 10000, 'A');
   const rS = economy.incomeCurveRates(16000, 10000, 'S');
   const rB = economy.incomeCurveRates(16000, 10000, 'B');
-  assert.ok(rB.start > rS.start && rS.start > rA.start);
-  assert.ok(rA.end > rS.end && rS.end > rB.end);
+  assert.ok(rB.start === rS.start && rS.start > rA.start);
+  assert.ok(rA.end > rS.end && rS.end === rB.end);
 
   // 落位保护期：均衡 20 分钟，稳健/激进 10 分钟
   assert.equal(economy.safeParkMinutes('B'), 20);
@@ -238,6 +238,48 @@ test('收益预告：阶段内逐分钟递减、跨阶段重新计数', async ()
     for (let m = 1; m < 480; m++) {
       const q = api.holdIncentiveQuote({ ...ownerBase, parkedMs: m * economy.MINUTE_MS });
       assert.ok(q.waitMinutes >= 1 && q.waitMinutes <= 30, 'owner wait 越界 @' + m + 'min = ' + q.waitMinutes);
+    }
+  }
+});
+
+test('低调位幻影 8 小时的减免在随后 240 分钟线性消退，前后端一致', async () => {
+  const browser = await import('../public/generated/shared/economy.js');
+  const model = { inc8h: 148200, fine8h: 96790, style: 'B', isPrime: false, boostBps: 10000 };
+  for (const api of [economy, browser]) {
+    for (const [minutes, expected] of [[479,80605], [480,80951], [481,81231], [600,109743],
+      [719,130492], [720,130667], [721,130667]]) {
+      const quote = api.enforcementQuote({ ...model, parkedMs: minutes * 60000 });
+      assert.equal(quote.report.fine, expected, minutes + ' 分钟');
+    }
+  }
+});
+
+test('全目录逐分钟对照未保护结果，固定车位、光照和保险时免费举报到手保持峰值', () => {
+  const { MODELS } = require('../runtime/server/catalog');
+  assert.equal(MODELS.length, 26);
+  for (const model of MODELS) for (const isPrime of [true, false]) {
+    const boostBps = isPrime ? 11500 : 10000;
+    const { minMinutes } = economy.reportThresholds(model.style, isPrime);
+    for (const [lightMinutes, insured] of [[60,false], [0,false], [60,true], [0,true]]) {
+      const first = Math.max(minMinutes, insured ? 360 : 0);
+      let peak = 0;
+      for (let m = first - 1; m <= 480; m++) {
+        const parkedMs = m * 60000;
+        const { report } = economy.enforcementQuote({ ...model, isPrime, boostBps, parkedMs, lightMinutes, insured });
+        if (m < first) {
+          assert.equal(report.reportable, false);
+          assert.equal(report.fine, 0);
+          continue;
+        }
+        const income = economy.parkingIncomeAt(model.inc8h, boostBps, m, model.style);
+        const raw = economy.parkingFine(model.fine8h, parkedMs, model.style).amount;
+        const base = economy.reportQuote(raw, parkedMs, { style: model.style, isPrime }).fine;
+        const capped = Math.min(insured ? Math.round(base * 0.4) : base, Math.floor(income * 3 / 5));
+        const beforeProtection = lightMinutes ? capped : Math.round(capped * 0.75);
+        peak = Math.max(peak, income - beforeProtection);
+        assert.equal(report.reportable, true);
+        assert.equal(income - report.fine, peak, [model.id, isPrime, lightMinutes, insured, m].join('/'));
+      }
     }
   }
 });

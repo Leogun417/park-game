@@ -1,4 +1,4 @@
-import { REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, daylightMinutes, enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
@@ -8,15 +8,15 @@ export function createParkingViews(services: Pick<GameServices,
   | 'REPORT_FAIL_COOLDOWN_MS' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
   | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
   | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
-  | 'requireUser' | 'slotMultiplier' | 'ticketPenalty'
->) {
+  | 'fleetEconomyIndex' | 'requireUser' | 'slotMultiplier'
+> & { dividendEstimate(viewerId: string, time: number): (basis: number, credit: number) => number }) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
     HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
     REPORT_BIG_FISH_MS, REPORT_COOLDOWN_MS, REPORT_EARLY_FINE_RATE, REPORT_FAIL_COOLDOWN_MS, REPORT_MIN_PARKED,
     SAFE_PARK_MINUTES, TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT, TICKET_EXTRA_SHARE, TICKET_HOST_SHARE,
     carView, carsWithContext, crypto, db, displayParkName, localDayKey, modelOf, ok, purgeExpiredCars,
-    requireUser, slotMultiplier, ticketPenalty
+    requireUser, slotMultiplier
   } = services;
 
   function hotspotDayKey(time: number) {
@@ -123,6 +123,11 @@ export function createParkingViews(services: Pick<GameServices,
 
   function allSlots(viewerId: string | null = null, hotspotSet: ReadonlySet<string> | null = null) {
     const time = Date.now();
+    const reporterIndex = viewerId ? services.fleetEconomyIndex(viewerId,
+      db.get('SELECT maxActiveCars FROM players WHERE id = ?', viewerId)?.maxActiveCars || 2) : undefined;
+    const bountyPrice = viewerId ? db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
+      WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, viewerId)?.price : undefined;
+    const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
     const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
       .map(car => [car.parkedSlotId, carView(car)]));
@@ -139,6 +144,7 @@ export function createParkingViews(services: Pick<GameServices,
     for (const row of db.all("SELECT targetId, expiresAt FROM active_effects WHERE scopeType = 'car' AND effectType = 'SHIELD_ACTIVE' AND expiresAt > ?", time)) {
       activeShields.set(row.targetId, { expiresAt: row.expiresAt });
     }
+    const insuredCars = new Set(db.all("SELECT targetId FROM active_effects WHERE scopeType = 'car' AND effectType = 'INSURE' AND expiresAt > ?", time).map(row => row.targetId));
     const myCarEffects = new Map();
     if (viewerId) {
       for (const row of db.all("SELECT targetId, effectType, expiresAt FROM active_effects WHERE scopeType = 'car' AND ownerId = ? AND expiresAt > ?", viewerId, time)) {
@@ -149,8 +155,19 @@ export function createParkingViews(services: Pick<GameServices,
       FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.username, s."index"`)
       .map(slot => {
         const car = parked.get(slot.id) || null;
-        if (car && car.playerId !== slot.ownerId) car.ticketPenalty = ticketPenalty(car, time);
+        if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
+          bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !activeShields.has(car.id) ? bountyPrice : undefined,
+          ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
+          insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
+        });
         if (car) {
+          const bounty = car.ticketPenalty?.bounty;
+          if (bounty && estimate) bounty.estimatedDividendDelta = estimate(bounty.poolBasis, bounty.poolCredit);
+          const q = car.ticketPenalty?.report;
+          if (q && Math.max(car.hiddenUntil || 0, car.driftUntil) > time) q.reportable = false;
+          if (q?.reportable && estimate && viewerId !== car.playerId && viewerId !== slot.ownerId) {
+            q.estimatedDividendDelta = estimate(q.poolBasis, q.poolCredit);
+          }
           car.activeShield = activeShields.get(car.id) || null;
           if (viewerId && car.playerId === viewerId) {
             car.myEffect = myCarEffects.get(car.id) || null;
@@ -207,7 +224,7 @@ export function createParkingViews(services: Pick<GameServices,
       const lean = {
         id: row.id, playerId: row.playerId, modelId: row.modelId,
         status: row.parkedSlotId ? 'PARKED' : 'IDLE',
-        parkedSlotId: row.parkedSlotId || null,
+        driftUntil: row.driftUntil, hiddenUntil: row.hiddenUntil || 0, valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
         parkedAtOwnerId: row.parkedAtOwnerId || null,
         parkedAtOwner: row.parkedAtOwner || '',
         slotIndex: row.slotIndex ?? null,
@@ -257,7 +274,7 @@ export function createParkingViews(services: Pick<GameServices,
         reportBigFishBonusStart: REPORT_BIG_FISH_BONUS_START,
         reportBigFishBonusMax: REPORT_BIG_FISH_BONUS_MAX,
         bountyMinMinutes: Math.round(BOUNTY_MIN_PARKED_MS / 60000),
-        bountyInformantRate: BOUNTY_INFORMANT_SHARE
+        bountyEarlyRate: BOUNTY_EARLY_RATE, bountyInformantRate: BOUNTY_INFORMANT_SHARE
       }
     });
   }
@@ -266,7 +283,7 @@ export function createParkingViews(services: Pick<GameServices,
     const player = requireUser(req, url, res);
     if (!player) return;
     const list = db.all(`SELECT id, slotIndex, visitorId, visitorUsername, modelId, parkedAt, leftAt,
-      durationMin, earnedCoin, fineAmount, exitReason
+      durationMin, earnedCoin, fineAmount, valetFee, CASE WHEN valetFee > 0 THEN 'valet' ELSE exitReason END AS exitReason
       FROM parking_history WHERE hostId = ? ORDER BY leftAt DESC, rowid DESC LIMIT 50`, player.id)
       .map(r => ({ ...r, modelName: modelOf(r).name }));
     return ok(res, { list });

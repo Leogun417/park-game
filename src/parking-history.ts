@@ -15,6 +15,7 @@ export interface ParkingHistoryEntry {
 type RenderPlayer = (playerId: string, username: string) => string;
 
 const EXIT_REASON_TEXT: Record<string, string> = {
+  valet: '代驾回库',
   unpark: '主动开走',
   ticket: '被你贴条',
   report: '被路人举报',

@@ -75,44 +75,37 @@ export function createCommunityUi({
       bodyHtml = board('总资产排行榜', '总资产', state.rank.asset, 'asset');
     } else if (state.rankTab === 'cash') {
       bodyHtml = board('现金排行榜', '现金', state.rank.cash, 'coins');
-    } else if (state.rankTab === 'todayReports') {
-      const todayReps = state.rank.todayReports || [];
-      const poolStr = state.rank.todayPool ? ' · 明日全员分红池 ' + fmtNum(state.rank.todayPool) : '';
-      bodyHtml = '<h2>今日实时举报榜 <span class="hint">今日已举报 ' + (state.rank.myReportsToday ?? 0) + ' 次（每日 00:00 结算重置）' +
-        poolStr + '</span></h2><div class="card">';
-      if (!todayReps.length) {
-        bodyHtml += '<div class="empty-state">今日暂无人举报，停满 3 小时的外来车即可举报（6h+ 为大肥鱼）</div>';
-      } else {
-        bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>举报次数</th><th>分红池贡献分</th></tr></thead><tbody>';
-        todayReps.forEach(r => {
-          const uname = r.username || r.nickname;
-          const credit = r.totalCredit ?? r.totalFine ?? 0;
-          bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
-            '<td>' + nickAction(r.id, uname) + (r.id === state.me?.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-            '<td>' + r.reports + ' 次</td><td><b>' + fmtNum(credit) + '</b></td></tr>';
-        });
-        bodyHtml += '</tbody></table>';
-      }
-      bodyHtml += '</div>';
     } else {
-      const reps = state.rank.reports || [];
-      bodyHtml = '<h2>昨日举报奖 <span class="hint">每日北京时间 00:00 结算发放 · 全员有份</span></h2><div class="card">';
+      const today = state.rankTab === 'todayReports';
+      const reps = today ? state.rank.todayReports : state.rank.reports;
+      const pool = today ? state.rank.todayPoolSummary : state.rank.yesterdayPoolSummary;
+      const mine = reps.find(r => r.id === state.me?.id);
+      const rewardLabel = today ? '预计分红' : '实发分红';
+      bodyHtml = '<h2>' + (today ? '今日举报榜 · 奖池预告' : '昨日举报奖') + '</h2><div class="card">';
+      if (pool) {
+        bodyHtml += '<p>期初结转 ' + fmtNum(pool.opening) + ' · 新增入池 <b>' + fmtNum(pool.added) +
+          '</b> · 释放 ' + fmtNum(pool.released) + ' · 补贴 ' + fmtNum(pool.subsidy) + '</p>' +
+          '<p>' + (today ? '当前可分 ' + fmtNum(state.rank.todayPool) + ' · 预计发放 ' : '合计实发 ') +
+          fmtNum(pool.paid) + ' · 期末结转 ' + fmtNum(pool.closing) + '</p>';
+      }
+      bodyHtml += '<p>我的分红贡献 <b>' + fmtNum(mine?.totalCredit) + '</b> · ' + rewardLabel +
+        ' <b>' + fmtNum(mine?.reward) + '</b> 金币</p>';
       if (!reps.length) {
-        bodyHtml += '<div class="empty-state">昨日无人举报，快去巡逻抓停满 3 小时以上的外来车吧</div>';
+        bodyHtml += '<div class="empty-state">' + (today ? '今日' : '昨日') + '暂无成功举报</div>';
       } else {
-        bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>贡献分</th><th>昨日分红</th></tr></thead><tbody>';
+        bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>贡献（次数）</th><th>' + rewardLabel + '</th></tr></thead><tbody>';
         reps.forEach(r => {
-          const uname = r.username || r.nickname;
-          const credit = r.totalCredit ?? r.totalFine ?? 0;
-          bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
-            '<td>' + nickAction(r.id, uname) + (r.id === state.me?.id ? ' <span class="badge">我</span>' : '') + '</td>' +
-            '<td>' + fmtNum(credit) + ' (' + r.reports + '次)</td><td><b>' + fmtNum(r.reward) + '</b></td></tr>';
+          bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1] : r.rank) + '</td>' +
+            '<td>' + nickAction(r.id, r.username || r.nickname) + (r.id === state.me?.id ? '（我）' : '') + '</td>' +
+            '<td>' + fmtNum(r.totalCredit) + ' (' + r.reports + '次)</td><td><b>' + fmtNum(r.reward) + '</b></td></tr>';
         });
         bodyHtml += '</tbody></table>';
       }
       bodyHtml += '</div>';
     }
-    const note = '<p class="sub" style="margin-top:10px">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。满 3 小时可举报（车主收益照常落袋，只扣罚金）：3–6h 早报成功率 55%→100%（翻车短冷却 5 分钟）、罚金折算 50%→100%、立得 15%→35% 赏金；6h–8h+ 大肥鱼 100% 必成、现场赏金 35%→45%（成功冷却 30 分钟）；随手拍加急单永远 100% 必成！剩余至 70% 每日北京时间 00:00 结算进全员分红池。</p>';
+    const note = state.rankTab === 'todayReports' || state.rankTab === 'reports'
+      ? '<p class="sub">北京时间每天 00:00 结算。早报不计贡献，只有成功举报大肥鱼获得正贡献才能分红。无人合格时全部结转。有人合格时释放不超过当日新增的结转，不足 3,000 金币补足，按贡献分配后尾差结转。预告随举报情况变化。</p>'
+      : '<p class="sub">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。</p>';
     $('#tab-rank').innerHTML = tabsHtml + bodyHtml + note;
   }
 
