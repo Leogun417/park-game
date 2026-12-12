@@ -20,6 +20,8 @@ SERVICE_WAS_ACTIVE=0
 SERVICE_STOPPED=0
 DEPLOY_OK=0
 ROLLBACK_FAILED=0
+ROLLBACK_DONE=0
+SWAP_STARTED=0
 HAS_DB=0
 
 if [ $# -ne 1 ]; then
@@ -65,9 +67,14 @@ HOST_NODE_MAJOR="$(host_node_major)"
 STAGE_DIR="$(mktemp -d)"
 ROLLBACK_DIR="$(mktemp -d)"
 cleanup() {
-  if [ "$DEPLOY_OK" -ne 1 ] && [ "$SERVICE_STOPPED" -eq 1 ] && [ "$ROLLBACK_FAILED" -eq 0 ]; then
-    echo "Deploy aborted before completion; resuming previous service..." >&2
-    resume_previous
+  if [ "$DEPLOY_OK" -ne 1 ] && [ "$ROLLBACK_FAILED" -eq 0 ] && [ "$ROLLBACK_DONE" -ne 1 ]; then
+    if [ "$SWAP_STARTED" -eq 1 ]; then
+      echo "Deploy aborted during/after swap; rolling back..." >&2
+      rollback
+    elif [ "$SERVICE_STOPPED" -eq 1 ]; then
+      echo "Deploy aborted before swap; resuming previous service..." >&2
+      resume_previous
+    fi
   fi
   rm -rf "$STAGE_DIR" "$ROLLBACK_DIR"
 }
@@ -303,11 +310,13 @@ rollback() {
     return 1
   fi
   SERVICE_STOPPED=0
+  ROLLBACK_DONE=1
   echo "Rollback completed; previous version is healthy. Recent service logs:" >&2
   sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
   return 0
 }
 
+SWAP_STARTED=1
 echo "[5/7] Swapping application files (preserving data/)..."
 for f in server.js storage.js releases.js backup.js; do
   install -m 644 "$STAGE_DIR/$f" "$APP_DIR/$f"
@@ -336,7 +345,7 @@ if ! wait_healthy 20; then
   exit 1
 fi
 
-rm -f "$PACKAGE_PATH"
 DEPLOY_OK=1
 SERVICE_STOPPED=0
+rm -f "$PACKAGE_PATH"
 echo "Deploy succeeded! Service $SERVICE_NAME is healthy."
