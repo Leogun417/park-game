@@ -54,10 +54,81 @@ interface GarageViewData {
   modelStyleBadge: (model: CarModel) => string;
 }
 
+/**
+ * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片共用。
+ * 卡片只放关键词标签，点开标签看三类对比表；不出现 S / B / A 代号。
+ */
+export interface StyleCopy {
+  name: string;
+  badge: string;
+  chips: string[];
+}
+
+const STYLE_COPY: Record<string, StyleCopy> = {
+  S: {
+    name: '稳健型',
+    badge: '🛡️ 稳健型',
+    chips: ['收益 0.82×', '罚金 3 成', '免贴 10 分钟', '旺位 4h 可报']
+  },
+  B: {
+    name: '均衡型',
+    badge: '⚖️ 均衡型',
+    chips: ['收益 0.86×', '罚金 5 成', '免贴 20 分钟', '旺位 3h 可报']
+  },
+  A: {
+    name: '激进型',
+    badge: '⚡ 激进型',
+    chips: ['8h 收益 1.5 倍', '罚金 7 成', '2h 后反超', '曝光晚 2h']
+  }
+};
+
+export function styleCopy(style?: string): StyleCopy {
+  return STYLE_COPY[style || ''] || STYLE_COPY.B;
+}
+
+/** 卡片上的关键词标签，点标签可看对比表。 */
+export function styleChips(style?: string): string {
+  const copy = styleCopy(style);
+  return '<div class="style-chips">' + copy.chips.map(chip =>
+    '<span class="style-chip">' + esc(chip) + '</span>').join('') + '</div>';
+}
+
+/**
+ * 三类车型对照表的行定义：[项目, 稳健, 均衡, 激进]。
+ * 单元格里 **x** 会被加粗，用来突出关键数字。
+ */
+const STYLE_TABLE: Array<[string, [string, string, string]]> = [
+  ['收益倍率', ['**0.82×**', '**0.86×**', '**1.29×**（8h 约 1.5 倍）']],
+  ['时薪节奏', ['全程平稳', '起步即近满速', '前慢后快，**2h 后**反超']],
+  ['8h 罚金', ['**30%**（最轻）', '**50%**', '**70%**（最贵）']],
+  ['免贴保护', ['**10 分钟**', '**20 分钟**（最长）', '**10 分钟**']],
+  ['旺位可报', ['**4h**（最晚）', '**3h**', '**3h**']],
+  ['旺位成鱼', ['**7h**', '**6h**（最早）', '**7h**']],
+  ['低调位 可报 / 成鱼', ['**5 / 7.5h**', '**4 / 7h**', '**4 / 7.5h**']],
+  ['可举报列表', ['到点出现', '到点出现', '**晚 2 小时**']],
+  ['甩尾', ['—', '—', '**25%**（仅白天）']],
+  ['适合', ['没空盯手机，稳挂', '白天短线、抢旺位', '睡前长挂、配道具']]
+];
+
+const STYLE_ORDER = ['S', 'B', 'A'] as const;
+
+/** 点开车型标签时弹窗里的三类对照表，当前车型所在列高亮。 */
+export function styleDetailHtml(style?: string): string {
+  const current = style === 'S' || style === 'A' ? style : 'B';
+  const bold = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  const head = STYLE_ORDER.map(code =>
+    '<th class="' + (code === current ? 'is-current' : '') + '">' + esc(styleCopy(code).badge) + '</th>').join('');
+  const body = STYLE_TABLE.map(([label, cells]) =>
+    '<tr><th scope="row">' + esc(label) + '</th>' +
+    cells.map((cell, i) => '<td class="' + (STYLE_ORDER[i] === current ? 'is-current' : '') + '">' + bold(cell) + '</td>').join('') +
+    '</tr>').join('');
+  return '<div class="style-table-wrap"><table class="style-table">' +
+    '<thead><tr><th scope="col">项目</th>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+    '<p class="style-table-note">高亮列为你正在看的车型；同价车对比，数值随车位加成等比放大。</p>';
+}
+
 export function carStyleDesc(style?: string): string {
-  if (style === 'S') return '🛡️ 佛系抗揍：罚金 -38% · 路人举报 4h 起（低调位 5h）· 收益 -14%';
-  if (style === 'A') return '⚡ 后程核爆：收益 +18% · 后段 2.6× 爆发 · 罚金 +38%（宜夜挂/配道具）';
-  return '⚖️ 快充游击：前程快充（起步 0.85×）· 20 分钟落位保护 · 罚金 -5%';
+  return styleChips(style);
 }
 
 export function tempCarBadge(car: OwnedCar): string {
@@ -139,9 +210,9 @@ export function renderGarageView({
       (c.driftUntil && c.driftUntil > Date.now() ? '<div class="sub">甩尾免疫剩余 ' + Math.ceil((c.driftUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<div class="sub">隐匿剩余 ' + Math.ceil((c.hiddenUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.valetAt ? '<div class="sub">代驾回库 ' + valetTime(c.valetAt) + ' · 收取本次停车收入的 12%</div>' : '') +
-      '<div class="car-style-desc style-' + esc(c.model.style || 'B') + '">' + carStyleDesc(c.model.style) + '</div>' +
-      '<div class="stat-line"><span>8h 满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
-      '<span>8h 罚金 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
+      '<div class="style-chips-row style-' + esc(c.model.style || 'B') + '">' + styleChips(c.model.style) + '</div>' +
+      '<div class="stat-line"><span>8 小时满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
+      '<span>最多被扣 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
       '<div class="actions"><button class="btn" ' +
       (c.status === 'IDLE' ? 'data-park-car' : 'data-car-details') + '="' + esc(c.id) + '">' +
       (c.status === 'IDLE' ? '去停车' : '查看详情') + '</button>' + sellBtn + '</div></div>';

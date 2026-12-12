@@ -108,7 +108,7 @@ export interface Release {
   date?: string;
   title: string;
   subtitle?: string;
-  sections: { heading: string; items: string[] }[];
+  sections: { heading: string; items: string[]; details?: { title: string; items: string[] }[] }[];
   details?: { title: string; items: string[] }[];
 }
 

@@ -12,7 +12,8 @@ export const HOTSPOT_MULTIPLIER = 1.25;
 export const TICKET_DAILY_FULL_LIMIT = 6;
 export const TICKET_HOST_SHARE = 0.85;
 export const TICKET_EXTRA_SHARE = 0.15;
-export const INCOME_CURVE = { linear: 0.88, quadratic: 0.12 } as const;
+// 三性格收益曲线（累计 = 满产 × (a·t + b·t²)，t = 分钟/480，a+b=1）。
+// 稳健与均衡共用同一条温和曲线，激进把收益压到后段。
 export const STYLE_INCOME_CURVES = {
   S: { linear: 0.88, quadratic: 0.12 },
   B: { linear: 0.88, quadratic: 0.12 },

@@ -14,3 +14,10 @@ export function valetTime(timestamp: number) {
     timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
   });
 }
+
+/** 列表里用的短时间：当天只显示时刻，跨天补月/日，避免窄屏被截断。 */
+export function valetClock(timestamp: number, now = Date.now()) {
+  const [date, clock] = valetTime(timestamp).split(' ');
+  const [today] = valetTime(now).split(' ');
+  return date === today ? clock : date + ' ' + clock;
+}

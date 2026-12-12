@@ -4,19 +4,19 @@ import type { GameServices, Request, Response, ShopItem } from './service-types'
 export const SHOP_ITEMS: readonly ShopItem[] = [
   {
     id: 'insure', name: '防破防违停险', icon: '🧾', mult: 0.25, period: 'day', limit: 2, bagCap: 2,
-    summary: '停入 1 小时内投保：停满 6 小时前免疫路人免费举报（不防车位主贴条与随手拍），被贴条或被举报时罚单再直接减免 60%（不保 8h 后超时加罚），离线生效。'
+    summary: '**停车后 1 小时内**投保：**6 小时**内不被免费举报，挨罚时罚单再减 **60%**。不防贴条与随手拍，8 小时后的超时加罚不保；离线同样生效。'
   },
   {
     id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.75, period: 'week', limit: 1, bagCap: 1,
-    summary: '停入 30 分钟内潜伏激活；首次被贴条或举报时免疫本次执法并开启公开金牌护盾，安全停满 8 小时（8h 后护盾自动失效；同院 48h 限 1 次）。'
+    summary: '**停入 30 分钟内**激活：首次被贴条或举报**免罚一次**，并公开开盾护到 **8 小时**。同一院子 **48 小时**限用一次。'
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.10, period: 'day', limit: 1, bagCap: 2,
-    summary: '停满 3 小时可用，跳过免费冷却、隐匿、甩尾和早报折算。早报拿实扣的 35%，上限为购价的 1.2 倍，无分红贡献。大肥鱼拿 50%，上限为购价的 3 倍，可计贡献。保险、夜班和止损仍生效。公开盾拦截不扣单，暗盾触发消耗一张，只领安慰金。'
+    summary: '**停满 3 小时**可用：**必定成功**，跳过冷却、隐匿与甩尾，按全额罚金结算。线人费为实扣的 **35%**（早举报，封顶 **1.2 倍**购价，不计分红）或 **50%**（大肥鱼，封顶 **3 倍**购价，计分红）；先买先用，逐张按购价结算。'
   },
   {
     id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.15, period: 'week', limit: 2, bagCap: 2,
-    summary: '往好友空车位插锥锁 2 小时并挂 24 字公开告示上朋友圈（不占用出车名额）；每院最多锁 1 位、每友 24h 限被锁 1 次，1h 后可免费踢飞。'
+    summary: '锁住好友空位 **2 小时**，挂 24 字告示，不占出车名额。每院限锁 1 位、同一好友 **24 小时**限一次；满 **1 小时**后车位主可免费踢飞。'
   }
 ];
 export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));

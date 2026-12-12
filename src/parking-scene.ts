@@ -197,13 +197,14 @@ export class ParkingScene {
       if (car.hiddenUntil && car.hiddenUntil > now) {
         return { text: '隐匿 ' + Math.ceil((car.hiddenUntil - now) / MINUTE_MS) + ' 分钟', short: '隐匿', kind: 'safe' };
       }
+      if (car.ticketPenalty?.report.immune) return { text: '🧾 投保中 · 免费举报无效', short: '🧾投保', kind: 'safe' };
       const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
         car.playerId !== currentUserId && car.parkedAt);
       if (isOtherForeign && slot.ownerId !== car.playerId && !car.ticketPenalty?.report.immune) {
         const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
         const th = reportThresholds(car.model.style, isPrime);
         if (parkedMs >= th.fullMinutes * MINUTE_MS) return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
-        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '早报·可举报', short: '早报', kind: 'alert' };
+        if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '早举报·可举报', short: '早举报', kind: 'alert' };
       }
       const isFull = Boolean(car.factor > 0 &&
         ((car.settledMinutes ?? 0) >= CAP_MINUTES || (car.parkedAt && parkedMs >= CAP_MINUTES * MINUTE_MS)));
@@ -247,7 +248,7 @@ export class ParkingScene {
         ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
         : car
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
-          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 5h前不上雷达');
+          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
       const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
       return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
         <span class="detail-index">${slot.index + 1}号位 ${slotBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>

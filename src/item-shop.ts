@@ -22,9 +22,11 @@ export interface ShopState {
   items: readonly ShopItem[];
 }
 
+const rich = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
 export function renderItemShop(shop: ShopState, coins: number): { summary: string; cards: string } {
   const items = shop.items || [];
-  const summary = '主力车队基准产值 E = ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' · 道具价格动态锚定 · 日限购 00:00 / 周限购周一 00:00 刷新（北京时间）';
+  const summary = '价格随主力车队收益浮动，基准 ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' 金币/8 小时 · 限购每日 00:00、每周一 00:00 重置';
   const cards = items.map(it => {
     const periodText = it.period === 'week' ? '本周剩余 ' : '今日剩余 ';
     const fullBag = it.qty >= it.bagCap;
@@ -34,7 +36,7 @@ export function renderItemShop(shop: ShopState, coins: number): { summary: strin
     const reason = fullBag ? '背包已满' : limitOut ? '限购已满' : lackCoins ? '金币不足' : '购买';
     return '<div class="card shop-item-card"><div class="title"><span>' + esc(it.icon) + ' ' + esc(it.name) + '</span>' +
       '<span class="badge ' + (it.qty ? 'idle' : '') + '">背包 ' + it.qty + '/' + it.bagCap + '</span></div>' +
-      '<p class="shop-item-desc">' + esc(it.summary) + '</p>' +
+      '<p class="shop-item-desc">' + rich(it.summary) + '</p>' +
       (it.id === 'bounty' && it.qty ? '<p>先买先用 · 下一张购价 ' + it.nextPaidPrice.toLocaleString('zh-CN') + ' 金币</p>' : '') +
       '<div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>' + periodText + '<b>' + it.remainingLimit + '/' + it.limit + '</b></span></div>' +

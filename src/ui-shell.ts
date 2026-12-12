@@ -5,6 +5,7 @@ import type { createGameSync } from './game-sync.js';
 import type { CarModel } from './garage.js';
 import type { UiState } from './ui-state.js';
 import { CAP_MINUTES, MINUTE_MS } from './shared/economy.js';
+import { styleCopy } from './garage.js';
 
 export function fmt(ts: number) {
   if (!ts) return '-';
@@ -27,8 +28,9 @@ export function isCarFull(car: Pick<GameCar, 'factor' | 'settledMinutes' | 'park
 
 export function modelStyleBadge(m: CarModel) {
   const code = m.style || 'B';
-  const label = m.styleInfo?.badge || (code === 'S' ? '🛡️ 稳健' : code === 'A' ? '⚡ 激进' : '⚖️ 均衡');
-  return '<span class="badge style-' + esc(code) + '">T' + (m.tier || 1) + ' · ' + esc(label) + '</span>';
+  const label = m.styleInfo?.badge || styleCopy(code).badge;
+  return '<button type="button" class="badge style-' + esc(code) + '" data-style-info="' + esc(code) +
+    '" title="点开看这个性格的详细数值">T' + (m.tier || 1) + ' · ' + esc(label) + ' ⓘ</button>';
 }
 
 export function fmtDuration(ms: number) {

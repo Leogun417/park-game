@@ -1,5 +1,5 @@
 import { $, $$, errorMessage } from './ui-dom.js';
-import { renderGarageView, renderSellConfirmation } from './garage.js';
+import { renderGarageView, renderSellConfirmation, styleDetailHtml } from './garage.js';
 import { renderItemShop } from './item-shop.js';
 import { renderMarketCars } from './car-market.js';
 import { pokedexProgress } from './shared/economy.js';
@@ -137,6 +137,9 @@ export function createFleetUi({
           toast(errorMessage(err), true);
         }
 
+    } },
+    { selector: '[data-style-info]', run: (badgeBtn: HTMLButtonElement) => {
+        openModal('三类车型对比', styleDetailHtml(badgeBtn.dataset.styleInfo));
     } },
     { selector: '#btn-expand-fleet', run: async (expandFleetBtn: HTMLButtonElement) => {
         expandFleetBtn.disabled = true;
