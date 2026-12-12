@@ -289,6 +289,16 @@ function openStore(dir) {
         ) STRICT;
       `);
       function upgradeParking() {
+        if (!db.all('PRAGMA table_info(parking_history)').some(c => c.name === 'valetFee')) {
+          connection.exec('ALTER TABLE parking_history ADD COLUMN valetFee INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'valetAt')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN valetAt INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!db.all('PRAGMA table_info(players)').some(c => c.name === 'valetDay')) {
+          connection.exec("ALTER TABLE players ADD COLUMN valetDay TEXT NOT NULL DEFAULT ''");
+          connection.exec('ALTER TABLE players ADD COLUMN valetUsed INTEGER NOT NULL DEFAULT 0');
+        }
         if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'parkingId')) {
           connection.exec('ALTER TABLE cars ADD COLUMN parkingId TEXT');
         }
