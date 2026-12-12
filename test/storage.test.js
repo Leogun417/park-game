@@ -395,3 +395,36 @@ test('v10 两张旧随手拍都锁定原最近购价，重启不重复补单', t
     } finally { db.close(); }
   }
 });
+
+test('老库增补代驾字段，重启保留预约时刻和停入日次数', t => {
+  const { dir, time, save } = fixture(t);
+  save(legacyData(time));
+  const old = openStore(dir);
+  try {
+    old.run('ALTER TABLE cars DROP COLUMN valetAt');
+    old.run('ALTER TABLE players DROP COLUMN valetDay');
+    old.run('ALTER TABLE players DROP COLUMN valetUsed');
+    old.run('ALTER TABLE parking_history DROP COLUMN valetFee');
+    old.run('PRAGMA user_version = 10');
+  } finally {
+    old.close();
+  }
+  const upgraded = openStore(dir);
+  try {
+    assert.equal(upgraded.get("SELECT valetAt FROM cars WHERE id = 'car_a'").valetAt, 0);
+    assert.equal(upgraded.get("SELECT valetUsed FROM players WHERE id = 'p_a'").valetUsed, 0);
+    upgraded.run("UPDATE cars SET valetAt = ? WHERE id = 'car_a'", time);
+    upgraded.run("UPDATE players SET valetDay = '2026-11-01', valetUsed = 1 WHERE id = 'p_a'");
+  } finally {
+    upgraded.close();
+  }
+  const reopened = openStore(dir);
+  try {
+    assert.equal(reopened.get("SELECT valetAt FROM cars WHERE id = 'car_a'").valetAt, time);
+    const player = reopened.get("SELECT * FROM players WHERE id = 'p_a'");
+    assert.equal(player.valetDay, '2026-11-01');
+    assert.equal(player.valetUsed, 1);
+  } finally {
+    reopened.close();
+  }
+});

@@ -1,3 +1,4 @@
+import { VALET_HOURS, VALET_LIMIT, valetRemaining } from '../shared/valet';
 import { reportPoolBasis } from '../shared/report-pool';
 import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
@@ -11,11 +12,14 @@ interface PlayerRow {
   username: string;
   maxActiveCars: number;
   unlockedModels: string;
+  valetDay: string;
+  valetUsed: number;
   dailyTicketDay: string;
   dailyTicketCount: number;
 }
 
 interface ParkingInput {
+  valetHours?: unknown;
   parkingId?: unknown;
   parkingIds?: unknown;
   carId?: unknown;
@@ -141,6 +145,18 @@ export function createParkingActions({
       reject(409, '同时最多派出 ' + maxActive + ' 辆车' + (nextExp ? '（可在车库解锁第 ' + nextExp.next + ' 辆出车名额）' : ''));
     }
     const self = slot.playerId === player.id;
+    const today = localDayKey(time);
+    const left = valetRemaining(player, today);
+    let valetAt = 0;
+    if (input.valetHours !== undefined) {
+      if (self) reject(400, '只能在朋友车位预约代驾');
+      if (typeof input.valetHours !== 'number' || !VALET_HOURS.includes(input.valetHours)) {
+        reject(400, '代驾仅支持 4、6 或 8 小时');
+      }
+      if (!left) reject(409, '今日代驾次数已用完');
+      valetAt = time + input.valetHours * 60 * MINUTE_MS;
+      if (car.expiresAt && car.expiresAt <= valetAt) reject(400, '体验车剩余有效期必须长于预约时长');
+    }
     if (!self) {
       const cd = db.get<{ untilAt: number }>('SELECT untilAt FROM lot_cooldowns WHERE playerId = ? AND hostId = ?', player.id, slot.playerId);
       if (cd && cd.untilAt > time) {
@@ -160,18 +176,21 @@ export function createParkingActions({
     const parkingId = uid('park');
     const msg = String(input.message || '').trim().slice(0, 40);
     db.transaction(() => {
-      db.run(`UPDATE cars SET parkingId = ?, parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
+      if (valetAt) {
+        db.run('UPDATE players SET valetDay = ?, valetUsed = ? WHERE id = ?', today, VALET_LIMIT - left + 1, player.id);
+      }
+      db.run(`UPDATE cars SET valetAt = ?, parkingId = ?, parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
         accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ? WHERE id = ?`,
-      parkingId, slot.id, time, time, factor, slot.id, time, car.id);
+      valetAt, parkingId, slot.id, time, time, factor, slot.id, time, car.id);
       if (!self && msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)',
           uid('m'), player.id, slot.playerId, '【借停】' + msg, time);
         trimHistory('messages', limits.messagesMaxRows);
       }
     });
-    const event = { ...movement(slot, { ...car, parkingId }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
+    const event = { ...movement(slot, { ...car, parkingId, valetAt }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
-    return { parkingId, self, isHotspot, isPrime, factor, event };
+    return { parkingId, valetAt, self, isHotspot, isPrime, factor, event };
   }
 
   function unpark(player: PlayerRow, input: ParkingInput) {

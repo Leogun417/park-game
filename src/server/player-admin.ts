@@ -101,7 +101,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
           if (action === 'reset') {
             createStarter(player.id, time);
             db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastSeenAt = ?,
-              unlockedModels = ?, pokedexClaimed = '', maxActiveCars = 2, dailyTicketCount = 0, dailyTicketDay = '' WHERE id = ?`,
+              unlockedModels = ?, pokedexClaimed = '', maxActiveCars = 2, valetDay = '', valetUsed = 0, dailyTicketCount = 0, dailyTicketDay = '' WHERE id = ?`,
             time, MODELS[0].id, player.id);
           } else {
             db.run('DELETE FROM sessions WHERE playerId = ?', player.id);

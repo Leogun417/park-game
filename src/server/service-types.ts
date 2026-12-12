@@ -16,6 +16,7 @@ export interface CarRow {
   id: string;
   playerId: string;
   modelId: string;
+  valetAt: number;
   parkingId: string | null;
   parkedSlotId: string | null;
   parkedAt: number;
@@ -56,6 +57,8 @@ export interface PlayerRow {
   lastLoginAt: number;
   lastSeenAt: number;
   nicknameChangedAt: number;
+  valetDay: string;
+  valetUsed: number;
   dailyTicketDay: string;
   dailyTicketCount: number;
   unlockedModels: string;
@@ -195,7 +198,7 @@ export interface GameServices {
   pushLedger(playerId: string, type: string, amount: number, ref: string | null, time: number, counterparty?: string | null): void;
   readBody(req: Request): Promise<RequestBody>;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
-  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string, skipTrim?: boolean): void;
+  recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string, skipTrim?: boolean, valetFee?: number): void;
   releaseCar(carId: string): void;
   renamePlayerAccount(player: Pick<PlayerRow, 'id' | 'username' | 'pinSalt'>, username: string, options: { consumeSelfQuota: boolean; time: number }): void;
   requireAdmin(req: Request, url: URL, res: Response): object | undefined;
