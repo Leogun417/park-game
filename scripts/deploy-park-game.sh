@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 抢车位 · 朋友局 生产服务器发布脚本（同时兼容 Docker node:22-alpine 与宿主机 Node 22+）
+# 抢车位 · 朋友局 生产服务器发布脚本（systemd 宿主机；Docker 分支用于无宿主 Node 时的备份/恢复回退）
 # 自动发布从发布包读取此脚本。
 # 调用方式：bash deploy-park-game.sh incoming/park-game-<sha>.tar.gz
 # 发布顺序：停服务 → 热备份 → 快照旧代码 → 替换 → 启动 → 健康检查；失败时同时回滚代码和数据库。
@@ -17,6 +17,9 @@ HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-15}"
 SERVICE_WAS_ACTIVE=0
+SERVICE_STOPPED=0
+DEPLOY_OK=0
+ROLLBACK_FAILED=0
 HAS_DB=0
 
 if [ $# -ne 1 ]; then
@@ -62,6 +65,10 @@ HOST_NODE_MAJOR="$(host_node_major)"
 STAGE_DIR="$(mktemp -d)"
 ROLLBACK_DIR="$(mktemp -d)"
 cleanup() {
+  if [ "$DEPLOY_OK" -ne 1 ] && [ "$SERVICE_STOPPED" -eq 1 ] && [ "$ROLLBACK_FAILED" -eq 0 ]; then
+    echo "Deploy aborted before completion; resuming previous service..." >&2
+    resume_previous
+  fi
   rm -rf "$STAGE_DIR" "$ROLLBACK_DIR"
 }
 trap cleanup EXIT
@@ -120,20 +127,26 @@ stop_service() {
       echo "Error: failed to stop $SERVICE_NAME; refusing to replace files or the database." >&2
       return 1
     fi
-  elif [ "$HAS_DB" -eq 1 ] && [ "$SERVICE_WAS_ACTIVE" -eq 0 ]; then
-    # 有存档却无法确认服务已停止（例如 sudo/systemctl 不可用），不做带库升级。
-    if ! sudo -n /usr/bin/systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
-      if sudo -n /usr/bin/systemctl status "$SERVICE_NAME" >/dev/null 2>&1; then
-        echo "Warning: $SERVICE_NAME is inactive; continuing with stopped service." >&2
-      fi
-    fi
+    SERVICE_STOPPED=1
+    return 0
+  fi
+  # is-active 非 0 只说明“不是 active”，必须再确认 unit 存在且确实是 inactive；
+  # 查询失败（sudo/systemctl 不可用）时不能假定已停服，否则会带着运行中的库升级。
+  if sudo -n /usr/bin/systemctl show -p LoadState --value "$SERVICE_NAME" 2>/dev/null | grep -qx 'loaded'; then
+    return 0
+  fi
+  if [ "$HAS_DB" -eq 1 ]; then
+    echo "Error: cannot confirm $SERVICE_NAME is stopped while a database exists; refusing to continue." >&2
+    return 1
   fi
   return 0
 }
 
 resume_previous() {
   if [ "$SERVICE_WAS_ACTIVE" -eq 1 ]; then
-    sudo -n /usr/bin/systemctl start "$SERVICE_NAME" >/dev/null 2>&1 || true
+    if sudo -n /usr/bin/systemctl start "$SERVICE_NAME" >/dev/null 2>&1; then
+      SERVICE_STOPPED=0
+    fi
   fi
 }
 
@@ -237,6 +250,9 @@ restore_database() {
     return 0
   fi
   if sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" test -f /app/data/park.sqlite 2>/dev/null; then
+    if sudo -n /usr/bin/docker inspect -f '{{.State.Running}}' "$DOCKER_CONTAINER" 2>/dev/null | grep -q true; then
+      sudo -n /usr/bin/docker stop "$DOCKER_CONTAINER" >/dev/null 2>&1 || true
+    fi
     if sudo -n /usr/bin/docker cp "$BACKUP_PATH" "$DOCKER_CONTAINER:/app/data/park.sqlite" >/dev/null 2>&1; then
       echo "Database restored inside container $DOCKER_CONTAINER." >&2
       return 0
@@ -250,6 +266,7 @@ rollback() {
   echo "!!! Deploy failed — rolling back code and database..." >&2
   if ! stop_service; then
     echo "CRITICAL: cannot stop $SERVICE_NAME; leaving current files and database untouched." >&2
+    ROLLBACK_FAILED=1
     return 1
   fi
   for f in server.js storage.js releases.js backup.js; do
@@ -271,17 +288,21 @@ rollback() {
   done
   if ! restore_database; then
     echo "CRITICAL: database rollback failed; service left stopped. Inspect $BACKUP_DIR and $DB_PATH.failed before restarting." >&2
+    ROLLBACK_FAILED=1
     return 1
   fi
   if ! sudo -n /usr/bin/systemctl restart "$SERVICE_NAME"; then
     echo "CRITICAL: service restart failed after rollback." >&2
+    ROLLBACK_FAILED=1
     return 1
   fi
   if ! wait_healthy 10; then
     echo "CRITICAL: previous version is not healthy after rollback. Service left running; inspect logs." >&2
     sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
+    ROLLBACK_FAILED=1
     return 1
   fi
+  SERVICE_STOPPED=0
   echo "Rollback completed; previous version is healthy. Recent service logs:" >&2
   sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
   return 0
@@ -307,6 +328,7 @@ if ! sudo -n /usr/bin/systemctl start "$SERVICE_NAME"; then
   rollback
   exit 1
 fi
+SERVICE_STOPPED=0
 
 echo "[7/7] Waiting for health check: $HEALTH_URL..."
 if ! wait_healthy 20; then
@@ -315,4 +337,6 @@ if ! wait_healthy 20; then
 fi
 
 rm -f "$PACKAGE_PATH"
+DEPLOY_OK=1
+SERVICE_STOPPED=0
 echo "Deploy succeeded! Service $SERVICE_NAME is healthy."

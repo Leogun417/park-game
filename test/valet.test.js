@@ -295,7 +295,7 @@ test('旧日按原口径补发，切换日旧零贡献仍有权领同一份保�
 test('v10 升级后首笔停车、预约、贴条、免费举报和随手拍走新规则', async t => {
   const { request, owner, host, other, stay, slot, advance, restart, db, adminToken } = await valetGame(t);
   db.run('PRAGMA user_version=10');
-  restart();
+  const upgraded = restart();
   await request('admin/players/' + other.player.id + '/adjust', adminToken, { amount: 200000 });
 
   const first = await request('park', owner.token, { ...stay, slotId: slot(host), valetHours: 4 });
@@ -319,4 +319,19 @@ test('v10 升级后首笔停车、预约、贴条、免费举报和随手拍走�
   advance(4 * hour + 60000);
   const used = await request('items/use', other.token, { itemId: 'bounty', targetId: stay.slotId });
   assert.ok(used && typeof used === 'object', '随手拍应按新规则结算');
+
+  // 升级后的 4 小时代驾按最终冻结参数结算：毛收入 14,570、代驾费 1,748、净入账 12,822
+  await request('unpark-all', owner.token, {});
+  advance(5 * 60000 + 1000);
+  const { cars: ownerCars } = await request('cars', owner.token);
+  upgraded.run("UPDATE cars SET modelId = 'm04' WHERE id = ?", ownerCars[0].id);
+  const { slots: openSlots } = await request('slots', owner.token);
+  const ordinary = openSlots.find(s => s.ownerId !== owner.player.id && !s.isHotspot && !s.isPrime && !s.car);
+  const before = (await request('me', owner.token)).player.coins;
+  await request('park', owner.token, { carId: ownerCars[0].id, slotId: ordinary.id, valetHours: 4 });
+  advance(4 * hour + 1000);
+  assert.equal((await request('me', owner.token)).player.coins, before + 12822);
+  const { list } = await request('ledger', owner.token);
+  assert.deepEqual(list.filter(r => r.type === 'VALET_FEE').map(r => r.amount), [-1748]);
+  assert.equal(list.filter(r => r.type === 'PARK_INCOME').at(0).amount, 14570);
 });

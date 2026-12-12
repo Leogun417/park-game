@@ -159,6 +159,8 @@ python3 -B scripts/economy-v43/simulate.py --candidate --first-seed 21 --modes f
 python3 -B scripts/economy-v43/simulate.py --days 150 --modes growth --output "$out/original/extended"
 python3 -B scripts/economy-v43/simulate.py --candidate --days 150 --modes growth --output "$out/candidate/extended"
 python3 -B scripts/economy-v43/export-seeds.py "$out" "$out"
+python3 scripts/economy-v43/seed777-growth.py --output /tmp/seed777-growth.csv
+cmp /tmp/seed777-growth.csv docs/economy-v43/seed777-growth.csv
 cmp "$out/seed-balance.csv" docs/economy-v43/seed-balance.csv
 cmp "$out/seed-growth.csv" docs/economy-v43/seed-growth.csv
 ```
