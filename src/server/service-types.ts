@@ -121,6 +121,10 @@ export interface GameServices {
   streams: Map<Response, { playerId: string }>;
   getAdminPin(): string;
   RELEASES: ReadonlyArray<{ version: string }>;
+  /** 企业微信群机器人 Webhook 地址（来自 WECOM_WEBHOOK_URL，未配置则通知整体停用） */
+  wecomWebhookUrl?: string;
+  /** 企微速报转发白名单（来自 WECOM_NOTIFY_TYPES，'all' 为全部） */
+  wecomNotifyTypes?: string;
   MODELS: readonly CarModel[];
   ITEM_MAP: Readonly<Record<string, ShopItem>>;
   SHOP_ITEMS: readonly ShopItem[];

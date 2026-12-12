@@ -15,12 +15,14 @@ import { createAccounts } from './accounts';
 import { createPlayerAdmin } from './player-admin';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
+import { createNotifier } from './notify';
 import * as rules from './rules';
 import type { GameServices } from './service-types';
 
 type Infrastructure = Pick<GameServices,
   'db' | 'crypto' | 'uid' | 'ok' | 'fail' | 'readBody' | 'getToken' | 'requireUser' |
-  'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES'
+  'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES' |
+  'wecomWebhookUrl' | 'wecomNotifyTypes'
 >;
 
 export function createGameServices(infra: Infrastructure, adminPin: string | undefined) {
@@ -32,6 +34,19 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
     HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE,
     slotMultiplier, parkingIncomeAt, SHOP_ITEMS, ITEM_MAP
+  };
+
+  // 企微群速报：pushFeed 是全部社交事件（贴条/举报/护盾/分红/周报等）的统一出口。
+  // 在写库与 SSE 之后把高信号事件转发进群；通知队列纯内存、事务外异步发送，绝不阻塞玩法。
+  const notifier = createNotifier({
+    webhookUrl: infra.wecomWebhookUrl, types: infra.wecomNotifyTypes,
+    log: (...args: unknown[]) => console.error(...args)
+  });
+  const recordsPushFeed = records.pushFeed.bind(records);
+  base.pushFeed = (type: string, actorId: string | null, actorName: string, targetId: string | null,
+    targetName: string | null, text: string, time: number) => {
+    recordsPushFeed(type, actorId, actorName, targetId, targetName, text, time);
+    notifier.onFeedEvent(type, text);
   };
 
   const vehicles = createVehicleSettlement(base);

@@ -46,6 +46,8 @@ npm start
 | `PORT` | `8080` | HTTP 服务监听端口 |
 | `HOST` | `0.0.0.0` | HTTP 服务监听地址 |
 | `DATA_DIR` | `./data` | SQLite 存档与旧版 `data.json` 所在目录 |
+| `WECOM_WEBHOOK_URL` | 未配置 | 企业微信群机器人 Webhook 完整地址（含 key）。配置后大额罚单、复仇贴条、养鱼举报、护盾格挡、路霸锁位、每日举报分红、每周小报等高信号动态每 30 秒合并推送到群；未配置则通知整体停用 |
+| `WECOM_NOTIFY_TYPES` | 内置精选清单 | 转发的 feed 事件类型白名单（逗号分隔大写类型，如 `BIG_TICKET,BIG_REPORT`），`all` 为全部转发 |
 
 ## 目录结构
 

@@ -157,7 +157,9 @@ function closeStream(token) {
 // ---------------- 路由 ----------------
 
 const { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup } = createGameServices({
-  db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES
+  db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
+  wecomWebhookUrl: process.env.WECOM_WEBHOOK_URL,
+  wecomNotifyTypes: process.env.WECOM_NOTIFY_TYPES
 }, process.env.ADMIN_PIN);
 const { settleReportRewards, settleWeeklyReport } = community;
 const { purgeExpiredCars, settle } = vehicles;
