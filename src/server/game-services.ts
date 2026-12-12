@@ -15,7 +15,6 @@ import { createAccounts } from './accounts';
 import { createPlayerAdmin } from './player-admin';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
-import { createNotifier } from './notify';
 import { createWechatChannel } from './wechat';
 import * as rules from './rules';
 import type { GameServices } from './service-types';
@@ -23,7 +22,6 @@ import type { GameServices } from './service-types';
 type Infrastructure = Pick<GameServices,
   'db' | 'crypto' | 'uid' | 'ok' | 'fail' | 'readBody' | 'getToken' | 'requireUser' |
   'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES' |
-  'wecomWebhookUrl' | 'wecomNotifyTypes' |
   'wxCallbackToken' | 'wxAppId' | 'wxAppSecret' | 'wxTemplateId' | 'wxGameUrl'
 >;
 
@@ -38,13 +36,8 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     slotMultiplier, parkingIncomeAt, SHOP_ITEMS, ITEM_MAP
   };
 
-  // 企微群速报：pushFeed 是全部社交事件（贴条/举报/护盾/分红/周报等）的统一出口。
-  // 在写库与 SSE 之后把高信号事件转发进群；通知队列纯内存、事务外异步发送，绝不阻塞玩法。
-  const notifier = createNotifier({
-    webhookUrl: infra.wecomWebhookUrl, types: infra.wecomNotifyTypes,
-    log: (...args: unknown[]) => console.error(...args)
-  });
-  // 微信测试号通道：定向私信（被贴条/被举报等）+ 全员周报分红，绑定流程走测试号回调
+  // 微信测试号通道：pushFeed 是全部社交事件（贴条/举报/护盾/分红/周报等）的统一出口，
+  // 写库与 SSE 之后把定向事件转给已绑定玩家私信提醒；通知队列纯内存、事务外异步发送，绝不阻塞玩法。
   const wechat = createWechatChannel({
     callbackToken: infra.wxCallbackToken, appid: infra.wxAppId, secret: infra.wxAppSecret,
     templateId: infra.wxTemplateId, gameUrl: infra.wxGameUrl,
@@ -57,7 +50,6 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   base.pushFeed = (type: string, actorId: string | null, actorName: string, targetId: string | null,
     targetName: string | null, text: string, time: number) => {
     recordsPushFeed(type, actorId, actorName, targetId, targetName, text, time);
-    notifier.onFeedEvent(type, text);
     wechat.onFeedEvent({ type, actorId, targetId, text, time });
   };
 

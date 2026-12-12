@@ -169,8 +169,6 @@ function closeStream(token) {
 
 const { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup, wechat } = createGameServices({
   db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
-  wecomWebhookUrl: process.env.WECOM_WEBHOOK_URL,
-  wecomNotifyTypes: process.env.WECOM_NOTIFY_TYPES,
   wxCallbackToken: process.env.WXP_TOKEN,
   wxAppId: process.env.WXP_APPID,
   wxAppSecret: process.env.WXP_SECRET,
