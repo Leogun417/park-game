@@ -377,3 +377,23 @@ test('模板优先级：管理台配置覆盖环境变量', async t => {
   assert.equal(sends2.length, 2);
   assert.equal(sends2[1].body.template_id, 'tpl1', '清空后回退环境变量');
 });
+
+test('凭据也可在管理台配置：入库、验签用管理台值', async t => {
+  const { db, clock } = fixture(t);
+  const admin = { role: 'admin' };
+  const { channel } = makeChannel(db, clock, {
+    requireAdmin: () => admin,
+    state: { validTemplates: [] },
+    readBody: async () => ({ credentials: { callbackToken: 'stored-token', appId: 'stored-appid', appSecret: 'stored-secret', gameUrl: 'http://stored/' } })
+  });
+  const saved = await callHandlerAsync(channel.adminWxTemplatesSave);
+  assert.equal(saved.credentials.callbackToken, 'stored-token');
+  assert.equal(saved.credentials.appId, 'stored-appid');
+  assert.equal(saved.credentials.gameUrl, 'http://stored/');
+  assert.equal(db.get("SELECT value FROM meta WHERE key = 'wxAppSecret'").value, 'stored-secret');
+  // 验签优先级：管理台存的 token 生效，环境变量 token 失效
+  const sigStored = crypto.createHash('sha1').update(['stored-token', '1', 'n'].sort().join('')).digest('hex');
+  assert.equal(channel.verifyCallback(new URLSearchParams({ signature: sigStored, timestamp: '1', nonce: 'n', echostr: 'E' })), 'E');
+  const sigEnv = crypto.createHash('sha1').update(['test-token', '1', 'n'].sort().join('')).digest('hex');
+  assert.equal(channel.verifyCallback(new URLSearchParams({ signature: sigEnv, timestamp: '1', nonce: 'n', echostr: 'E' })), null, '环境变量兜底应被管理台覆盖');
+});

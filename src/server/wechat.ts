@@ -158,14 +158,22 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   const send = rawFetch as FetchLike;
   const scheduleWith = scheduleFn as (fn: () => void, ms: number) => TimerLike;
 
-  // 模板解析优先级：管理台 meta wxTpl:<TYPE> > 环境变量 WXP_TPL_<TYPE> > WXP_TEMPLATE_ID 兜底
+  // 配置解析优先级：管理台 meta（wxTpl:*/wxCallbackToken/wxAppId/wxAppSecret/wxGameUrl）> 环境变量兜底
+  function storedValue(key: string): string {
+    return String(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)?.value || '').trim();
+  }
+
+  function resolveCallbackToken(): string { return storedValue('wxCallbackToken') || callbackToken; }
+  function resolveAppId(): string { return storedValue('wxAppId') || appid; }
+  function resolveSecret(): string { return storedValue('wxAppSecret') || secret; }
+  function resolveGameUrl(): string { return storedValue('wxGameUrl') || gameUrl; }
+
   function templateIdFor(type: string): string {
-    const stored = db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', TPL_META_PREFIX + type)?.value;
-    return String(stored || templateMap[type] || templateId || '').trim();
+    return storedValue(TPL_META_PREFIX + type) || String(templateMap[type] || templateId || '').trim();
   }
 
   function pushEnabledNow(): boolean {
-    if (!appid || !secret) return false;
+    if (!resolveAppId() || !resolveSecret()) return false;
     if (templateId) return true;
     if (Object.values(templateMap).some(v => String(v || '').trim())) return true;
     return Boolean(db.get("SELECT 1 FROM meta WHERE key LIKE ? AND value != '' LIMIT 1", TPL_META_PREFIX + '%'));
@@ -179,10 +187,11 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   // ---------------- 回调验签与被动回复 ----------------
 
   function verifyCallback(query: URLSearchParams): string | null {
-    if (!callbackToken) return null;
+    const token = resolveCallbackToken();
+    if (!token) return null;
     const echostr = query.get('echostr') || '';
     const signature = query.get('signature') || '';
-    const expected = sha1([callbackToken, query.get('timestamp') || '', query.get('nonce') || ''].sort().join(''));
+    const expected = sha1([token, query.get('timestamp') || '', query.get('nonce') || ''].sort().join(''));
     return expected === signature && echostr ? echostr : null;
   }
 
@@ -307,9 +316,18 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     return out;
   }
 
+  function storedCredentials(): Record<string, string> {
+    return {
+      callbackToken: resolveCallbackToken(),
+      appId: resolveAppId(),
+      appSecret: resolveSecret(),
+      gameUrl: resolveGameUrl()
+    };
+  }
+
   function adminWxTemplates(req: Request, res: Response, url: URL): void {
     if (!requireAdmin(req, url, res)) return;
-    return ok(res, { types: NOTIFY_TYPES, templates: storedTemplates() });
+    return ok(res, { types: NOTIFY_TYPES, templates: storedTemplates(), credentials: storedCredentials() });
   }
 
   async function adminWxTemplatesSave(req: Request, res: Response, url: URL): Promise<void> {
@@ -322,12 +340,20 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
       if (!NOTIFY_TYPES.includes(key)) continue;
       cleaned[key] = String(value ?? '').trim();
     }
+    const credInput = body.credentials && typeof body.credentials === 'object' && !Array.isArray(body.credentials)
+      ? body.credentials as Record<string, unknown> : {};
+    const credentials: Record<string, string> = {};
+    for (const key of ['callbackToken', 'appId', 'appSecret', 'gameUrl']) {
+      if (key in credInput) credentials[key] = String(credInput[key] ?? '').trim();
+    }
+    const appidNow = 'appId' in credentials ? credentials.appId : resolveAppId();
+    const secretNow = 'appSecret' in credentials ? credentials.appSecret : resolveSecret();
     const nonEmpty = Object.values(cleaned).filter(Boolean);
-    if (nonEmpty.length && appid && secret && typeof send === 'function') {
+    if (nonEmpty.length && appidNow && secretNow && typeof send === 'function') {
       // 尽力校验模板 ID 真实存在（微信 API 不可达时跳过校验直接保存）
       try {
         const tokenData = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
-          '&appid=' + encodeURIComponent(appid) + '&secret=' + encodeURIComponent(secret))
+          '&appid=' + encodeURIComponent(appidNow) + '&secret=' + encodeURIComponent(secretNow))
           .then(r => r.json().catch(() => null)) as { access_token?: string } | null;
         if (tokenData && tokenData.access_token) {
           const listData = await send('https://api.weixin.qq.com/cgi-bin/template/get_all_private_template?access_token=' + tokenData.access_token)
@@ -342,8 +368,13 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
       for (const [key, value] of Object.entries(cleaned)) {
         db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', TPL_META_PREFIX + key, value);
       }
+      if ('callbackToken' in credentials) db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'wxCallbackToken', credentials.callbackToken);
+      if ('appId' in credentials) db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'wxAppId', credentials.appId);
+      if ('appSecret' in credentials) db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'wxAppSecret', credentials.appSecret);
+      if ('gameUrl' in credentials) db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'wxGameUrl', credentials.gameUrl);
     });
-    return ok(res, { types: NOTIFY_TYPES, templates: cleaned });
+    if ('appId' in credentials || 'appSecret' in credentials) tokenCache = null;
+    return ok(res, { types: NOTIFY_TYPES, templates: cleaned, credentials: storedCredentials() });
   }
 
   // ---------------- 模板消息推送（事务外异步） ----------------
@@ -358,7 +389,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (tokenCache && now() < tokenCache.expiresAt) return tokenCache.value;
     try {
       const res = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
-        '&appid=' + encodeURIComponent(appid) + '&secret=' + encodeURIComponent(secret));
+        '&appid=' + encodeURIComponent(resolveAppId()) + '&secret=' + encodeURIComponent(resolveSecret()));
       const data = await res.json().catch(() => null) as { access_token?: string; expires_in?: number; errcode?: number } | null;
       if (data && data.access_token) {
         tokenCache = { value: data.access_token, expiresAt: now() + Math.max(60, (Number(data.expires_in) || 7200) - 300) * 1000 };
@@ -384,6 +415,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
         return;
       }
       const item = queue.shift()!;
+      const gameUrlNow = resolveGameUrl();
       try {
         const res = await send('https://api.weixin.qq.com/cgi-bin/message/template/send?access_token=' + token, {
           method: 'POST',
@@ -391,12 +423,12 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
           body: JSON.stringify({
             touser: item.openid,
             template_id: templateIdFor(item.type),
-            url: gameUrl || undefined,
+            url: gameUrlNow || undefined,
             data: {
               first: { value: item.title },
               keyword1: { value: item.body },
               keyword2: { value: formatBeijing(item.time) + ' 北京时间' },
-              remark: { value: gameUrl ? '点击本条消息打开游戏' : '打开游戏查看详情' }
+              remark: { value: gameUrlNow ? '点击本条消息打开游戏' : '打开游戏查看详情' }
             }
           })
         });

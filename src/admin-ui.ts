@@ -22,7 +22,8 @@ export function createAdminUi({
     REPORT_FAIL: '举报翻车播报', CONE_LOCK: '空位被路霸锁', REPORT_REWARD: '每日举报分红',
     WEEKLY_REPORT: '每周小报', GAME_UPDATE: '游戏更新提醒'
   };
-  let wxTplState: { ok?: boolean; types?: string[]; templates?: Record<string, string> } | null = null;
+  let wxTplState: { ok?: boolean; types?: string[]; templates?: Record<string, string>;
+    credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } | null = null;
 
   async function loadAdmin() {
     try {
@@ -104,17 +105,30 @@ export function createAdminUi({
     if (!box) return;
     const st = wxTplStateSafe();
     if (!st) {
-      box.innerHTML = '<div class="empty-state">模板配置不可用（服务端未配置 WXP_APPID/WXP_SECRET 时仍可保存，回退环境变量）</div>';
+      box.innerHTML = '<div class="empty-state">配置不可用</div>';
       return;
     }
-    box.innerHTML = (st.types || []).map(t =>
+    const cred: Record<string, string> = st.credentials || { callbackToken: '', appId: '', appSecret: '', gameUrl: '' };
+    const credField = (label: string, key: string, placeholder: string) =>
       '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
-      '<span style="min-width:120px">' + esc(WX_TPL_LABELS[t] || t) + '</span>' +
-      '<input class="inline-input" style="flex:1;min-width:0" data-wx-tpl="' + esc(t) + '" value="' + esc(st.templates[t] || '') + '" placeholder="留空回退环境变量"></label>').join('');
+      '<span style="min-width:120px">' + label + '</span>' +
+      '<input class="inline-input" style="flex:1;min-width:0" data-wx-cred="' + key + '" value="' + esc(cred[key] || '') + '" placeholder="' + placeholder + '"></label>';
+    box.innerHTML =
+      credField('回调 Token', 'callbackToken', '与测试号接口配置里填的一致') +
+      credField('appID', 'appId', '测试号 appID') +
+      credField('appSecret', 'appSecret', '测试号 appSecret（留空回退环境变量）') +
+      credField('跳转地址', 'gameUrl', '模板卡片点击跳转，如 http://IP:8080/') +
+      '<div class="sub" style="margin:10px 0 2px">模板 ID（留空回退环境变量）</div>' +
+      (st.types || []).map(t =>
+        '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
+        '<span style="min-width:120px">' + esc(WX_TPL_LABELS[t] || t) + '</span>' +
+        '<input class="inline-input" style="flex:1;min-width:0" data-wx-tpl="' + esc(t) + '" value="' + esc(st.templates[t] || '') + '" placeholder="留空回退环境变量"></label>').join('');
   }
 
-  function wxTplStateSafe(): { types: string[]; templates: Record<string, string> } | null {
-    return wxTplState && Array.isArray(wxTplState.types) ? wxTplState as { types: string[]; templates: Record<string, string> } : null;
+  function wxTplStateSafe(): { types: string[]; templates: Record<string, string>;
+      credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } | null {
+    return wxTplState && Array.isArray(wxTplState.types) ? wxTplState as { types: string[]; templates: Record<string, string>;
+      credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } : null;
   }
 
   function renderAdminPage() {
@@ -375,11 +389,16 @@ export function createAdminUi({
           const input = $<HTMLInputElement>('[data-wx-tpl="' + t + '"]');
           if (input) templates[t] = input.value.trim();
         }
+        const credentials: Record<string, string> = {};
+        for (const key of ['callbackToken', 'appId', 'appSecret', 'gameUrl']) {
+          const input = $<HTMLInputElement>('[data-wx-cred="' + key + '"]');
+          if (input) credentials[key] = input.value.trim();
+        }
         try {
-          const d = await api('/api/admin/wx-templates', { method: 'POST', body: { templates } });
-          wxTplState = { types: st.types, templates: d.templates || {} };
+          const d = await api('/api/admin/wx-templates', { method: 'POST', body: { templates, credentials } });
+          wxTplState = { types: st.types, templates: d.templates || {}, credentials: d.credentials };
           renderWxTemplates();
-          toast('模板配置已保存，即时生效');
+          toast('微信通知配置已保存，即时生效');
         } catch (err) { toast(errorMessage(err), true); }
 
     } },
