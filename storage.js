@@ -276,12 +276,25 @@ function openStore(dir) {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
       if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
+      connection.exec(`
+        CREATE TABLE IF NOT EXISTS report_pool_deposits (
+          id TEXT PRIMARY KEY, createdAt INTEGER NOT NULL, amount INTEGER NOT NULL CHECK(amount >= 0)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS deposits_created ON report_pool_deposits(createdAt);
+        CREATE TABLE IF NOT EXISTS report_pool_days (
+          day TEXT PRIMARY KEY, opening INTEGER NOT NULL, added INTEGER NOT NULL,
+          released INTEGER NOT NULL, subsidy INTEGER NOT NULL, paid INTEGER NOT NULL,
+          closing INTEGER NOT NULL, awards TEXT NOT NULL,
+          CHECK(opening + added + subsidy = paid + closing)
+        ) STRICT;
+      `);
       function upgradeParking() {
         if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'parkingId')) {
           connection.exec('ALTER TABLE cars ADD COLUMN parkingId TEXT');
         }
         db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
         connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
+        connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt)');
         connection.exec('PRAGMA user_version = 11');
       }
       if (version >= 10) return upgradeParking();

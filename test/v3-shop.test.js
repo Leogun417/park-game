@@ -286,6 +286,7 @@ test('随手拍加急单：满3h可用、无视30m举报冷却、全额执法现
   const cBefore = (await request('me', c.token)).player.coins;
   const res = await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id });
   assert.equal(res.shielded, false);
+  assert.equal(res.poolCredit, 0);
   assert.equal(res.fine, rawFine35); // 100% 全额罚金，跳过早报折算
   assert.equal(res.informantFee, Math.min(Math.floor(res.fine * 0.50), Math.round(buy.price * 3)));
   assert.equal((await request('me', c.token)).player.coins, cBefore + res.informantFee);

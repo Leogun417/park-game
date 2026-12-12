@@ -2,9 +2,9 @@ import { CAP_MINUTES, pokedexBonusForCount } from '../shared/economy';
 import { BASE_INC8H_ANCHOR, BASE_PRICE_ANCHOR, BASE_RATE, FLEET_EXPANSIONS, INCOME_ALPHA, SELL_REFUND_RATE } from './rules';
 
 const CAR_STYLES = {
-  S: { code: 'S', label: '稳健', badge: '🛡️ 稳健', inc: 0.86, risk: 0.62 },
-  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡', inc: 1.00, risk: 0.95 },
-  A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.18, risk: 1.38 }
+  S: { code: 'S', label: '稳健', badge: '🛡️ 稳健', inc: 0.82, risk: 0.50 },
+  B: { code: 'B', label: '均衡', badge: '⚖️ 均衡', inc: 0.94, risk: 0.90 },
+  A: { code: 'A', label: '激进', badge: '⚡ 激进', inc: 1.26, risk: 1.08 }
 };
 
 export function baseIncomeForPrice(price: number) {
@@ -77,4 +77,14 @@ export function fleetLicenseAssetValue(maxActiveCars: number) {
 
 export function modelOf(car: { modelId: string }) {
   return MODELS.find(m => m.id === car.modelId) || MODELS[0];
+}
+
+// 统一回库专用，保留旧目录系数、运算顺序和浮点舍入。
+export function legacyParkingIncomeAt(model: { price: number; style: string }, boostBps: number, minutes: number) {
+  const [inc, linear, quadratic] = model.style === 'B' ? [1, 0.85, 0.15]
+    : model.style === 'A' ? [1.18, 0.55, 0.45] : [0.86, 0.70, 0.30];
+  const baseInc = BASE_INC8H_ANCHOR * Math.pow(model.price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
+  const inc8h = Math.round(baseInc * inc / 100) * 100;
+  const p = Math.max(0, Math.min(CAP_MINUTES, Math.floor(minutes))) / CAP_MINUTES;
+  return Math.floor(Math.floor(inc8h * (linear * p + quadratic * p * p)) * (boostBps / 10000));
 }

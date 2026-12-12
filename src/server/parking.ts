@@ -1,6 +1,7 @@
+import { reportPoolBasis } from '../shared/report-pool';
 import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
-  parkingBoostBps, reportQuote, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
+  enforcementQuote, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
 } from '../shared/economy';
 
 import type { CarRow, SlotRow } from './service-types';
@@ -23,7 +24,7 @@ interface ParkingInput {
 }
 
 type SqlValue = string | number | null;
-type CarModel = { name: string; fine8h: number; style?: string };
+type CarModel = { inc8h: number; name: string; fine8h: number; style?: string };
 type ExitReason = 'unpark' | 'ticket' | 'report' | 'shield';
 type CarEffect = { effectType: string; expiresAt: number } | null;
 
@@ -71,7 +72,6 @@ interface ParkingDependencies {
     reportCooldownMs: number;
     reportFailCooldownMs: number;
     reportEarlyFineRate: number;
-    reportPoolReturnRate: number;
     reportStreakMilestone: number;
     bigFineFeedThreshold: number;
   };
@@ -94,8 +94,6 @@ interface ParkingDependencies {
   triggerShieldEscape(slot: SlotRow, car: CarRow, actor: PlayerRow, time: number, action: 'ticket' | 'report'):
     { income: number; consolation: number; shieldActive: boolean; shieldExpiresAt: number } | null;
   getActiveCarEffect(carId: string, time: number): CarEffect;
-  ticketPenalty(car: CarRow, time: number): { amount: number };
-  applyInsuranceDiscount(rawFine: number, model: CarModel, effect: CarEffect): { fine: number; insured: boolean };
   modelOf(car: CarRow): CarModel;
   getTopRival(playerId: string): { id: string } | null;
   pushLedger(playerId: string, type: 'TICKET_FINE' | 'REPORT_FINE' | 'REPORT_REWARD', amount: number, carId: string, time: number, counterparty: string | null): void;
@@ -109,7 +107,7 @@ function reject(status: number, message: string): never {
 export function createParkingActions({
   db, limits, uid, randomInt, purgeExpiredCars, getActiveSlotCone, nextFleetExpansion, playerPokedexBonus, isHotspotHost,
   settleToWallet, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
-  localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, ticketPenalty, applyInsuranceDiscount, modelOf,
+  localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, modelOf,
   getTopRival, pushLedger, pushFeed
 }: ParkingDependencies) {
   function unparkCar(car: CarRow, time: number, username: string, skipHistoryTrim = false) {
@@ -247,9 +245,10 @@ export function createParkingActions({
         return { shielded: true as const, ...shieldRes };
       }
       const income = settleToWallet(car, time);
-      const carEffect = getActiveCarEffect(car.id, time);
-      const rawAmount = ticketPenalty(car, time).amount;
-      const { fine: amount, insured } = applyInsuranceDiscount(rawAmount, modelOf(car), carEffect);
+      const { hostFine: amount, insured } = enforcementQuote({
+        ...modelOf(car), parkedMs: time - car.parkedAt, boostBps: car.factor, income,
+        insured: activeEffect?.effectType === 'INSURE'
+      });
       const hostReward = ticketHostReward(amount, prevTicketCount);
       const taxBurned = Math.max(0, amount - hostReward);
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
@@ -358,8 +357,8 @@ export function createParkingActions({
     const dayStartMs = beijingDayStartMs(time);
     const usedToday = db.get<{ c: number }>("SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ? AND id NOT LIKE 'rb_%'",
       player.id, dayStartMs)?.c ?? 0;
-    const quoteOpts = { style: carModel.style, isPrime };
-    const previewQuote = reportQuote(ticketPenalty(car, time).amount, parkedMs, quoteOpts);
+    const quoteOpts = { ...carModel, parkedMs, isPrime, boostBps: car.factor, insured: activeEffect?.effectType === 'INSURE' };
+    const previewQuote = enforcementQuote(quoteOpts).report;
     const isBigFish = previewQuote.isBigFish;
 
     // 仅在早报阶段（minMinutes → fullMinutes）存在「证据不足」翻车概率（55%→100%）；满大肥鱼线永远 100% 必成！
@@ -400,16 +399,12 @@ export function createParkingActions({
         return { shielded: true as const, ...shieldRes };
       }
       const income = settleToWallet(car, time);
-      const carEffect = getActiveCarEffect(car.id, time);
-      const base = ticketPenalty(car, time).amount;
-      const quote = reportQuote(base, parkedMs, quoteOpts);
-      const { fine: amount, insured } = applyInsuranceDiscount(quote.fine, modelOf(car), carEffect);
-      // 现场即时举报赏金（15%→45% 随停放时长递增，人人当场到账），剩余至 70% 进次日全员分红池，严格 30% 永久销毁
-      const instantReward = Math.floor(amount * quote.instantRewardRate);
-      const maxPoolPayout = Math.max(0, Math.floor(amount * limits.reportPoolReturnRate) - instantReward);
-      const poolBasis = Math.floor(maxPoolPayout / limits.reportPoolReturnRate);
-      const poolCredit = Math.round(poolBasis * quote.creditMultiplier);
+      const { report: quote, insured } = enforcementQuote({ ...quoteOpts, income });
+      const amount = quote.fine;
+      const instantReward = quote.instantReward;
+      const poolBasis = reportPoolBasis(amount, instantReward);
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
+      const poolCredit = isBigFish ? Math.round(poolBasis * quote.creditMultiplier) : 0;
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'REPORT_FINE', -amount, car.id, time, player.username);

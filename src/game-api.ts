@@ -1,3 +1,4 @@
+import type { enforcementQuote } from './shared/economy.js';
 import type { MovementEvent } from './shared/movement.js';
 import type { CarModel, FleetExpansion, FleetPlayer, OwnedCar } from './garage.js';
 import type { ShopState } from './item-shop.js';
@@ -33,13 +34,7 @@ export interface GameCar extends OwnedCar {
   activeShield?: { expiresAt: number } | null;
 }
 
-export interface TicketPenalty {
-  amount: number;
-  refreshInMs: number | null;
-  inSafeWindow: boolean;
-  safeLeftMs: number;
-  isOvertime: boolean;
-}
+export type TicketPenalty = ReturnType<typeof enforcementQuote>;
 
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
@@ -63,6 +58,15 @@ interface RankedPlayer {
   coins: number;
   asset: number;
   bestModel: string;
+}
+
+interface PoolSummary {
+  opening: number;
+  added: number;
+  released: number;
+  subsidy: number;
+  paid: number;
+  closing: number;
 }
 
 interface RankedReporter {
@@ -170,6 +174,8 @@ export interface ApiResponses {
     reports: RankedReporter[];
     todayReports: RankedReporter[];
     todayPool: number;
+    todayPoolSummary: PoolSummary;
+    yesterdayPoolSummary: PoolSummary | null;
     myReportsToday: number;
     reportDailyLimit: number | null;
   };

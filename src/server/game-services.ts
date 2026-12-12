@@ -3,7 +3,7 @@ import {
   TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, slotMultiplier, parkingIncomeAt
 } from '../shared/economy';
 import { MODELS, nextFleetExpansion, fleetLicenseAssetValue, modelOf, pokedexBonusPct } from './catalog';
-import { beijingDayStartMs, beijingWeekStartMs, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, ticketPenalty } from './vehicle-views';
+import { beijingDayStartMs, beijingWeekStartMs, carView, carsWithContext, displayParkName, localDayKey, localWeekKey } from './vehicle-views';
 import { createParkingRecords } from './parking-records';
 import { createVehicleSettlement } from './vehicle-settlement';
 import { createFleet } from './fleet';
@@ -28,7 +28,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const records = createParkingRecords(infra);
   const base = {
     ...infra, ...rules, ...records, MODELS, nextFleetExpansion, fleetLicenseAssetValue, modelOf,
-    pokedexBonusPct, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, beijingDayStartMs, beijingWeekStartMs, ticketPenalty,
+    pokedexBonusPct, carView, carsWithContext, displayParkName, localDayKey, localWeekKey, beijingDayStartMs, beijingWeekStartMs,
     CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
     HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE,
     slotMultiplier, parkingIncomeAt, SHOP_ITEMS, ITEM_MAP
@@ -73,7 +73,6 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
       reportCooldownMs: rules.REPORT_COOLDOWN_MS,
       reportFailCooldownMs: rules.REPORT_FAIL_COOLDOWN_MS,
       reportEarlyFineRate: rules.REPORT_EARLY_FINE_RATE,
-      reportPoolReturnRate: rules.REPORT_POOL_RETURN_RATE,
       reportStreakMilestone: rules.REPORT_STREAK_MILESTONE,
       bigFineFeedThreshold: rules.BIG_FINE_FEED_THRESHOLD
     },

@@ -30,7 +30,6 @@ export const REPORT_EARLY_FINE_RATE = REPORT_EARLY_MIN_RATE;               // 3h
 export const REPORT_COOLDOWN_MS = REPORT_COOLDOWN_MINUTES * MINUTE_MS;     // 个人免费举报冷却 30 分钟
 export const REPORT_FAIL_COOLDOWN_MS = REPORT_FAIL_COOLDOWN_MINUTES * MINUTE_MS; // 早报证据不足失败后的短冷却 5 分钟
 export const REPORT_STREAK_MILESTONE = 5;              // 每日满 5 次举报触发社区秩序五杀播报（不设次数上限）
-export const REPORT_POOL_RETURN_RATE = 0.70;           // 昨日罚金总额上限 70% 回流（含现场赏金与次日分红池），30% 永久销毁
 export const REPORT_POOL_FLOOR = 3000;                 // 昨日有举报但入池极低时的保底荣誉奖池
 export const SELL_REFUND_RATE = 0.6;
 export const BIG_FINE_FEED_THRESHOLD = 5000;

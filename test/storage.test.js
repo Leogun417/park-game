@@ -253,7 +253,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
   }
 });
 
-test('v8 升级到 v10：无损补齐 reports.poolCredit 与 players.pokedexClaimed', t => {
+test('v8 升级到 v11：无损补齐 reports.poolCredit 与 players.pokedexClaimed', t => {
   const { dir, time, save } = fixture(t);
   save(legacyData(time));
   const previous = openStore(dir);
@@ -323,6 +323,26 @@ test('备份可打开且保留数据，重复使用路径时不覆盖文件', t 
   } finally {
     live.close();
   }
+});
+
+test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t => {
+  const { dir } = fixture(t);
+  let db = openStore(dir);
+  try {
+    db.run('DROP TABLE IF EXISTS report_pool_days');
+    db.run('DROP TABLE IF EXISTS report_pool_deposits');
+    db.run("INSERT INTO meta VALUES ('reportRewardDay','2026-03-04')");
+    db.run('PRAGMA user_version = 10');
+    db.close();
+    db = openStore(dir);
+    db.run("INSERT INTO report_pool_deposits(id, createdAt, amount) VALUES ('failure', 1, 101)");
+    db.close();
+    db = openStore(dir);
+    assert.equal(db.get('PRAGMA user_version').user_version, 11);
+    assert.equal(db.get("SELECT value FROM meta WHERE key='reportRewardDay'").value, '2026-03-04');
+    assert.equal(db.get('SELECT amount FROM report_pool_deposits').amount, 101);
+    assert.equal(db.get('SELECT count(*) AS n FROM report_pool_days').n, 0);
+  } finally { db.close(); }
 });
 
 test('版本 10 在停车辆补发唯一身份，重启保持身份、余额和凭据', t => {

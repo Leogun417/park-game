@@ -1,4 +1,4 @@
-import { REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
@@ -8,7 +8,7 @@ export function createParkingViews(services: Pick<GameServices,
   | 'REPORT_FAIL_COOLDOWN_MS' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
   | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
   | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
-  | 'requireUser' | 'slotMultiplier' | 'ticketPenalty'
+  | 'requireUser' | 'slotMultiplier'
 >) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
@@ -16,7 +16,7 @@ export function createParkingViews(services: Pick<GameServices,
     REPORT_BIG_FISH_MS, REPORT_COOLDOWN_MS, REPORT_EARLY_FINE_RATE, REPORT_FAIL_COOLDOWN_MS, REPORT_MIN_PARKED,
     SAFE_PARK_MINUTES, TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT, TICKET_EXTRA_SHARE, TICKET_HOST_SHARE,
     carView, carsWithContext, crypto, db, displayParkName, localDayKey, modelOf, ok, purgeExpiredCars,
-    requireUser, slotMultiplier, ticketPenalty
+    requireUser, slotMultiplier
   } = services;
 
   function hotspotDayKey(time: number) {
@@ -139,6 +139,7 @@ export function createParkingViews(services: Pick<GameServices,
     for (const row of db.all("SELECT targetId, expiresAt FROM active_effects WHERE scopeType = 'car' AND effectType = 'SHIELD_ACTIVE' AND expiresAt > ?", time)) {
       activeShields.set(row.targetId, { expiresAt: row.expiresAt });
     }
+    const insuredCars = new Set(db.all("SELECT targetId FROM active_effects WHERE scopeType = 'car' AND effectType = 'INSURE' AND expiresAt > ?", time).map(row => row.targetId));
     const myCarEffects = new Map();
     if (viewerId) {
       for (const row of db.all("SELECT targetId, effectType, expiresAt FROM active_effects WHERE scopeType = 'car' AND ownerId = ? AND expiresAt > ?", viewerId, time)) {
@@ -149,7 +150,10 @@ export function createParkingViews(services: Pick<GameServices,
       FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.username, s."index"`)
       .map(slot => {
         const car = parked.get(slot.id) || null;
-        if (car && car.playerId !== slot.ownerId) car.ticketPenalty = ticketPenalty(car, time);
+        if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
+          ...modelOf(car), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
+          insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
+        });
         if (car) {
           car.activeShield = activeShields.get(car.id) || null;
           if (viewerId && car.playerId === viewerId) {
