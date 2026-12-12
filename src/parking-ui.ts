@@ -787,8 +787,9 @@ export function createParkingUi({
       if (bounty && bounty.qty > 0 && parkedMs >= bountyMinMs) {
         const estBase = car.ticketPenalty?.bountyFine || 0;
         const rate = ticketRule?.bountyInformantRate ?? BOUNTY_INFORMANT_RATE;
-        const estFee = Math.min(Math.floor(estBase * rate), Math.round((bounty.lastPaidPrice || bounty.price) * 3));
-        itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 100%必成 · 无视冷却，违停险仍减罚 · 现拿' + Math.round(rate * 100) + '%）</span>' +
+        const feeCap = bounty.nextPaidPrice * 3;
+        const estFee = Math.min(Math.floor(estBase * rate), feeCap);
+        itemBar = '<div class="detail-item-bar"><span>📸 随手拍加急单（余' + bounty.qty + ' · 本张购价 ' + bounty.nextPaidPrice.toLocaleString('zh-CN') + ' · 线人费上限 ' + feeCap.toLocaleString('zh-CN') + ' · 100%必成 · 无视冷却，违停险仍减罚 · 现拿' + Math.round(rate * 100) + '%）</span>' +
           '<button type="button" class="btn primary" id="use-bounty-btn">加急抓捕（预计线人费 +' + estFee.toLocaleString('zh-CN') + '）</button></div>';
       }
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +

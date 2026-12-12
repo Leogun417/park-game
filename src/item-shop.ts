@@ -12,6 +12,7 @@ export interface ShopItem {
   limit: number;
   price: number;
   lastPaidPrice: number;
+  nextPaidPrice: number;
 }
 
 export interface ShopState {
@@ -33,6 +34,7 @@ export function renderItemShop(shop: ShopState, coins: number): { summary: strin
     return '<div class="card shop-item-card"><div class="title"><span>' + esc(it.icon) + ' ' + esc(it.name) + '</span>' +
       '<span class="badge ' + (it.qty ? 'idle' : '') + '">背包 ' + it.qty + '/' + it.bagCap + '</span></div>' +
       '<p class="shop-item-desc">' + esc(it.summary) + '</p>' +
+      (it.id === 'bounty' && it.qty ? '<p>先买先用 · 下一张购价 ' + it.nextPaidPrice.toLocaleString('zh-CN') + ' 金币</p>' : '') +
       '<div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>' + periodText + '<b>' + it.remainingLimit + '/' + it.limit + '</b></span></div>' +
       '<div class="actions"><button type="button" class="btn primary" data-buy-item="' + esc(it.id) + '"' +
