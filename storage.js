@@ -289,6 +289,10 @@ function openStore(dir) {
         ) STRICT;
       `);
       function upgradeParking() {
+        connection.exec(`CREATE TABLE IF NOT EXISTS item_returns (
+          id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
+          itemId TEXT NOT NULL, paid INTEGER NOT NULL, claimedAt INTEGER
+        ) STRICT`);
         if (!db.all('PRAGMA table_info(parking_history)').some(c => c.name === 'valetFee')) {
           connection.exec('ALTER TABLE parking_history ADD COLUMN valetFee INTEGER NOT NULL DEFAULT 0');
         }
@@ -305,6 +309,12 @@ function openStore(dir) {
         db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
         connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
         connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt)');
+        if (version === 10 && !db.get("SELECT 1 FROM meta WHERE key = 'economy43CutoverAt'")) {
+          const time = Date.now();
+          const { returnLegacyCars } = require('./runtime/server/economy-cutover');
+          returnLegacyCars(db, time, prefix => prefix + '_' + crypto.randomBytes(12).toString('hex'));
+          db.run("INSERT INTO meta VALUES ('economy43CutoverAt', ?)", String(time));
+        }
         connection.exec('PRAGMA user_version = 11');
       }
       if (version >= 10) return upgradeParking();

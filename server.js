@@ -206,6 +206,7 @@ const routes = new Map([
   ['POST /api/me/expand-fleet', fleet.meExpandFleet],
   ['GET /api/slots', views.slots],
   ['GET /api/shop', shop.shop],
+  ['POST /api/shop/claim', shop.shopClaim],
   ['POST /api/shop/buy', shop.shopBuy],
   ['POST /api/items/use', items.itemsUse],
   ['POST /api/slots/unlock', items.slotsUnlock],

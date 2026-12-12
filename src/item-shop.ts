@@ -12,6 +12,7 @@ export interface ShopItem {
   limit: number;
   price: number;
   lastPaidPrice: number;
+  pendingReturns?: string[];
 }
 
 export interface ShopState {
@@ -35,6 +36,9 @@ export function renderItemShop(shop: ShopState, coins: number): { summary: strin
       '<p class="shop-item-desc">' + esc(it.summary) + '</p>' +
       '<div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>' + periodText + '<b>' + it.remainingLimit + '/' + it.limit + '</b></span></div>' +
+      (it.pendingReturns?.length ? '<div class="actions"><button type="button" class="btn" data-claim-return="' +
+        esc(it.pendingReturns[0]) + '"' + (fullBag ? ' disabled' : '') + '>领取回库补偿（剩 ' + it.pendingReturns.length +
+        ' 件）</button>' + (fullBag ? '请先腾出背包空间' : '') + '</div>' : '') +
       '<div class="actions"><button type="button" class="btn primary" data-buy-item="' + esc(it.id) + '"' +
       (disabled ? ' disabled' : '') + '>' + reason + '</button></div></div>';
   }).join('') || '<p class="empty-state">暂无道具</p>';

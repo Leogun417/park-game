@@ -22,6 +22,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
     db.run('DELETE FROM lot_cooldowns WHERE playerId = ? OR hostId = ?', playerId, playerId);
     db.run('DELETE FROM parking_history WHERE hostId = ?', playerId);
     db.run('UPDATE parking_history SET visitorId = NULL WHERE visitorId = ?', playerId);
+    db.run('DELETE FROM item_returns WHERE playerId = ?', playerId);
     db.run('DELETE FROM player_items WHERE playerId = ?', playerId);
     db.run('DELETE FROM shop_purchases WHERE playerId = ?', playerId);
     db.run('DELETE FROM cars WHERE playerId = ?', playerId);

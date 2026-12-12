@@ -345,36 +345,39 @@ test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t
   } finally { db.close(); }
 });
 
-test('版本 10 在停车辆补发唯一身份，重启保持身份、余额和凭据', t => {
+function oldParking(t) {
   const { dir, time, save } = fixture(t);
+  t.mock.method(Date, 'now', () => time);
   save(legacyData(time));
   const previous = openStore(dir);
+  previous.run('DROP INDEX cars_parking_id');
+  previous.run('ALTER TABLE cars DROP COLUMN parkingId');
+  previous.run("UPDATE cars SET modelId='m04', factor=10000, parkedAt=?, lastSettleAt=?, settledMinutes=150, accruedCoin=10000 WHERE id='car_a'",
+    time - 240 * 60000, time - 90 * 60000);
+  previous.run('PRAGMA user_version = 10');
+  return { dir, time, previous };
+}
+
+test('版本 10 统一回库补计 6696，重启保留重新停入的身份、余额和凭据', t => {
+  const { dir, time, previous } = oldParking(t);
+  previous.close();
+  const db = openStore(dir);
   try {
-    previous.run('DROP INDEX cars_parking_id');
-    previous.run('ALTER TABLE cars DROP COLUMN parkingId');
-    previous.run('PRAGMA user_version = 10');
-  } finally {
-    previous.close();
-  }
-  let first;
-  for (let restart = 0; restart < 2; restart++) {
-    const store = openStore(dir);
-    try {
-      const car = store.get("SELECT * FROM cars WHERE id = 'car_a'");
-      assert.ok(car.parkingId);
-      if (restart === 0) first = car.parkingId;
-      assert.equal(car.parkingId, first);
-      assert.equal(car.parkedSlotId, 'slot_b');
-      assert.equal(car.accruedCoin, 58);
-      assert.equal(store.get("SELECT parkingId FROM cars WHERE id = 'car_b'").parkingId, null);
-      assert.equal(store.get("SELECT coins FROM players WHERE id = 'p_a'").coins, 101);
-      assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
-      assert.equal(store.get('SELECT amount FROM ledger').amount, 58);
-      assert.equal(store.get('PRAGMA user_version').user_version, 11);
-    } finally {
-      store.close();
-    }
-  }
+    assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
+    assert.equal(db.get("SELECT parkedSlotId FROM cars WHERE id='car_a'").parkedSlotId, null);
+    assert.deepEqual({ ...db.get('SELECT durationMin,earnedCoin,fineAmount,valetFee,leftAt FROM parking_history') },
+      { durationMin: 240, earnedCoin: 16696, fineAmount: 0, valetFee: 0, leftAt: time });
+    assert.equal(db.get('SELECT count(*) n FROM lot_cooldowns').n, 0);
+    db.run("UPDATE cars SET parkingId='new', parkedSlotId='slot_b', parkedAt=? WHERE id='car_a'", time);
+  } finally { db.close(); }
+  const store = openStore(dir);
+  try {
+    assert.equal(store.get("SELECT parkingId FROM cars WHERE id='car_a'").parkingId, 'new');
+    assert.equal(store.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
+    assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
+    assert.deepEqual(store.all('SELECT amount FROM ledger ORDER BY rowid').map(r => r.amount), [58, 16696]);
+    assert.equal(store.get('PRAGMA user_version').user_version, 11);
+  } finally { store.close(); }
 });
 
 test('老库增补代驾字段，重启保留预约时刻和停入日次数', t => {
@@ -408,4 +411,58 @@ test('老库增补代驾字段，重启保留预约时刻和停入日次数', t 
   } finally {
     reopened.close();
   }
+});
+
+test('切换时过期体验车截断回收，有效体验车保留期限，自停不计收入，朋友位按停入倍率封顶', t => {
+  const { dir, time, previous } = oldParking(t);
+  const hour = 3600000;
+  previous.run("UPDATE cars SET expiresAt=?, parkedAt=? WHERE id='car_a'", time - hour, time - 5 * hour);
+  previous.run("UPDATE cars SET parkedSlotId='slot_a', parkedAt=?, factor=12000, expiresAt=? WHERE id='car_b'", time - 10 * hour, time + hour);
+  previous.run("INSERT INTO slots(id,playerId,\"index\") VALUES('self','p_a',1)");
+  previous.run("INSERT INTO cars(id,playerId,modelId,parkedSlotId,parkedAt,createdAt,accruedCoin) VALUES('self','p_a','m04','self',?,?,100)", time-hour,time-hour);
+  previous.run("UPDATE cars SET modelId='m04' WHERE id='car_b'");
+  previous.close();
+  const db = openStore(dir);
+  try {
+    assert.equal(db.get("SELECT id FROM cars WHERE id='car_a'"), undefined);
+    assert.equal(db.get("SELECT expiresAt FROM cars WHERE id='car_b'").expiresAt, time + hour);
+    assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
+    assert.equal(db.get("SELECT coins FROM players WHERE id='p_b'").coins, 43349);
+    assert.equal(db.get("SELECT leftAt FROM parking_history WHERE carId='car_a'").leftAt, time - hour);
+    assert.equal(db.get('SELECT count(*) n FROM cars WHERE parkedSlotId IS NOT NULL').n, 0);
+  } finally { db.close(); }
+});
+
+test('回库完成标记失败时全量回滚，重试只补有效保险并保留车位与同场冷却', t => {
+  const { dir, time, previous } = oldParking(t);
+  for (const [scope, target, type, ttl] of [
+    ['car', 'car_a', 'INSURE', 60000], ['car', 'car_a', 'SHIELD_ACTIVE', 60000],
+    ['car', 'car_a', 'SHIELD', 0], ['slot', 'slot_a', 'CONE', 60000],
+    ['pair', 'p_a:p_b', 'SHIELD_CD', 48 * 3600000]
+  ]) {
+    previous.run("INSERT INTO active_effects VALUES (?,?,?,'p_a',?,'{}',?,?)", type, scope, target, type, time + ttl, time-1000);
+  }
+  previous.run("INSERT INTO lot_cooldowns VALUES ('p_a','p_b',?)", time + 1000);
+  previous.run(`CREATE TRIGGER cutover_failure BEFORE INSERT ON meta WHEN NEW.key='economy43CutoverAt'
+    BEGIN SELECT RAISE(ABORT, 'cutover failure'); END`);
+  previous.close();
+  assert.throws(() => openStore(dir), /cutover failure/);
+  const raw = new (require('node:sqlite').DatabaseSync)(path.join(dir, 'park.sqlite'));
+  try {
+    assert.equal(raw.prepare('PRAGMA user_version').get().user_version, 10);
+    assert.equal(raw.prepare("SELECT coins FROM players WHERE id='p_a'").get().coins, 101);
+    assert.equal(raw.prepare("SELECT parkedSlotId FROM cars WHERE id='car_a'").get().parkedSlotId, 'slot_b');
+    assert.equal(raw.prepare('SELECT count(*) n FROM ledger').get().n, 1);
+    assert.equal(raw.prepare('SELECT count(*) n FROM player_items').get().n, 0);
+    assert.equal(raw.prepare('SELECT count(*) n FROM active_effects').get().n, 5);
+    raw.exec('DROP TRIGGER cutover_failure');
+  } finally { raw.close(); }
+  const db = openStore(dir);
+  try {
+    assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
+    assert.deepEqual(db.all('SELECT itemId,qty FROM player_items').map(Object.values), [['insure', 1]]);
+    assert.deepEqual(db.all('SELECT effectType FROM active_effects ORDER BY effectType').map(r=>r.effectType), ['CONE','SHIELD_CD']);
+    assert.equal(db.get('SELECT untilAt FROM lot_cooldowns').untilAt, time + 1000);
+    assert.equal(db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(time));
+  } finally { db.close(); }
 });

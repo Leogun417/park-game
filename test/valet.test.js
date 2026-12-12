@@ -35,7 +35,7 @@ async function game(t) {
   }, { filename: entry });
 
   start();
-  const restart = () => { db.close(); start(); };
+  const restart = () => { db.close(); start(); return db; };
 
   async function request(route, token, body, expected = 200) {
     const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
@@ -210,4 +210,53 @@ test('定时任务尚未运行，重新登录直接看到代驾到账', async t 
   const { player } = await request('auth/login', null, { nickname: owner.player.nickname, pin: '1234' });
   assert.ok(player.coins > 0);
   assert.equal(player.coins, (await request('me', owner.token)).player.coins);
+});
+
+test('旧库有效暗盾满包暂存，重启后腾出空间按件领取，不重复、不占限购', async t => {
+  const { request, restart, players: [owner, host, next], db } = await game(t);
+  const { token, player } = owner;
+  const { cars: [car] } = await request('cars', token);
+  const { slots } = await request('slots', token);
+  const park = target => request('park', token, { carId: car.id, slotId: slots.find(s => s.ownerId === target.player.id).id });
+  const use = () => request('items/use', token, { itemId: 'shield', targetId: car.id });
+  await park(host);
+  db.run("INSERT INTO player_items (playerId,itemId,qty,lastPaidPrice) VALUES (?,'shield',1,12000)", player.id);
+  await use();
+  db.run("UPDATE player_items SET qty=1 WHERE playerId=?", player.id);
+  db.run('PRAGMA user_version = 10');
+  restart();
+  const shield = async () => (await request('shop', token)).items.find(i => i.id === 'shield');
+  const pending = (await shield()).pendingReturns;
+  assert.equal(pending.length, 1);
+  const body = { returnId: pending[0] };
+  await request('shop/claim', token, body, 409);
+  restart();
+  await park(next);
+  await use();
+  await request('shop/claim', next.token, body, 409);
+  await request('shop/claim', token, body);
+  await request('shop/claim', token, body, 409);
+  restart();
+  const item = await shield();
+  assert.equal(item.qty, 1);
+  assert.equal(item.remainingLimit, 1);
+  assert.deepEqual(item.pendingReturns, []);
+});
+
+test('v10 已发分红不追溯，未发贡献和切换后同日贡献共享一次保底', async t => {
+  let now = Date.parse('2026-11-02T12:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, restart, players: [owner, other], db } = await game(t);
+  db.run("INSERT INTO reports VALUES ('paid',?,'o','h',NULL,?,100,100)", owner.player.id, now - 24 * hour);
+  db.run("INSERT INTO reports VALUES ('old',?,'o','h',NULL,?,100,300)", owner.player.id, now);
+  db.run('PRAGMA user_version=10');
+  const upgraded = restart();
+  upgraded.run("INSERT INTO reports VALUES ('new',?,'o','h',NULL,?,100,100)", other.player.id, now + hour);
+  now += 24 * hour;
+  restart();
+  restart();
+  for (const [user, expected] of [[owner,2250], [other,750]]) {
+    const { list } = await request('ledger', user.token);
+    assert.deepEqual(list.filter(l => l.type === 'REPORT_REWARD').map(l => l.amount), [expected]);
+  }
 });

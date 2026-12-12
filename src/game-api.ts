@@ -234,6 +234,7 @@ export interface ApiResponses {
   '/api/cars/sell': { coins: number; refund: number; modelName: string };
   '/api/pokedex/claim': { coins: number; reward: number; claimedCounts: number[]; pokedexClaimed: number[]; highestTitle: string; bonusPct: number };
   '/api/me/expand-fleet': { coins: number; maxActiveCars: number; nextExpansion: FleetExpansion | null };
+  '/api/shop/claim': { itemName: string };
   '/api/shop/buy': { coins: number; price: number; qty: number; itemName: string };
 }
 

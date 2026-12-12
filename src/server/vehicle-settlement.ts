@@ -2,6 +2,12 @@ import { valetFee } from '../shared/valet';
 import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
+export function clearParking(db: GameServices['db'], carId: string) {
+  db.run(`UPDATE cars SET valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+    settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
+  db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
+}
+
 export function createVehicleSettlement(services: Pick<GameServices,
   'recordExitCooldown' | 'CAP_MINUTES' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'db' | 'modelOf' | 'parkingIncomeAt' | 'pushLedger' | 'recordParkingHistory' | 'sendSse' | 'trimHistory' | 'uid'
 >) {
@@ -54,11 +60,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
     }
   }
 
-  function releaseCar(carId: string) {
-    db.run(`UPDATE cars SET valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
-      settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
-    db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
-  }
+  const releaseCar = (carId: string) => clearParking(db, carId);
 
   function movement<Reason extends string>(slot: SlotRow, car: CarRow, direction: MovementEvent<CarModel>['direction'], reason: Reason) {
     return {
