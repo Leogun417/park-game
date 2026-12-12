@@ -275,8 +275,16 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 10) throw new Error('数据库版本比当前程序更新');
-      if (version === 10) return;
+      if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
+      function upgradeParking() {
+        if (!db.all('PRAGMA table_info(cars)').some(c => c.name === 'parkingId')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN parkingId TEXT');
+        }
+        db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
+        connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
+        connection.exec('PRAGMA user_version = 11');
+      }
+      if (version >= 10) return upgradeParking();
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -288,7 +296,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        connection.exec('PRAGMA user_version = 10');
+        upgradeParking();
         return;
       }
       if (version < 2) {
@@ -350,7 +358,7 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
-      connection.exec('PRAGMA user_version = 10');
+      upgradeParking();
     });
     return db;
   } catch (error) {

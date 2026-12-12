@@ -16,6 +16,7 @@ export interface CarRow {
   id: string;
   playerId: string;
   modelId: string;
+  parkingId: string | null;
   parkedSlotId: string | null;
   parkedAt: number;
   lastSettleAt: number;

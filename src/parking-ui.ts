@@ -20,7 +20,7 @@ interface ParkingUiOptions {
     lotCooldowns: Record<string, number>; reportCooldownUntil: number; shopState: ShopState;
   };
   api: ReturnType<typeof createGameApi>['request'];
-  sync: Pick<ReturnType<typeof createGameSync>, 'lotRevision' | 'loadAll' | 'scheduleRefresh'>;
+  sync: Pick<ReturnType<typeof createGameSync>, 'lotRevision' | 'invalidateLots' | 'loadAll' | 'scheduleRefresh'>;
   openModal(title: string, content: string): void;
   closeModal(): void;
   updateHeader(): void;
@@ -50,7 +50,7 @@ export function createParkingUi({
   fmt, fmtDuration, toast, nickAction, modelStyleBadge, revengeNicknames, isCarFull
 }: ParkingUiOptions) {
   const { loadAll, scheduleRefresh } = sync;
-  let vehicleDetail: { slotId: string; carId: string } | null = null;
+  let vehicleDetail: { slotId: string; carId: string; parkingId: string | null } | null = null;
   let detailTimer: ReturnType<typeof setTimeout>;
   let previewTimer: ReturnType<typeof setInterval> | undefined;
   let ticketRule: TicketRule | null = null;
@@ -236,7 +236,8 @@ export function createParkingUi({
     unparkingAll = true;
     updateUnparkAllButton();
     try {
-      const { count, income, events } = await api('/api/unpark-all', { method: 'POST' });
+      const parkingIds = view().cars.filter(car => car.status === 'PARKED').map(car => car.parkingId);
+      const { count, income, events } = await api('/api/unpark-all', { method: 'POST', body: { parkingIds } });
       if (sessionToken !== view().token) return;
       const currentMe = view().me;
       if (income > 0 && currentMe) {
@@ -248,6 +249,7 @@ export function createParkingUi({
       scheduleRefresh();
     } catch (error) {
       if (sessionToken === view().token) {
+        sync.invalidateLots();
         toast(errorMessage(error), true);
         scheduleRefresh();
       }
@@ -441,14 +443,15 @@ export function createParkingUi({
     const { me } = view();
     if (!me || !vehicleDetail) return;
     const car = slot?.car;
-    const current = slot && car && car.id === vehicleDetail.carId;
+    const current = slot && car && car.id === vehicleDetail.carId && car.parkingId === vehicleDetail.parkingId;
     // 详情面板可能已被 openModal 的其他弹窗替换（openModal 不经过 closeDetails），
     // 此时直接返回，避免对已不存在的 #vehicle-detail-stats 赋值报错。
     if (!$('#vehicle-detail-stats')) return;
     const actions = $('#vehicle-detail-actions');
     if (actions) actions.classList.toggle('hidden', !current);
     if (!current) {
-      $('#vehicle-detail-stats').textContent = '车辆已离开该车位';
+      $('#vehicle-detail-stats').textContent = '停放状态已变化，请重新查看车位';
+      document.querySelectorAll('.detail-item-bar').forEach(bar => bar.classList.add('hidden'));
       return;
     }
     const quote = $('#ticket-quote-amount');
@@ -580,7 +583,7 @@ export function createParkingUi({
         const slot = state.slots.find(slot => slot.id === current.slotId);
         ticketRule = state.ticketRule;
         updateVehicleDetail(slot);
-        if (slot?.car?.id !== current.carId) {
+        if (slot?.car?.id !== current.carId || slot.car.parkingId !== current.parkingId) {
           scheduleRefresh();
           return;
         }
@@ -750,7 +753,13 @@ export function createParkingUi({
       '<div id="vehicle-tempt-banner" class="hidden" aria-live="polite"></div>' +
       '<details class="formula-box" id="vehicle-formula-box"><summary>📐 查看本车收益与罚金公式</summary><div class="formula-lines" id="vehicle-formula-text"></div></details>' +
       itemBar + actions);
-    vehicleDetail = { slotId: slot.id, carId: car.id };
+    const parkingId = car.parkingId;
+    vehicleDetail = { slotId: slot.id, carId: car.id, parkingId };
+    function actionFailed(error: unknown) {
+      toast(errorMessage(error), true);
+      sync.invalidateLots();
+      scheduleRefresh(true);
+    }
     updateVehicleDetail(slot);
     refreshVehicleDetail();
 
@@ -758,29 +767,29 @@ export function createParkingUi({
     if (useInsureBtn) useInsureBtn.onclick = async () => {
       useInsureBtn.disabled = true;
       try {
-        await api('/api/items/use', { method: 'POST', body: { itemId: 'insure', targetId: car.id } });
+        await api('/api/items/use', { method: 'POST', body: { parkingId, itemId: 'insure', targetId: car.id } });
         closeModal();
         toast('🧾 防破防违停险已生效，被贴/举报罚单直接减免 60%！');
         await loadAll();
-      } catch (err) { useInsureBtn.disabled = false; toast(errorMessage(err), true); }
+      } catch (err) { useInsureBtn.disabled = false; actionFailed(err); }
     };
 
     const useShieldBtn = $<HTMLButtonElement>('#use-shield-btn');
     if (useShieldBtn) useShieldBtn.onclick = async () => {
       useShieldBtn.disabled = true;
       try {
-        await api('/api/items/use', { method: 'POST', body: { itemId: 'shield', targetId: car.id } });
+        await api('/api/items/use', { method: 'POST', body: { parkingId, itemId: 'shield', targetId: car.id } });
         closeModal();
         toast('👑「你知道我爸是谁吗」已潜伏激活！首次被贴/举报将免疫并开启金牌护盾安全停满 8h');
         await loadAll();
-      } catch (err) { useShieldBtn.disabled = false; toast(errorMessage(err), true); }
+      } catch (err) { useShieldBtn.disabled = false; actionFailed(err); }
     };
 
     const useBountyBtn = $<HTMLButtonElement>('#use-bounty-btn');
     if (useBountyBtn) useBountyBtn.onclick = async () => {
       useBountyBtn.disabled = true;
       try {
-        const d = await api('/api/items/use', { method: 'POST', body: { itemId: 'bounty', targetId: slot.id } });
+        const d = await api('/api/items/use', { method: 'POST', body: { parkingId, itemId: 'bounty', targetId: slot.id } });
         if (d.shielded) {
           closeModal();
           toast('对方亮出【你知道我爸是谁吗】免疫随手拍并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN'));
@@ -789,14 +798,14 @@ export function createParkingUi({
           toast('📸 随手拍全额拿下！现场线人费 +' + (d.informantFee || 0).toLocaleString('zh-CN') + ' 金币');
           if (d.event) finishMovement(d.event);
         }
-      } catch (err) { useBountyBtn.disabled = false; toast(errorMessage(err), true); }
+      } catch (err) { useBountyBtn.disabled = false; actionFailed(err); }
     };
 
     const reportBtn = $<HTMLButtonElement>('#report-confirm');
     if (reportBtn) reportBtn.onclick = async () => {
       reportBtn.disabled = true;
       try {
-        const d = await api('/api/report', { method: 'POST', body: { slotId: slot.id, carId: car.id } });
+        const d = await api('/api/report', { method: 'POST', body: { parkingId, slotId: slot.id, carId: car.id } });
         if (d.failed) {
           closeModal();
           toast(d.message || '证据不足，举报失败（冷静 5 分钟）', true);
@@ -809,7 +818,7 @@ export function createParkingUi({
           toast('举报成功！现场赏金 +' + (d.instantReward || 0).toLocaleString('zh-CN') + ' 金币（扣罚 ' + d.fine.toLocaleString('zh-CN') + '，余款入次日全员分红池 · 今日第 ' + (d.todayCount ?? 1) + ' 次）');
           if (d.event) finishMovement(d.event);
         }
-      } catch (err) { toast(errorMessage(err), true); reportBtn.disabled = false; }
+      } catch (err) { actionFailed(err); reportBtn.disabled = false; }
     };
 
     if (ownCar) {
@@ -817,7 +826,7 @@ export function createParkingUi({
         const button = e.currentTarget as HTMLButtonElement;
         button.disabled = true;
         try {
-          const d = await api('/api/unpark', { method: 'POST', body: { carId: car.id, slotId: slot.id } });
+          const d = await api('/api/unpark', { method: 'POST', body: { parkingId, carId: car.id, slotId: slot.id } });
           const currentMe = view().me;
           if (d.income > 0 && currentMe) {
             currentMe.coins += d.income;
@@ -827,8 +836,7 @@ export function createParkingUi({
           finishMovement(d.event, { stay: view().activeLotOwnerId !== slot.ownerId });
         } catch (error) {
           button.disabled = false;
-          toast(errorMessage(error), true);
-          refreshVehicleDetail();
+          actionFailed(error);
         }
       };
     } else if (canTicket && !isShieldActive) {
@@ -838,7 +846,7 @@ export function createParkingUi({
         button.disabled = true;
         try {
           const d = await api('/api/ticket', {
-            method: 'POST', body: { slotId: slot.id, carId: car.id, message: $<HTMLInputElement>('#ticket-msg').value }
+            method: 'POST', body: { parkingId, slotId: slot.id, carId: car.id, message: $<HTMLInputElement>('#ticket-msg').value }
           });
           if (d.shielded) {
             closeModal();
@@ -850,8 +858,7 @@ export function createParkingUi({
           }
         } catch (error) {
           button.disabled = false;
-          toast(errorMessage(error), true);
-          refreshVehicleDetail();
+          actionFailed(error);
         }
       };
     }

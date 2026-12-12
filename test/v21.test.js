@@ -54,7 +54,7 @@ async function game(t) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, nickname: '友' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken };
+  return { request: require('./parking-request')(request), players, db, adminToken };
 }
 
 test('自助修改 PIN 校验原口令与错误锁定，修改后新 PIN 可正常登录', async t => {

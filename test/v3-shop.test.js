@@ -55,7 +55,7 @@ async function game(t) {
   for (const [i, inviteCode] of codes.entries()) {
     players.push(await request('auth/register', null, { inviteCode, username: '店' + i, pin: '1234' }));
   }
-  return { request, players, db, adminToken, ctx };
+  return { request: require('./parking-request')(request), players, db, adminToken, ctx };
 }
 
 test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
