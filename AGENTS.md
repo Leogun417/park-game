@@ -53,3 +53,17 @@
   （`public/` 与后端生成目录按目录整体发布，新模块随构建进入发布包。）
 - **数据库 Schema 变更必须无损迁移**：改动表结构时须在 `storage.js` 递增 `PRAGMA user_version`，在 `BEGIN IMMEDIATE` 单事务内完成老库平滑升级，并在 `test/storage.test.js` 补充迁移回归测试。
 - **版本更新公告复用**：若本次更新包含玩家需要感知的新规则/新玩法，在 `releases.js` 的 `RELEASES` 数组第 0 位新增一条更高版本号（如 `3.1.0`）的公告对象；上线后所有玩家首次进入会自动弹出一次公告，并可随时点击顶部 `📢` 按钮回看。
+
+## Agent skills
+
+### Issue tracker
+
+读写议题或发布规格时，使用 Leogun417/park-game 的 GitHub Issues。见 [议题跟踪](docs/agents/issue-tracker.md)。
+
+### Triage labels
+
+分诊议题时，使用五个默认角色与同名标签的映射。见 [分诊标签](docs/agents/triage-labels.md)。
+
+### Domain docs
+
+探索代码或讨论领域术语时，按单上下文布局查阅根目录的 `CONTEXT.md` 与 `docs/adr/`。见 [领域文档](docs/agents/domain.md)。

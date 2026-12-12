@@ -9,6 +9,9 @@ APP_DIR="${APP_DIR:-/opt/park-game}"
 SERVICE_NAME="${SERVICE_NAME:-parkgame}"
 DOCKER_CONTAINER="${DOCKER_CONTAINER:-parkgame}"
 BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/backup}"
+DATA_DIR="${DATA_DIR:-$APP_DIR/data}"
+DB_PATH="$DATA_DIR/park.sqlite"
+BACKUP_PATH=""
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8080/}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-15}"
@@ -87,12 +90,14 @@ fi
 echo "[2/6] Creating pre-deploy SQLite hot backup..."
 BACKUP_NAME="pre-deploy-$(date +%F-%H%M%S)-$$.sqlite"
 mkdir -p "$BACKUP_DIR"
-if [ "$HOST_NODE_MAJOR" -ge 22 ] && [ -f "$APP_DIR/data/park.sqlite" ] && [ -f "$APP_DIR/backup.js" ]; then
-  (cd "$APP_DIR" && "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_DIR/$BACKUP_NAME")
-  echo "Backup saved (host node): $BACKUP_DIR/$BACKUP_NAME"
+if [ "$HOST_NODE_MAJOR" -ge 22 ] && [ -f "$DB_PATH" ] && [ -f "$APP_DIR/backup.js" ]; then
+  (cd "$APP_DIR" && DATA_DIR="$DATA_DIR" "$NODE_BIN" "$APP_DIR/backup.js" "$BACKUP_DIR/$BACKUP_NAME")
+  BACKUP_PATH="$BACKUP_DIR/$BACKUP_NAME"
+  echo "Backup saved (host node): $BACKUP_PATH"
 elif sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" test -f /app/data/park.sqlite 2>/dev/null; then
   sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" node /app/backup.js "/app/backup/$BACKUP_NAME"
-  echo "Backup saved (docker exec): $BACKUP_DIR/$BACKUP_NAME"
+  BACKUP_PATH="$BACKUP_DIR/$BACKUP_NAME"
+  echo "Backup saved (docker exec): $BACKUP_PATH"
 else
   echo "Skip backup (no active park.sqlite found via host node or docker)"
 fi
@@ -110,8 +115,37 @@ for dir in public runtime; do
   fi
 done
 
+restore_database() {
+  # 新版本启动时会把 SQLite 升级到 v11；旧程序无法打开新库，因此失败回滚必须同时恢复数据快照。
+  if [ -z "$BACKUP_PATH" ] || [ ! -f "$BACKUP_PATH" ]; then
+    echo "No pre-deploy database backup to restore." >&2
+    return 0
+  fi
+  if [ -f "$DB_PATH" ]; then
+    failed_db="$DB_PATH.failed"
+    rm -f "$failed_db" "$failed_db-wal" "$failed_db-shm" 2>/dev/null || true
+    mv "$DB_PATH" "$failed_db" 2>/dev/null || cp -a "$DB_PATH" "$failed_db" 2>/dev/null || true
+    rm -f "$DB_PATH-wal" "$DB_PATH-shm" 2>/dev/null || true
+    if install -m 600 "$BACKUP_PATH" "$DB_PATH" 2>/dev/null; then
+      chown --reference="$failed_db" "$DB_PATH" 2>/dev/null || sudo -n chown --reference="$failed_db" "$DB_PATH" 2>/dev/null || true
+      echo "Database restored from $BACKUP_PATH (failed copy kept at $failed_db)." >&2
+    else
+      echo "WARNING: failed to restore database from $BACKUP_PATH" >&2
+    fi
+  elif sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" test -f /app/data/park.sqlite 2>/dev/null; then
+    if sudo -n /usr/bin/docker cp "$BACKUP_PATH" "$DOCKER_CONTAINER:/app/data/park.sqlite" >/dev/null 2>&1; then
+      echo "Database restored inside container $DOCKER_CONTAINER." >&2
+    else
+      echo "WARNING: failed to restore database inside container $DOCKER_CONTAINER" >&2
+    fi
+  else
+    echo "WARNING: no database found to restore at $DB_PATH" >&2
+  fi
+}
+
 rollback() {
-  echo "!!! Health check failed — rolling back to previous code..." >&2
+  echo "!!! Health check failed — rolling back code and database..." >&2
+  sudo -n /usr/bin/systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
   for f in server.js storage.js releases.js backup.js; do
     if [ -f "$ROLLBACK_DIR/$f" ]; then
       cp -a "$ROLLBACK_DIR/$f" "$APP_DIR/$f"
@@ -129,6 +163,7 @@ rollback() {
     fi
     rm -rf "$APP_DIR/$dir.failed"
   done
+  restore_database
   sudo -n /usr/bin/systemctl restart "$SERVICE_NAME" || true
   echo "Rollback completed. Recent service logs:" >&2
   sudo -n /usr/bin/journalctl -u "$SERVICE_NAME" -n 40 --no-pager >&2 || true
