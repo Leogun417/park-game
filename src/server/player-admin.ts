@@ -32,7 +32,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
   }
 
   function managePlayers(res: Response, action: unknown, playerIds: unknown, body: RequestBody) {
-    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'rename'].includes(action)) {
+    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'renew', 'rename'].includes(action)) {
       return fail(res, 400, '请选择有效的管理操作');
     }
     if (!Array.isArray(playerIds) || !playerIds.length || playerIds.some(id => typeof id !== 'string' || !id)) {
@@ -45,7 +45,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
     const targets = players.filter(player => player !== undefined);
     if (targets.length !== ids.size) return fail(res, 404, '有玩家已不存在，请刷新管理台');
 
-    const result: { count: number; coins?: number; giftedCount?: number; durationHours?: number; expiresAt?: number; username?: string; nickname?: string; oldUsername?: string } = { count: targets.length };
+    const result: { count: number; coins?: number; giftedCount?: number; renewedCount?: number; durationHours?: number; expiresAt?: number; modelName?: string; username?: string; nickname?: string; oldUsername?: string } = { count: targets.length };
     if (action === 'settle') {
       settle(ids);
       return ok(res, result);
@@ -53,6 +53,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
 
     let amount = 0, quantity = 0, newUsername = '', durationHours = 0, expiresAt = 0;
     let model: CarModel | undefined;
+    const renewCars = new Map<string, { id: string }[]>();
     if (action === 'rename') {
       if (targets.length !== 1) return fail(res, 400, '修改用户名一次只能选择 1 位玩家');
       newUsername = String(body.username ?? body.nickname ?? '').trim().slice(0, 12);
@@ -83,6 +84,25 @@ export function createPlayerAdmin(services: Pick<GameServices,
       const full = targets.filter(p => countCars(p.id, modelId) + quantity > MAX_PER_MODEL);
       if (full.length) return fail(res, 409, full.map(p => p.username).join('、') +
         '的同款车型将超过 ' + MAX_PER_MODEL + ' 辆，本次未赠送任何车辆');
+    } else if (action === 'renew') {
+      const rawModelId = String(body.modelId ?? '');
+      model = rawModelId ? MODELS.find(m => m.id === rawModelId) : undefined;
+      if (rawModelId && !model) return fail(res, 400, '请选择存在的车型');
+      durationHours = Number(body.durationHours);
+      if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 720) {
+        return fail(res, 400, '续期时长须为 1–720 小时的整数');
+      }
+      const missing: string[] = [];
+      for (const player of targets) {
+        const cars = model
+          ? db.all<{ id: string }>('SELECT id FROM cars WHERE playerId = ? AND expiresAt > ? AND modelId = ?', player.id, time, model.id)
+          : db.all<{ id: string }>('SELECT id FROM cars WHERE playerId = ? AND expiresAt > ?', player.id, time);
+        if (!cars.length) missing.push(player.username);
+        else renewCars.set(player.id, cars);
+      }
+      if (missing.length) {
+        return fail(res, 409, missing.join('、') + (model ? '没有「' + model.name + '」的限时体验车' : '没有限时体验车') + '，本次未续期');
+      }
     }
 
     db.transaction(() => {
@@ -95,6 +115,11 @@ export function createPlayerAdmin(services: Pick<GameServices,
           pushLedger(player.id, 'ADMIN_ADJUST', amount, null, time);
         } else if (action === 'gift' && model) {
           for (let i = 0; i < quantity; i++) createCar(player.id, model.id, time, expiresAt);
+        } else if (action === 'renew') {
+          const delta = durationHours * 3600000;
+          for (const car of renewCars.get(player.id) || []) {
+            db.run('UPDATE cars SET expiresAt = expiresAt + ? WHERE id = ? AND expiresAt > 0', delta, car.id);
+          }
         } else if (action === 'reset-pin') {
           db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
         } else {
@@ -130,6 +155,16 @@ export function createPlayerAdmin(services: Pick<GameServices,
       result.giftedCount = targets.length * quantity;
       result.durationHours = durationHours;
       result.expiresAt = expiresAt;
+    } else if (action === 'renew') {
+      let renewedCount = 0;
+      for (const player of targets) {
+        const count = renewCars.get(player.id)?.length || 0;
+        renewedCount += count;
+        sendSse({ type: 'renew', name: model?.name || '', count, durationHours }, player.id);
+      }
+      result.renewedCount = renewedCount;
+      result.durationHours = durationHours;
+      if (model) result.modelName = model.name;
     } else if (action === 'rename') {
       sendSse({ type: 'refresh' });
       sendSse({ type: 'feed' });

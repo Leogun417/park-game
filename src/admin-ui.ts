@@ -11,6 +11,7 @@ export function createAdminUi({
     { id: 'rename', label: '修改用户名', hint: '管理员可无限制帮单个玩家修改登录用户名（不消耗其自助改名机会，原 4 位 PIN 不变）。' },
     { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
     { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值；支持永久赠送或设定临时体验期限（到期自动结算收益并回收，不可卖出）。' },
+    { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车顺延有效期；可指定车型，续期时长会叠加到每辆车当前的到期时间上。' },
     { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
     { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
     { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
@@ -201,6 +202,7 @@ export function createAdminUi({
     }
     const isDelete = actionId === 'delete';
     const isGift = actionId === 'gift';
+    const isRenew = actionId === 'renew';
     const giftModels = overview.models || [];
     const expected = isDelete ? (players.length === 1 ? players[0].nickname : '确认删除') : '';
     let fields = '';
@@ -229,6 +231,13 @@ export function createAdminUi({
         '</select></label>' +
         '<label class="dialog-field hidden" id="adm-custom-hours-wrap">自定义期限（小时）' +
         '<input type="number" name="customHours" min="1" max="720" step="1" placeholder="输入 1–720 小时"></label>';
+    } else if (isRenew) {
+      fields = '<label class="dialog-field">车型范围<select name="modelId">' +
+        '<option value="">全部限时体验车</option>' + giftModels.map(model =>
+          '<option value="' + esc(model.id) + '">' + esc(model.name) + '</option>').join('') +
+        '</select></label>' +
+        '<label class="dialog-field">续期时长（小时）<input type="number" name="durationHours" ' +
+        'min="1" max="720" step="1" placeholder="输入 1–720 小时" required></label>';
     } else if (isDelete) {
       fields = '<label class="dialog-field">输入「' + esc(expected) +
         '」确认删除<input name="confirmation" autocomplete="off" required></label>';
@@ -278,6 +287,10 @@ export function createAdminUi({
         const preset = formField(form, 'durationPreset').value;
         body.durationHours = preset === 'custom' ? Number(formField(form, 'customHours').value) : Number(preset);
       }
+      if (isRenew) {
+        body.modelId = formField(form, 'modelId').value;
+        body.durationHours = Number(formField(form, 'durationHours').value);
+      }
       const button = form.querySelector('button')!;
       button.disabled = true;
       try {
@@ -286,7 +299,9 @@ export function createAdminUi({
         toast(isRename ? '已将「' + result.oldUsername + '」改名为「' + result.username + '」'
           : isGift ? ('已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆' +
             ((result.durationHours ?? 0) > 0 ? '体验车（' + result.durationHours + ' 小时有效）' : '永久车'))
-            : action.label + '完成 · ' + result.count + ' 位玩家');
+            : isRenew ? ('已为 ' + result.count + ' 位玩家的 ' + result.renewedCount + ' 辆体验车续期 ' +
+              result.durationHours + ' 小时' + (result.modelName ? '（' + result.modelName + '）' : ''))
+              : action.label + '完成 · ' + result.count + ' 位玩家');
         await refreshAdminView();
       } catch (error) {
         button.disabled = false;
