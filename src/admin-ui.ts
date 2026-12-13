@@ -11,7 +11,7 @@ export function createAdminUi({
     { id: 'rename', label: '修改用户名', hint: '管理员可无限制帮单个玩家修改登录用户名（不消耗其自助改名机会，原 4 位 PIN 不变）。' },
     { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
     { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值；支持永久赠送或设定临时体验期限（到期自动结算收益并回收，不可卖出）。' },
-    { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车顺延有效期；可指定车型，续期时长会叠加到每辆车当前的到期时间上。' },
+    { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车顺延有效期；可指定车型，续期时长支持小数，并会叠加到每辆车当前的到期时间上。' },
     { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
     { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
     { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
@@ -236,8 +236,8 @@ export function createAdminUi({
         '<option value="">全部限时体验车</option>' + giftModels.map(model =>
           '<option value="' + esc(model.id) + '">' + esc(model.name) + '</option>').join('') +
         '</select></label>' +
-        '<label class="dialog-field">续期时长（小时）<input type="number" name="durationHours" ' +
-        'min="1" max="720" step="1" placeholder="输入 1–720 小时" required></label>';
+        '<label class="dialog-field">续期时长（小时，可填小数）<input type="number" name="durationHours" ' +
+        'min="0.1" max="720" step="any" placeholder="如 1.5，0.1–720 小时" required></label>';
     } else if (isDelete) {
       fields = '<label class="dialog-field">输入「' + esc(expected) +
         '」确认删除<input name="confirmation" autocomplete="off" required></label>';

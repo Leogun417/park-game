@@ -89,8 +89,8 @@ export function createPlayerAdmin(services: Pick<GameServices,
       model = rawModelId ? MODELS.find(m => m.id === rawModelId) : undefined;
       if (rawModelId && !model) return fail(res, 400, '请选择存在的车型');
       durationHours = Number(body.durationHours);
-      if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 720) {
-        return fail(res, 400, '续期时长须为 1–720 小时的整数');
+      if (!Number.isFinite(durationHours) || durationHours < 0.1 || durationHours > 720) {
+        return fail(res, 400, '续期时长须为 0.1–720 小时（支持小数）');
       }
       const missing: string[] = [];
       for (const player of targets) {
@@ -116,7 +116,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
         } else if (action === 'gift' && model) {
           for (let i = 0; i < quantity; i++) createCar(player.id, model.id, time, expiresAt);
         } else if (action === 'renew') {
-          const delta = durationHours * 3600000;
+          const delta = Math.round(durationHours * 3600000);
           for (const car of renewCars.get(player.id) || []) {
             db.run('UPDATE cars SET expiresAt = expiresAt + ? WHERE id = ? AND expiresAt > 0', delta, car.id);
           }
