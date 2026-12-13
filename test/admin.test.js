@@ -78,7 +78,7 @@ test('批量送车统一检查同款上限，成功时直接入库且不扣金�
   for (const player of [a, b]) assert.equal((await request('me', player.token)).player.coins, 0);
 });
 
-test('管理员可自定义时长续期限时体验车，支持按车型筛选且不影响停车状态', async t => {
+test('管理员可自定义时长续期限时体验车，支持小数、按车型筛选且不影响停车状态', async t => {
   const { request, players: [a, b], batch, db } = await game(t);
   await batch('renew', [b], { durationHours: 6 }, 409);
 
@@ -112,9 +112,14 @@ test('管理员可自定义时长续期限时体验车，支持按车型筛选�
   assert.equal(byModel(afterFilter, 'm02').expiresAt, byModel(beforeFilter, 'm02').expiresAt);
   assert.equal(byModel(afterFilter, 'm03').expiresAt, byModel(beforeFilter, 'm03').expiresAt + 2 * 3600000);
 
+  const beforeFraction = tempCars();
+  const fractional = await batch('renew', [a], { modelId: 'm03', durationHours: 1.1 });
+  assert.equal(fractional.renewedCount, 1);
+  assert.equal(byModel(tempCars(), 'm03').expiresAt, byModel(beforeFraction, 'm03').expiresAt + Math.round(1.1 * 3600000));
+
   await batch('renew', [a], { durationHours: 0 }, 400);
+  await batch('renew', [a], { durationHours: 0.05 }, 400);
   await batch('renew', [a], { durationHours: 721 }, 400);
-  await batch('renew', [a], { durationHours: 1.5 }, 400);
   await batch('renew', [a], { modelId: 'm26', durationHours: 1 }, 409);
   await batch('renew', [a, b], { durationHours: 1 }, 409);
 });
