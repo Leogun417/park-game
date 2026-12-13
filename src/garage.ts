@@ -1,5 +1,5 @@
 import { valetTime } from './shared/valet.js';
-import { escapeMarkup as esc, vehicleImage as carImg, type VehicleModel } from './parking-scene.js';
+import { escapeMarkup as esc, showcaseVehicleImage as carImg, type VehicleModel } from './parking-scene.js';
 import { pokedexProgress } from './shared/economy.js';
 
 export interface CarModel extends VehicleModel {

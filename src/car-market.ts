@@ -1,4 +1,4 @@
-import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
+import { escapeMarkup as esc, showcaseVehicleImage as carImg } from './parking-scene.js';
 import { styleChips, type CarModel, type OwnedCar } from './garage.js';
 import { BOOST_BPS, incomeCurveRates } from './shared/economy.js';
 

@@ -413,7 +413,9 @@ function serveStatic(req, res, pathname) {
     if (statErr || !st.isFile()) return fail(res, 404, '页面不存在');
     const ext = path.extname(full).toLowerCase();
     const etag = `W/"${st.size.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
-    const cacheControl = ext === '.webp' ? 'public, max-age=604800' : 'no-cache';
+    // 统一走 ETag 协商缓存：文件没变返回 304 省流量，变了自动返回新内容。
+    // 这样替换贴图后玩家一刷新就拿到新版，无需手动改 URL 版本号或通知清缓存。
+    const cacheControl = 'no-cache';
     if (req.headers['if-none-match'] === etag) {
       res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
       res.end();

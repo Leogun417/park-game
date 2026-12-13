@@ -1,5 +1,5 @@
 import { $, $$, errorMessage, formField, formatDateTime } from './ui-dom.js';
-import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
+import { escapeMarkup as esc, showcaseVehicleImage as carImg } from './parking-scene.js';
 import type { UiServices } from './ui-services.js';
 
 function localDateTimeValue(timestamp: number) {

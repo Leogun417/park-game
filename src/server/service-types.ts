@@ -81,6 +81,7 @@ export interface CarModel {
   tier: number;
   style: string;
   image: string;
+  showcaseImage: string;
 }
 
 export interface ShopItem {
