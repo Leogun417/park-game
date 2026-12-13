@@ -173,7 +173,7 @@ test('体验车先回库或先到期都只结算一次', async t => {
   for (const [host, returnFirst] of [[firstHost, true], [secondHost, false]]) {
     const slotId = slots.find(slot => slot.ownerId === host.player.id).id;
     await request('admin/players/batch', adminToken, {
-      action: 'gift', playerIds: [owner.player.id], modelId: 'm26', durationHours: 1
+      action: 'gift', playerIds: [owner.player.id], modelId: 'm26', expiresAt: Date.now() + 3600000
     });
     const carId = (await request('cars', owner.token)).cars.find(car => car.modelId === 'm26').id;
     await request('park', owner.token, { carId, slotId });
@@ -638,7 +638,7 @@ test('同车重停后旧页面的取车、执法和加急单均不能操作新�
 test('迟到的取车请求先按体验车到期时刻结算，拒绝请求也不撤销回收', async t => {
   const { request, players: [owner, host], db, adminToken } = await game(t);
   await request('admin/players/batch', adminToken, {
-    action: 'gift', playerIds: [owner.player.id], modelId: 'm26', durationHours: 1
+    action: 'gift', playerIds: [owner.player.id], modelId: 'm26', expiresAt: Date.now() + 3600000
   });
   const carId = (await request('cars', owner.token)).cars.find(car => car.modelId === 'm26').id;
   const slotId = (await request('slots', owner.token)).slots.find(s => s.ownerId === host.player.id).id;
@@ -725,7 +725,7 @@ test('幻影低调位 8 小时免费举报保留此前到手峰值，赏金和�
   t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [owner, host, reporter], db, adminToken } = await game(t, { fixedRoll: 0 });
   await request('admin/players/batch', adminToken, {
-    action: 'gift', playerIds: [owner.player.id], modelId: 'm15', durationHours: 24
+    action: 'gift', playerIds: [owner.player.id], modelId: 'm15', expiresAt: Date.now() + 24 * 3600000
   });
   const carId = (await request('cars', owner.token)).cars.find(c => c.modelId === 'm15').id;
   const slotId = (await request('slots', owner.token)).slots.find(s => s.ownerId === host.player.id && s.index === 1).id;

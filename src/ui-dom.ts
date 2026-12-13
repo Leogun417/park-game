@@ -14,6 +14,14 @@ export function formField(form: HTMLFormElement, name: string): HTMLInputElement
   return form.querySelector<HTMLInputElement>('[name="' + name + '"]')!;
 }
 
+export function formatDateTime(timestamp: number): string {
+  if (!timestamp) return '-';
+  return new Date(timestamp).toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false
+  });
+}
+
 interface ClickAction {
   selector: string;
   run(control: HTMLButtonElement): void | Promise<void>;

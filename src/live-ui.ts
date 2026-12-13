@@ -1,4 +1,4 @@
-import { $ } from './ui-dom.js';
+import { $, formatDateTime } from './ui-dom.js';
 import type { GameEvent } from './game-sync.js';
 import type { GameSlot } from './game-api.js';
 import type { CarModel } from './garage.js';
@@ -73,12 +73,12 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     } else if (d.type === 'adjust') {
       toast('管理员调整 ' + (d.amount > 0 ? '+' : '') + d.amount);
     } else if (d.type === 'gift') {
-      toast(d.durationHours > 0
-        ? '收到管理员限时体验车 ' + d.name + ' × ' + d.count + '（有效期 ' + d.durationHours + ' 小时），快去停进车位赚金币！'
+      toast(d.expiresAt > 0
+        ? '收到管理员限时体验车 ' + d.name + ' × ' + d.count + '（有效期至 ' + formatDateTime(d.expiresAt) + '），快去停进车位赚金币！'
         : '收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库', false, 7000);
     } else if (d.type === 'renew') {
       toast('管理员为你的' + (d.name ? '「' + d.name + '」' : '') + '体验车 × ' + d.count +
-        ' 续期 ' + d.durationHours + ' 小时，有效期已顺延', false, 7000);
+        ' 续期至 ' + formatDateTime(d.expiresAt), false, 7000);
     } else if (d.type === 'car-expired') {
       sync.invalidateLots();
       toast('活动体验车「' + d.modelName + '」已到期自动回收' +

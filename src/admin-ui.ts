@@ -1,6 +1,13 @@
-import { $, $$, errorMessage, formField } from './ui-dom.js';
+import { $, $$, errorMessage, formField, formatDateTime } from './ui-dom.js';
 import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
 import type { UiServices } from './ui-services.js';
+
+function localDateTimeValue(timestamp: number) {
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+    'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
 
 export function createAdminUi({
   api, closeModal, loadAll, openModal, setAuthTab, state, toast, authMsg
@@ -10,8 +17,8 @@ export function createAdminUi({
   const ADMIN_ACTIONS = [
     { id: 'rename', label: '修改用户名', hint: '管理员可无限制帮单个玩家修改登录用户名（不消耗其自助改名机会，原 4 位 PIN 不变）。' },
     { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
-    { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值；支持永久赠送或设定临时体验期限（到期自动结算收益并回收，不可卖出）。' },
-    { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车顺延有效期；可指定车型，续期时长支持小数，并会叠加到每辆车当前的到期时间上。' },
+    { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值；支持永久赠送或选择截止时间发放限时体验车（到期自动结算收益并回收，不可卖出）。' },
+    { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车设置新的截止时间；可指定车型，新截止时间需晚于每辆车当前的到期时间。' },
     { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
     { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
     { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
@@ -204,6 +211,8 @@ export function createAdminUi({
     const isGift = actionId === 'gift';
     const isRenew = actionId === 'renew';
     const giftModels = overview.models || [];
+    const now = Date.now();
+    const latestTempExpiry = Math.max(0, ...players.map(p => p.tempCarMaxExpiresAt || 0));
     const expected = isDelete ? (players.length === 1 ? players[0].nickname : '确认删除') : '';
     let fields = '';
     if (isRename) {
@@ -219,25 +228,24 @@ export function createAdminUi({
         '</select></label><div class="admin-gift-preview hidden"></div>' +
         '<label class="dialog-field">每人赠送数量<input type="number" name="quantity" min="1" max="' +
         overview.maxPerModel + '" step="1" value="1" required></label>' +
-        '<label class="dialog-field">赠送期限<select name="durationPreset">' +
-        '<option value="0">永久赠送</option>' +
-        '<option value="2">临时体验 · 2 小时</option>' +
-        '<option value="6">临时体验 · 6 小时</option>' +
-        '<option value="12">临时体验 · 12 小时</option>' +
-        '<option value="24">临时体验 · 24 小时（1 天）</option>' +
-        '<option value="72">临时体验 · 72 小时（3 天）</option>' +
-        '<option value="168">临时体验 · 168 小时（7 天）</option>' +
-        '<option value="custom">自定义小时数（1–720）</option>' +
+        '<label class="dialog-field">赠送期限<select name="giftType">' +
+        '<option value="permanent">永久赠送</option>' +
+        '<option value="limited">限时体验 · 指定截止时间</option>' +
         '</select></label>' +
-        '<label class="dialog-field hidden" id="adm-custom-hours-wrap">自定义期限（小时）' +
-        '<input type="number" name="customHours" min="1" max="720" step="1" placeholder="输入 1–720 小时"></label>';
+        '<label class="dialog-field hidden" id="adm-gift-deadline-wrap">截止时间（到期自动结算收益并回收）' +
+        '<input type="datetime-local" name="expiresAt" value="' + localDateTimeValue(now + 86400000) +
+        '" min="' + localDateTimeValue(now + 60000) + '"></label>';
     } else if (isRenew) {
       fields = '<label class="dialog-field">车型范围<select name="modelId">' +
         '<option value="">全部限时体验车</option>' + giftModels.map(model =>
           '<option value="' + esc(model.id) + '">' + esc(model.name) + '</option>').join('') +
         '</select></label>' +
-        '<label class="dialog-field">续期时长（小时，可填小数）<input type="number" name="durationHours" ' +
-        'min="0.1" max="720" step="any" placeholder="如 1.5，0.1–720 小时" required></label>';
+        (latestTempExpiry > 0
+          ? '<p class="admin-action-hint">所选玩家现有体验车最晚到期：' + formatDateTime(latestTempExpiry) + '。</p>'
+          : '<p class="admin-action-hint">所选玩家当前没有限时体验车。</p>') +
+        '<label class="dialog-field">新的截止时间<input type="datetime-local" name="expiresAt" value="' +
+        localDateTimeValue(Math.max(now + 86400000, latestTempExpiry + 86400000)) +
+        '" min="' + localDateTimeValue(Math.max(now, latestTempExpiry) + 60000) + '" required></label>';
     } else if (isDelete) {
       fields = '<label class="dialog-field">输入「' + esc(expected) +
         '」确认删除<input name="confirmation" autocomplete="off" required></label>';
@@ -265,10 +273,10 @@ export function createAdminUi({
         preview.innerHTML = model ? carImg(model, 'admin-gift-car', true) + '<strong>' + esc(model.name) + '</strong>' : '';
         preview.classList.toggle('hidden', !model);
       };
-      formField(form, 'durationPreset').onchange = (e) => {
-        const isCustom = (e.target as HTMLSelectElement).value === 'custom';
-        $('#adm-custom-hours-wrap').classList.toggle('hidden', !isCustom);
-        formField(form, 'customHours').required = isCustom;
+      formField(form, 'giftType').onchange = (e) => {
+        const isLimited = (e.target as HTMLSelectElement).value === 'limited';
+        $('#adm-gift-deadline-wrap').classList.toggle('hidden', !isLimited);
+        formField(form, 'expiresAt').required = isLimited;
       };
     }
     form.onsubmit = async (event) => {
@@ -284,12 +292,25 @@ export function createAdminUi({
       if (isGift) {
         body.modelId = formField(form, 'modelId').value;
         body.quantity = Number(formField(form, 'quantity').value);
-        const preset = formField(form, 'durationPreset').value;
-        body.durationHours = preset === 'custom' ? Number(formField(form, 'customHours').value) : Number(preset);
+        if (formField(form, 'giftType').value === 'limited') {
+          const expiresAt = new Date(formField(form, 'expiresAt').value).getTime();
+          if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+            showError('截止时间必须晚于当前时间');
+            return;
+          }
+          body.expiresAt = expiresAt;
+        } else {
+          body.expiresAt = 0;
+        }
       }
       if (isRenew) {
         body.modelId = formField(form, 'modelId').value;
-        body.durationHours = Number(formField(form, 'durationHours').value);
+        const expiresAt = new Date(formField(form, 'expiresAt').value).getTime();
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+          showError('截止时间必须晚于当前时间');
+          return;
+        }
+        body.expiresAt = expiresAt;
       }
       const button = form.querySelector('button')!;
       button.disabled = true;
@@ -298,9 +319,9 @@ export function createAdminUi({
         if (form.isConnected) closeModal();
         toast(isRename ? '已将「' + result.oldUsername + '」改名为「' + result.username + '」'
           : isGift ? ('已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆' +
-            ((result.durationHours ?? 0) > 0 ? '体验车（' + result.durationHours + ' 小时有效）' : '永久车'))
-            : isRenew ? ('已为 ' + result.count + ' 位玩家的 ' + result.renewedCount + ' 辆体验车续期 ' +
-              result.durationHours + ' 小时' + (result.modelName ? '（' + result.modelName + '）' : ''))
+            ((result.expiresAt ?? 0) > 0 ? '体验车（有效期至 ' + formatDateTime(result.expiresAt!) + '）' : '永久车'))
+            : isRenew ? ('已为 ' + result.count + ' 位玩家的 ' + result.renewedCount + ' 辆体验车续期至 ' +
+              formatDateTime(result.expiresAt!) + (result.modelName ? '（' + result.modelName + '）' : ''))
               : action.label + '完成 · ' + result.count + ' 位玩家');
         await refreshAdminView();
       } catch (error) {
