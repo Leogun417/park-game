@@ -115,14 +115,15 @@ cat "$LOG"
 
 [ "$RC" -eq 1 ] || fail "健康检查失败时应以 1 退出，实际 $RC"
 grep -q 'Database restored from' "$WORK/deploy.out" || fail "回滚日志缺少数据库恢复记录"
-grep -q 'restart#1 rc=0' "$LOG" || fail "新版本首次启动未完成 v11 升级"
+grep -q 'restart#1 rc=0' "$LOG" || fail "新版本首次启动未完成升级"
 grep -q 'restart#2 rc=0' "$LOG" || fail "旧程序无法打开恢复后的库"
 
-"$NODE" - "$APP" <<'NODE' || exit 1
+"$NODE" - "$APP" "$ROOT" <<'NODE' || exit 1
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { DatabaseSync } = require('node:sqlite');
 const app = process.argv[2];
+const root = process.argv[3];
 const db = new DatabaseSync(path.join(app, 'data', 'park.sqlite'), { readOnly: true });
 try {
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, 10);
@@ -132,9 +133,19 @@ try {
 } finally { db.close(); }
 const failed = new DatabaseSync(path.join(app, 'data', 'park.sqlite.failed'), { readOnly: true });
 try {
-  assert.equal(failed.prepare('PRAGMA user_version').get().user_version, 11);
+  // 预期版本以本次要发的 storage.js（$ROOT）为准：回滚已把 app 里的 storage.js 换回旧版，不能用它取版本。
+  const os = require('node:os');
+  const fs = require('node:fs');
+  const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-drill-probe-'));
+  let expected;
+  const probe = require(path.join(root, 'storage.js')).openStore(probeDir);
+  try { expected = probe.get('PRAGMA user_version').user_version; } finally {
+    probe.close();
+    fs.rmSync(probeDir, { recursive: true, force: true });
+  }
+  assert.equal(failed.prepare('PRAGMA user_version').get().user_version, expected);
 } finally { failed.close(); }
-console.log('rollback state verified: live=v10, failed copy=v11, credentials/history preserved');
+console.log('rollback state verified: live=v10, failed copy=current schema, credentials/history preserved');
 NODE
 
 cmp -s "$WORK/old-storage.js" "$APP/storage.js" || fail "回滚后 storage.js 未恢复为旧版本"
