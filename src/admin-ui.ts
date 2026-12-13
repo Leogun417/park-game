@@ -17,11 +17,24 @@ export function createAdminUi({
     { id: 'delete', label: '删除账号', hint: '永久删除所选玩家的账号、金币、车辆、车位、流水和登录态。' }
   ];
 
+  const WX_TPL_LABELS: Record<string, string> = {
+    BIG_TICKET: '车被贴条', REVENGE_TICKET: '宿敌复仇贴条', BIG_REPORT: '车被举报拖走',
+    REPORT_FAIL: '举报翻车播报', CONE_LOCK: '空位被路霸锁', REPORT_REWARD: '每日举报分红',
+    WEEKLY_REPORT: '每周小报', GAME_UPDATE: '游戏更新提醒'
+  };
+  let wxTplState: { ok?: boolean; types?: string[]; templates?: Record<string, string>;
+    credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } | null = null;
+
   async function loadAdmin() {
     try {
       state.overview = await api('/api/admin/overview');
     } catch (e) {
       state.overview = null;
+    }
+    try {
+      wxTplState = await api('/api/admin/wx-templates');
+    } catch (e) {
+      wxTplState = null;
     }
     renderAdminPage();
   }
@@ -87,9 +100,48 @@ export function createAdminUi({
     $<HTMLButtonElement>('#adm-batch-open').disabled = !checked || !action.value;
   }
 
+  function renderWxTemplates() {
+    const box = $('#adm-wx-templates');
+    if (!box) return;
+    const st = wxTplStateSafe();
+    if (!st) {
+      box.innerHTML = '<div class="empty-state">配置不可用</div>';
+      return;
+    }
+    const cred: Record<string, string> = st.credentials || { callbackToken: '', appId: '', appSecret: '', gameUrl: '' };
+    const credField = (label: string, key: string, placeholder: string) =>
+      '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
+      '<span style="min-width:120px">' + label + '</span>' +
+      '<input class="inline-input" style="flex:1;min-width:0" data-wx-cred="' + key + '" value="' + esc(cred[key] || '') + '" placeholder="' + placeholder + '"></label>';
+    box.innerHTML =
+      credField('回调 Token', 'callbackToken', '与测试号接口配置里填的一致') +
+      credField('appID', 'appId', '测试号 appID') +
+      credField('appSecret', 'appSecret', '测试号 appSecret（留空回退环境变量）') +
+      credField('跳转地址', 'gameUrl', '模板卡片点击跳转，如 http://IP:8080/') +
+      '<div class="sub" style="margin:10px 0 2px">关注二维码（玩家绑定弹窗直接展示，扫码即关注）</div>' +
+      '<div class="actions" style="align-items:center">' +
+      '<img id="adm-wx-qr-img" src="/api/wx-qr?t=' + Date.now() + '" alt="关注二维码" ' +
+      'onerror="this.replaceWith(document.createTextNode(\'尚未生成，点右侧按钮生成\'))" ' +
+      'style="width:120px;height:120px;border:1px solid #ddd">' +
+      '<button class="btn" id="adm-wx-qr-gen" type="button">生成/刷新二维码</button>' +
+      '</div>' +
+      '<div class="sub" style="margin:10px 0 2px">模板 ID（留空回退环境变量）</div>' +
+      (st.types || []).map(t =>
+        '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
+        '<span style="min-width:120px">' + esc(WX_TPL_LABELS[t] || t) + '</span>' +
+        '<input class="inline-input" style="flex:1;min-width:0" data-wx-tpl="' + esc(t) + '" value="' + esc(st.templates[t] || '') + '" placeholder="留空回退环境变量"></label>').join('');
+  }
+
+  function wxTplStateSafe(): { types: string[]; templates: Record<string, string>;
+      credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } | null {
+    return wxTplState && Array.isArray(wxTplState.types) ? wxTplState as { types: string[]; templates: Record<string, string>;
+      credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } : null;
+  }
+
   function renderAdminPage() {
     const codesBox = $('#adm-codes');
     const playersBox = $('#adm-players');
+    renderWxTemplates();
     if (!state.overview) {
       state.adminSelected.clear();
       $<HTMLButtonElement>('#adm-copy-unused').disabled = true;
@@ -333,6 +385,35 @@ export function createAdminUi({
           await api('/api/admin/settle', { method: 'POST', body: {} });
           toast('全员结算完成');
           await refreshAdminView();
+        } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '#adm-wx-qr-gen', run: async () => {
+        try {
+          const d = await api('/api/admin/wx-qrcode', { method: 'POST', body: {} });
+          toast('关注二维码已生成');
+          renderWxTemplates();
+        } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '#adm-wx-save', run: async () => {
+        const st = wxTplStateSafe();
+        if (!st) return toast('模板配置尚未加载，无法保存', true);
+        const templates: Record<string, string> = {};
+        for (const t of st.types) {
+          const input = $<HTMLInputElement>('[data-wx-tpl="' + t + '"]');
+          if (input) templates[t] = input.value.trim();
+        }
+        const credentials: Record<string, string> = {};
+        for (const key of ['callbackToken', 'appId', 'appSecret', 'gameUrl']) {
+          const input = $<HTMLInputElement>('[data-wx-cred="' + key + '"]');
+          if (input) credentials[key] = input.value.trim();
+        }
+        try {
+          const d = await api('/api/admin/wx-templates', { method: 'POST', body: { templates, credentials } });
+          wxTplState = { types: st.types, templates: d.templates || {}, credentials: d.credentials };
+          renderWxTemplates();
+          toast('微信通知配置已保存，即时生效');
         } catch (err) { toast(errorMessage(err), true); }
 
     } },

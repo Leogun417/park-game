@@ -15,12 +15,14 @@ import { createAccounts } from './accounts';
 import { createPlayerAdmin } from './player-admin';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
+import { createWechatChannel } from './wechat';
 import * as rules from './rules';
 import type { GameServices } from './service-types';
 
 type Infrastructure = Pick<GameServices,
   'db' | 'crypto' | 'uid' | 'ok' | 'fail' | 'readBody' | 'getToken' | 'requireUser' |
-  'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES'
+  'requireAdmin' | 'closeStream' | 'streams' | 'sendSse' | 'RELEASES' |
+  'wxCallbackToken' | 'wxAppId' | 'wxAppSecret' | 'wxTemplateId' | 'wxTemplateMap' | 'wxGameUrl'
 >;
 
 export function createGameServices(infra: Infrastructure, adminPin: string | undefined) {
@@ -32,6 +34,23 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     CAP_MINUTES, OVERTIME_CAP_MINUTES, SAFE_PARK_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
     HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT, TICKET_HOST_SHARE, TICKET_EXTRA_SHARE,
     slotMultiplier, parkingIncomeAt, SHOP_ITEMS, ITEM_MAP
+  };
+
+  // 微信测试号通道：pushFeed 是全部社交事件（贴条/举报/护盾/分红/周报等）的统一出口，
+  // 写库与 SSE 之后把定向事件转给已绑定玩家私信提醒；通知队列纯内存、事务外异步发送，绝不阻塞玩法。
+  const wechat = createWechatChannel({
+    callbackToken: infra.wxCallbackToken, appid: infra.wxAppId, secret: infra.wxAppSecret,
+    templateId: infra.wxTemplateId, templateMap: infra.wxTemplateMap, gameUrl: infra.wxGameUrl,
+    db, requireUser: infra.requireUser, requireAdmin: infra.requireAdmin, ok: infra.ok, fail: infra.fail, readBody: infra.readBody,
+    makeCode: () => crypto.randomBytes(4).toString('hex').toUpperCase(),
+    sha1: value => crypto.createHash('sha1').update(value).digest('hex'),
+    log: (...args: unknown[]) => console.error(...args)
+  });
+  const recordsPushFeed = records.pushFeed.bind(records);
+  base.pushFeed = (type: string, actorId: string | null, actorName: string, targetId: string | null,
+    targetName: string | null, text: string, time: number) => {
+    recordsPushFeed(type, actorId, actorName, targetId, targetName, text, time);
+    wechat.onFeedEvent({ type, actorId, targetId, text, time });
   };
 
   const vehicles = createVehicleSettlement(base);
@@ -80,5 +99,5 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
   });
 
-  return { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup };
+  return { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup, wechat };
 }

@@ -65,6 +65,8 @@ export interface PlayerRow {
   dailyTicketCount: number;
   unlockedModels: string;
   pokedexClaimed?: string;
+  wxOpenid?: string;
+  wxNotifyOff?: string;
 }
 
 export interface CarModel {
@@ -130,6 +132,14 @@ export interface GameServices {
   streams: Map<Response, { playerId: string }>;
   getAdminPin(): string;
   RELEASES: ReadonlyArray<{ version: string }>;
+  /** 微信测试号通道配置（来自 WXP_* 环境变量，详见 src/server/wechat.ts 头注释） */
+  wxCallbackToken?: string;
+  wxAppId?: string;
+  wxAppSecret?: string;
+  wxTemplateId?: string;
+  /** 按事件类型的模板 ID（WXP_TPL_<TYPE>），缺省回退 wxTemplateId */
+  wxTemplateMap?: Partial<Record<string, string>>;
+  wxGameUrl?: string;
   MODELS: readonly CarModel[];
   ITEM_MAP: Readonly<Record<string, ShopItem>>;
   SHOP_ITEMS: readonly ShopItem[];

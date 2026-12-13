@@ -23,8 +23,16 @@ const schema = `
     lastSeenAt INTEGER NOT NULL DEFAULT 0, unlockedModels TEXT NOT NULL DEFAULT '',
     maxActiveCars INTEGER NOT NULL DEFAULT 2, dailyTicketCount INTEGER NOT NULL DEFAULT 0,
     dailyTicketDay TEXT NOT NULL DEFAULT '', pinSalt TEXT NOT NULL DEFAULT '',
-    usernameChanged INTEGER NOT NULL DEFAULT 0, pokedexClaimed TEXT NOT NULL DEFAULT ''
+    usernameChanged INTEGER NOT NULL DEFAULT 0, pokedexClaimed TEXT NOT NULL DEFAULT '',
+    wxOpenid TEXT NOT NULL DEFAULT '', wxNotifyOff TEXT NOT NULL DEFAULT ''
   ) STRICT;
+  CREATE TABLE wx_bind_codes (
+    code TEXT PRIMARY KEY,
+    playerId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    expiresAt INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX wx_bind_codes_player ON wx_bind_codes(playerId, expiresAt);
   CREATE TABLE slots (
     id TEXT PRIMARY KEY, playerId TEXT NOT NULL REFERENCES players(id),
     "index" INTEGER NOT NULL CHECK ("index" BETWEEN 0 AND 2),
@@ -275,7 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 11) throw new Error('数据库版本比当前程序更新');
+      if (version < 0 || version > 13) throw new Error('数据库版本比当前程序更新');
+      if (version === 13) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -326,15 +335,40 @@ function openStore(dir) {
         db.run("UPDATE cars SET parkingId = 'park_' || hex(randomblob(16)) WHERE parkedSlotId IS NOT NULL AND parkingId IS NULL");
         connection.exec('CREATE UNIQUE INDEX IF NOT EXISTS cars_parking_id ON cars(parkingId)');
         connection.exec('CREATE INDEX IF NOT EXISTS reports_created ON reports(createdAt)');
-        if (version > 0 && version < 11 && !db.get("SELECT 1 FROM meta WHERE key = 'economy43CutoverAt'")) {
+        if (version > 0 && !db.get("SELECT 1 FROM meta WHERE key = 'economy43CutoverAt'")) {
           const time = Date.now();
           const { returnLegacyCars } = require('./runtime/server/economy-cutover');
           returnLegacyCars(db, time, prefix => prefix + '_' + crypto.randomBytes(12).toString('hex'));
           db.run("INSERT INTO meta VALUES ('economy43CutoverAt', ?)", String(time));
         }
-        connection.exec('PRAGMA user_version = 11');
       }
-      if (version >= 10) return upgradeParking();
+      // 微信测试号通道：players.wxOpenid 存绑定关系；wx_bind_codes 为 10 分钟一次性绑定码。
+      // 绑定码表刻意不加外键（短时效表，避免与管理台删号产生约束耦合），过期码在生成新码时顺手清理。
+      function upgradeWechat(v) {
+        const columns = () => db.all('PRAGMA table_info(players)').map(c => c.name);
+        if (v < 12) {
+          if (!columns().includes('wxOpenid')) {
+            connection.exec("ALTER TABLE players ADD COLUMN wxOpenid TEXT NOT NULL DEFAULT ''");
+          }
+          connection.exec(`CREATE TABLE IF NOT EXISTS wx_bind_codes (
+            code TEXT PRIMARY KEY,
+            playerId TEXT NOT NULL,
+            createdAt INTEGER NOT NULL,
+            expiresAt INTEGER NOT NULL
+          ) STRICT`);
+          connection.exec('CREATE INDEX IF NOT EXISTS wx_bind_codes_player ON wx_bind_codes(playerId, expiresAt)');
+        }
+        // 微信提醒的玩家级开关：wxNotifyOff 为逗号分隔的“不接收类型”列表（空 = 全部接收）
+        if (v < 13 && !columns().includes('wxNotifyOff')) {
+          connection.exec("ALTER TABLE players ADD COLUMN wxNotifyOff TEXT NOT NULL DEFAULT ''");
+        }
+      }
+      if (version >= 10) {
+        upgradeParking();
+        upgradeWechat(version);
+        connection.exec('PRAGMA user_version = 13');
+        return;
+      }
       if (version === 0) {
         connection.exec(schema);
         const legacyPath = path.join(dir, 'data.json');
@@ -347,6 +381,8 @@ function openStore(dir) {
           backfillPlayerMeta(db);
         }
         upgradeParking();
+        upgradeWechat(version);
+        connection.exec('PRAGMA user_version = 13');
         return;
       }
       if (version < 2) {
@@ -409,6 +445,8 @@ function openStore(dir) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
       upgradeParking();
+      upgradeWechat(version);
+      connection.exec('PRAGMA user_version = 13');
     });
     return db;
   } catch (error) {
