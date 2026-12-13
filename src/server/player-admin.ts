@@ -1,5 +1,7 @@
 import type { CarModel, PlayerRow, GameServices, Request, RequestBody, Response } from './service-types';
 
+const MAX_TEMP_CAR_DEADLINE_MS = 366 * 24 * 3600000;
+
 export function createPlayerAdmin(services: Pick<GameServices,
   'LEDGER_MAX_ROWS' | 'MAX_PER_MODEL' | 'MODELS' | 'allSlots' | 'countCars' | 'createCar' | 'createStarter'
   | 'db' | 'fail' | 'ok' | 'purgeExpiredCars' | 'pushLedger' | 'readBody' | 'releaseCar'
@@ -45,15 +47,15 @@ export function createPlayerAdmin(services: Pick<GameServices,
     const targets = players.filter(player => player !== undefined);
     if (targets.length !== ids.size) return fail(res, 404, '有玩家已不存在，请刷新管理台');
 
-    const result: { count: number; coins?: number; giftedCount?: number; renewedCount?: number; durationHours?: number; expiresAt?: number; modelName?: string; username?: string; nickname?: string; oldUsername?: string } = { count: targets.length };
+    const result: { count: number; coins?: number; giftedCount?: number; renewedCount?: number; expiresAt?: number; modelName?: string; username?: string; nickname?: string; oldUsername?: string } = { count: targets.length };
     if (action === 'settle') {
       settle(ids);
       return ok(res, result);
     }
 
-    let amount = 0, quantity = 0, newUsername = '', durationHours = 0, expiresAt = 0;
+    let amount = 0, quantity = 0, newUsername = '', expiresAt = 0;
     let model: CarModel | undefined;
-    const renewCars = new Map<string, { id: string }[]>();
+    const renewCars = new Map<string, { id: string; expiresAt: number }[]>();
     if (action === 'rename') {
       if (targets.length !== 1) return fail(res, 400, '修改用户名一次只能选择 1 位玩家');
       newUsername = String(body.username ?? body.nickname ?? '').trim().slice(0, 12);
@@ -70,16 +72,24 @@ export function createPlayerAdmin(services: Pick<GameServices,
     } else if (action === 'gift') {
       model = MODELS.find(m => m.id === body.modelId);
       quantity = Number(body.quantity ?? 1);
-      const rawHours = body.durationHours;
-      durationHours = (rawHours === undefined || rawHours === null || rawHours === '') ? 0 : Number(rawHours);
+      const rawExpiresAt = body.expiresAt;
+      expiresAt = (rawExpiresAt === undefined || rawExpiresAt === null || rawExpiresAt === '') ? 0 : Number(rawExpiresAt);
+      if (rawExpiresAt === undefined && body.durationHours !== undefined) {
+        return fail(res, 400, '赠送已改为选择截止时间，请刷新管理台后重试');
+      }
       if (!model) return fail(res, 400, '请选择存在的车型');
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PER_MODEL) {
         return fail(res, 400, '每位玩家的赠送数量必须为 1–' + MAX_PER_MODEL + ' 辆');
       }
-      if (!Number.isFinite(durationHours) || durationHours < 0 || durationHours > 720) {
-        return fail(res, 400, '临时赠送期限须为 0（永久）或 1–720 小时');
+      if (!Number.isSafeInteger(expiresAt) || expiresAt < 0) {
+        return fail(res, 400, '限时赠送截止时间无效');
       }
-      expiresAt = durationHours > 0 ? time + Math.round(durationHours * 3600000) : 0;
+      if (expiresAt > 0 && expiresAt <= time) {
+        return fail(res, 400, '限时赠送截止时间必须晚于当前时间');
+      }
+      if (expiresAt > time + MAX_TEMP_CAR_DEADLINE_MS) {
+        return fail(res, 400, '限时赠送截止时间不能超过一年后');
+      }
       const modelId = model.id;
       const full = targets.filter(p => countCars(p.id, modelId) + quantity > MAX_PER_MODEL);
       if (full.length) return fail(res, 409, full.map(p => p.username).join('、') +
@@ -88,20 +98,31 @@ export function createPlayerAdmin(services: Pick<GameServices,
       const rawModelId = String(body.modelId ?? '');
       model = rawModelId ? MODELS.find(m => m.id === rawModelId) : undefined;
       if (rawModelId && !model) return fail(res, 400, '请选择存在的车型');
-      durationHours = Number(body.durationHours);
-      if (!Number.isFinite(durationHours) || durationHours < 0.1 || durationHours > 720) {
-        return fail(res, 400, '续期时长须为 0.1–720 小时（支持小数）');
+      if (body.expiresAt === undefined && body.durationHours !== undefined) {
+        return fail(res, 400, '续期已改为选择截止时间，请刷新管理台后重试');
+      }
+      expiresAt = Number(body.expiresAt);
+      if (!Number.isSafeInteger(expiresAt) || expiresAt <= time) {
+        return fail(res, 400, '新的截止时间必须晚于当前时间');
+      }
+      if (expiresAt > time + MAX_TEMP_CAR_DEADLINE_MS) {
+        return fail(res, 400, '新的截止时间不能超过一年后');
       }
       const missing: string[] = [];
+      const tooEarly: string[] = [];
       for (const player of targets) {
         const cars = model
-          ? db.all<{ id: string }>('SELECT id FROM cars WHERE playerId = ? AND expiresAt > ? AND modelId = ?', player.id, time, model.id)
-          : db.all<{ id: string }>('SELECT id FROM cars WHERE playerId = ? AND expiresAt > ?', player.id, time);
+          ? db.all<{ id: string; expiresAt: number }>('SELECT id, expiresAt FROM cars WHERE playerId = ? AND expiresAt > ? AND modelId = ?', player.id, time, model.id)
+          : db.all<{ id: string; expiresAt: number }>('SELECT id, expiresAt FROM cars WHERE playerId = ? AND expiresAt > ?', player.id, time);
         if (!cars.length) missing.push(player.username);
+        else if (cars.some(car => car.expiresAt >= expiresAt)) tooEarly.push(player.username);
         else renewCars.set(player.id, cars);
       }
       if (missing.length) {
         return fail(res, 409, missing.join('、') + (model ? '没有「' + model.name + '」的限时体验车' : '没有限时体验车') + '，本次未续期');
+      }
+      if (tooEarly.length) {
+        return fail(res, 409, tooEarly.join('、') + '的新截止时间必须晚于现有体验车到期时间，本次未续期');
       }
     }
 
@@ -116,9 +137,8 @@ export function createPlayerAdmin(services: Pick<GameServices,
         } else if (action === 'gift' && model) {
           for (let i = 0; i < quantity; i++) createCar(player.id, model.id, time, expiresAt);
         } else if (action === 'renew') {
-          const delta = Math.round(durationHours * 3600000);
           for (const car of renewCars.get(player.id) || []) {
-            db.run('UPDATE cars SET expiresAt = expiresAt + ? WHERE id = ? AND expiresAt > 0', delta, car.id);
+            db.run('UPDATE cars SET expiresAt = ? WHERE id = ? AND expiresAt > 0', expiresAt, car.id);
           }
         } else if (action === 'reset-pin') {
           db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
@@ -150,20 +170,19 @@ export function createPlayerAdmin(services: Pick<GameServices,
       if (targets.length === 1) result.coins = targets[0].coins + amount;
     } else if (action === 'gift' && model) {
       for (const player of targets) {
-        sendSse({ type: 'gift', name: model.name, count: quantity, durationHours, expiresAt }, player.id);
+        sendSse({ type: 'gift', name: model.name, count: quantity, expiresAt }, player.id);
       }
       result.giftedCount = targets.length * quantity;
-      result.durationHours = durationHours;
       result.expiresAt = expiresAt;
     } else if (action === 'renew') {
       let renewedCount = 0;
       for (const player of targets) {
         const count = renewCars.get(player.id)?.length || 0;
         renewedCount += count;
-        sendSse({ type: 'renew', name: model?.name || '', count, durationHours }, player.id);
+        sendSse({ type: 'renew', name: model?.name || '', count, expiresAt }, player.id);
       }
       result.renewedCount = renewedCount;
-      result.durationHours = durationHours;
+      result.expiresAt = expiresAt;
       if (model) result.modelName = model.name;
     } else if (action === 'rename') {
       sendSse({ type: 'refresh' });
@@ -204,6 +223,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
     const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0) AS tempCarCount,
+      COALESCE((SELECT MAX(c.expiresAt) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0), 0) AS tempCarMaxExpiresAt,
       (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
       FROM players p ORDER BY p.createdAt, p.id`);
     const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());

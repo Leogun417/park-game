@@ -123,7 +123,7 @@ type BriefingFine = { counterpartyNickname: string | null; amount: number; creat
 type Login = { token: string; player: GamePlayer };
 export interface AdminOverview {
   invites: { code: string; usedBy: string | null }[];
-  players: { id: string; nickname: string; coins: number; carCount: number; tempCarCount: number; usedSlots: number }[];
+  players: { id: string; nickname: string; coins: number; carCount: number; tempCarCount: number; tempCarMaxExpiresAt: number; usedSlots: number }[];
   models: CarModel[];
   maxPerModel: number;
 }
@@ -135,7 +135,7 @@ export interface ApiResponses {
   '/api/admin/login': { token: string };
   '/api/admin/overview': AdminOverview;
   '/api/admin/invites': { codes: string[] };
-  '/api/admin/players/batch': { count: number; giftedCount?: number; renewedCount?: number; durationHours?: number; modelName?: string; oldUsername?: string; username?: string };
+  '/api/admin/players/batch': { count: number; giftedCount?: number; renewedCount?: number; expiresAt?: number; modelName?: string; oldUsername?: string; username?: string };
   '/api/announcement': { latest: Release | null; history: Release[]; seenVersion: string; shouldShow: boolean };
   '/api/briefing': {
     hasUpdates: boolean;
