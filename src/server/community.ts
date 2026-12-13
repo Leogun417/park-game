@@ -191,8 +191,9 @@ export function createCommunity(services: Pick<GameServices,
     const now = Date.now();
     const pinnedRow = db.get(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
       FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS);
+    // CAR_TICKET / CAR_REPORT 是小额监测事件，只用于微信提醒，不上公开动态（否则刷掉 30 条榜位）
     const rows = db.all(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
-      FROM feed ORDER BY rowid DESC LIMIT 30`);
+      FROM feed WHERE type NOT IN ('CAR_TICKET', 'CAR_REPORT') ORDER BY rowid DESC LIMIT 30`);
     const list = [];
     if (pinnedRow) list.push({ ...pinnedRow, pinned: true });
     for (const r of rows) {

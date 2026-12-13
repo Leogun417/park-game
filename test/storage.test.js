@@ -114,6 +114,9 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
     previous.run('ALTER TABLE players DROP COLUMN lastSeenAt');
     previous.run('ALTER TABLE players DROP COLUMN unlockedModels');
     previous.run('DROP TABLE feed');
+    previous.run('ALTER TABLE players DROP COLUMN wxOpenid');
+    previous.run('ALTER TABLE players DROP COLUMN wxNotifyOff');
+    previous.run('DROP TABLE wx_bind_codes');
     previous.run('PRAGMA user_version = 3');
   } finally {
     previous.close();
@@ -121,7 +124,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
@@ -171,6 +174,9 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
     previous.run(`INSERT INTO cars (id, playerId, modelId, parkedSlotId, parkedAt, lastSettleAt,
       settledMinutes, accruedCoin, factor, lastSlotId, lastParkAt, createdAt)
       VALUES ('car_a3', 'p_a', 'm16', 'slot_b2', ?, ?, 2, 120, 530, 'slot_b2', ?, ?)`, time, time, time, time + 2);
+    previous.run('ALTER TABLE players DROP COLUMN wxOpenid');
+    previous.run('ALTER TABLE players DROP COLUMN wxNotifyOff');
+    previous.run('DROP TABLE wx_bind_codes');
     previous.run('PRAGMA user_version = 5');
   } finally {
     previous.close();
@@ -178,7 +184,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
     const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -212,6 +218,9 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
     previous.run('ALTER TABLE players DROP COLUMN usernameChanged');
     previous.run('ALTER TABLE cars DROP COLUMN expiresAt');
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
+    previous.run('ALTER TABLE players DROP COLUMN wxOpenid');
+    previous.run('ALTER TABLE players DROP COLUMN wxNotifyOff');
+    previous.run('DROP TABLE wx_bind_codes');
     previous.run('PRAGMA user_version = 6');
   } finally {
     previous.close();
@@ -219,7 +228,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
     const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -238,6 +247,9 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
     previous.run('ALTER TABLE players DROP COLUMN pokedexClaimed');
     previous.run('ALTER TABLE cars DROP COLUMN expiresAt');
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
+    previous.run('ALTER TABLE players DROP COLUMN wxOpenid');
+    previous.run('ALTER TABLE players DROP COLUMN wxNotifyOff');
+    previous.run('DROP TABLE wx_bind_codes');
     previous.run('PRAGMA user_version = 7');
   } finally {
     previous.close();
@@ -245,7 +257,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
     const car = upgraded.get("SELECT id, expiresAt FROM cars WHERE id = 'car_a'");
     assert.equal(car.expiresAt, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
@@ -263,6 +275,9 @@ test('v8 升级到 v11：无损补齐 reports.poolCredit 与 players.pokedexClai
     previous.run('ALTER TABLE reports DROP COLUMN poolCredit');
     previous.run(`INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount)
       VALUES ('r_old', 'p_a', 'p_b', 'p_b', 'slot_b', ?, 4321)`, time);
+    previous.run('ALTER TABLE players DROP COLUMN wxOpenid');
+    previous.run('ALTER TABLE players DROP COLUMN wxNotifyOff');
+    previous.run('DROP TABLE wx_bind_codes');
     previous.run('PRAGMA user_version = 8');
   } finally {
     previous.close();
@@ -270,7 +285,7 @@ test('v8 升级到 v11：无损补齐 reports.poolCredit 与 players.pokedexClai
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 11);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
     const rep = upgraded.get("SELECT fineAmount, poolCredit FROM reports WHERE id = 'r_old'");
     assert.equal(rep.fineAmount, 4321);
     assert.equal(rep.poolCredit, 4321);
@@ -339,7 +354,7 @@ test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t
     db.run("INSERT INTO report_pool_deposits(id, createdAt, amount) VALUES ('failure', 1, 101)");
     db.close();
     db = openStore(dir);
-    assert.equal(db.get('PRAGMA user_version').user_version, 11);
+    assert.equal(db.get('PRAGMA user_version').user_version, 13);
     assert.equal(db.get("SELECT value FROM meta WHERE key='reportRewardDay'").value, '2026-03-04');
     assert.equal(db.get('SELECT amount FROM report_pool_deposits').amount, 101);
     assert.equal(db.get('SELECT count(*) AS n FROM report_pool_days').n, 0);
@@ -377,7 +392,7 @@ test('版本 10 统一回库补计 6696，重启保留重新停入的身份、�
     assert.equal(store.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
     assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
     assert.deepEqual(store.all('SELECT amount FROM ledger ORDER BY rowid').map(r => r.amount), [58, 16696]);
-    assert.equal(store.get('PRAGMA user_version').user_version, 11);
+    assert.equal(store.get('PRAGMA user_version').user_version, 13);
   } finally { store.close(); }
 });
 
@@ -388,7 +403,7 @@ test('版本 9 老库升级同样执行统一回库', t => {
   previous.close();
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 11);
+    assert.equal(db.get('PRAGMA user_version').user_version, 13);
     assert.equal(db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(time));
     assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
     assert.equal(db.get('SELECT count(*) n FROM cars WHERE parkedSlotId IS NOT NULL').n, 0);
@@ -517,5 +532,63 @@ test('v10 增补隐匿记录，重启保留配对与时间', t => {
       if (!restart) db.run("INSERT INTO report_hides VALUES ('park', 'p_c', 'p_a', ?, ?)", time, time + 3600000);
       assert.equal(db.get("SELECT hiddenUntil FROM report_hides WHERE reporterId = 'p_c' AND ownerId = 'p_a'").hiddenUntil, time + 3600000);
     } finally { db.close(); }
+  }
+});
+
+test('v10 存档平滑迁移到 v13：新增 wxOpenid、绑定码表与提醒开关，数据无损', t => {
+  const { dir } = fixture(t);
+  const { DatabaseSync } = require('node:sqlite');
+  const v10 = new DatabaseSync(path.join(dir, 'park.sqlite'));
+  v10.exec(`CREATE TABLE players (
+    id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, parkName TEXT NOT NULL DEFAULT '',
+    coins INTEGER NOT NULL, status TEXT NOT NULL, createdAt INTEGER NOT NULL,
+    lastLoginAt INTEGER NOT NULL, nicknameChangedAt INTEGER NOT NULL DEFAULT 0,
+    pinHash TEXT, pinFailCount INTEGER NOT NULL DEFAULT 0, pinLockUntil INTEGER NOT NULL DEFAULT 0,
+    lastSeenAt INTEGER NOT NULL DEFAULT 0, unlockedModels TEXT NOT NULL DEFAULT '',
+    maxActiveCars INTEGER NOT NULL DEFAULT 2, dailyTicketCount INTEGER NOT NULL DEFAULT 0,
+    dailyTicketDay TEXT NOT NULL DEFAULT '', pinSalt TEXT NOT NULL DEFAULT '',
+    usernameChanged INTEGER NOT NULL DEFAULT 0, pokedexClaimed TEXT NOT NULL DEFAULT ''
+  ) STRICT`);
+  v10.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT");
+  v10.exec(`CREATE TABLE cars (
+    id TEXT PRIMARY KEY, playerId TEXT NOT NULL, modelId TEXT NOT NULL, parkedSlotId TEXT,
+    parkedAt INTEGER NOT NULL DEFAULT 0, lastSettleAt INTEGER NOT NULL DEFAULT 0,
+    settledMinutes INTEGER NOT NULL DEFAULT 0, accruedCoin INTEGER NOT NULL DEFAULT 0,
+    factor INTEGER NOT NULL DEFAULT 0, lastSlotId TEXT, lastParkAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL DEFAULT 0
+  ) STRICT`);
+  v10.exec(`CREATE TABLE player_items (
+    playerId TEXT NOT NULL, itemId TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 0,
+    lastPaidPrice INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(playerId, itemId)
+  ) STRICT`);
+  v10.exec(`CREATE TABLE parking_history (
+    id TEXT PRIMARY KEY, playerId TEXT NOT NULL, createdAt INTEGER NOT NULL
+  ) STRICT`);
+  v10.exec(`CREATE TABLE reports (
+    id TEXT PRIMARY KEY, reporterId TEXT NOT NULL, carOwnerId TEXT NOT NULL, hostId TEXT NOT NULL,
+    slotId TEXT, createdAt INTEGER NOT NULL, fineAmount INTEGER NOT NULL DEFAULT 0,
+    poolCredit INTEGER NOT NULL DEFAULT 0
+  ) STRICT`);
+  v10.exec("INSERT INTO players (id, username, coins, status, createdAt, lastLoginAt) VALUES ('p_x', '老玩家', 777, 'active', 1, 1)");
+  v10.exec('PRAGMA user_version = 10');
+  v10.close();
+
+  const db = openStore(dir);
+  try {
+    assert.equal(db.get('PRAGMA user_version').user_version, 13);
+    assert.equal(db.get("SELECT coins FROM players WHERE id = 'p_x'").coins, 777);
+    assert.equal(db.get("SELECT username FROM players WHERE id = 'p_x'").username, '老玩家');
+    assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p_x'").wxOpenid, '');
+    assert.equal(db.get("SELECT wxNotifyOff FROM players WHERE id = 'p_x'").wxNotifyOff, '');
+    assert.equal(db.all('SELECT 1 FROM wx_bind_codes').length, 0);
+    assert.equal(db.all('PRAGMA foreign_key_check').length, 0);
+    // 绑定码写入/过期清理可用
+    db.run("INSERT INTO wx_bind_codes (code, playerId, createdAt, expiresAt) VALUES ('ABCD1234', 'p_x', 0, 9999999999999)");
+    db.run("INSERT INTO wx_bind_codes (code, playerId, createdAt, expiresAt) VALUES ('EXPIRED1', 'p_x', 0, 1)");
+    assert.equal(db.get("SELECT playerId FROM wx_bind_codes WHERE code = 'ABCD1234'").playerId, 'p_x');
+    db.run('DELETE FROM wx_bind_codes WHERE expiresAt < ?', 2);
+    assert.equal(db.all('SELECT 1 FROM wx_bind_codes').length, 1, '只清理过期码');
+  } finally {
+    db.close();
   }
 });

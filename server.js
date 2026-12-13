@@ -76,6 +76,17 @@ async function readBody(req) {
   }
 }
 
+async function readRawBody(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= 16384) chunks.push(chunk);
+  }
+  if (size > 16384) throw Object.assign(new Error('请求体过大'), { status: 413 });
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function getToken(req, url) {
   const h = req.headers.authorization || '';
   if (h.startsWith('Bearer ')) return h.slice(7).trim();
@@ -157,8 +168,26 @@ function closeStream(token) {
 
 // ---------------- 路由 ----------------
 
-const { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup } = createGameServices({
-  db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES
+const { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup, wechat } = createGameServices({
+  db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
+  wxCallbackToken: process.env.WXP_TOKEN,
+  wxAppId: process.env.WXP_APPID,
+  wxAppSecret: process.env.WXP_SECRET,
+  wxTemplateId: process.env.WXP_TEMPLATE_ID,
+  wxTemplateMap: {
+    BIG_TICKET: process.env.WXP_TPL_BIG_TICKET,
+    REVENGE_TICKET: process.env.WXP_TPL_REVENGE_TICKET,
+    BIG_REPORT: process.env.WXP_TPL_BIG_REPORT,
+    REPORT_FAIL: process.env.WXP_TPL_REPORT_FAIL,
+    REPORT_DRIFT: process.env.WXP_TPL_REPORT_DRIFT,
+    SHIELD_BLOCK: process.env.WXP_TPL_SHIELD_BLOCK,
+    CONE_LOCK: process.env.WXP_TPL_CONE_LOCK,
+    VALET_RETURN: process.env.WXP_TPL_VALET_RETURN,
+    REPORT_REWARD: process.env.WXP_TPL_REPORT_REWARD,
+    WEEKLY_REPORT: process.env.WXP_TPL_WEEKLY_REPORT,
+    GAME_UPDATE: process.env.WXP_TPL_GAME_UPDATE
+  },
+  wxGameUrl: process.env.WXP_GAME_URL
 }, process.env.ADMIN_PIN);
 const { settleReportRewards, settleWeeklyReport } = community;
 const { purgeExpiredCars, settle } = vehicles;
@@ -167,6 +196,12 @@ if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.joi
 if (startup.generatedPin) console.log('初始管理员口令：' + startup.generatedPin);
 
 settle();
+
+// 新版本上线提醒：每个版本向绑定玩家推一次（releases.js 顶部版本号变化时触发）
+if (RELEASES[0]) {
+  try { wechat.notifyGameUpdate({ version: RELEASES[0].version, title: RELEASES[0].title }); } catch (e) { console.error('更新提醒推送失败', e); }
+}
+
 try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
 
 try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
@@ -223,12 +258,41 @@ const routes = new Map([
   ['GET /api/admin/overview', admin.adminOverview],
   ['POST /api/admin/settle', admin.adminSettle],
   ['POST /api/auth/logout', accounts.authLogout],
-  ['POST /api/admin/logout', accounts.authLogout]
+  ['POST /api/admin/logout', accounts.authLogout],
+  ['POST /api/me/wechat-bind-code', wechat.meBindCode],
+  ['POST /api/me/wechat-unbind', wechat.meUnbind],
+  ['POST /api/me/wechat-prefs', wechat.mePrefs],
+  ['GET /api/admin/wx-templates', wechat.adminWxTemplates],
+  ['POST /api/admin/wx-templates', wechat.adminWxTemplatesSave],
+  ['POST /api/admin/wx-qrcode', wechat.adminGenerateQr],
+  ['GET /api/wx-qr', wechat.qrImage]
 ]);
 
 async function handleApi(req, res, url) {
   const pathname = url.pathname;
   const method = req.method;
+
+  // 微信测试号回调：无需登录态，GET 验签 / POST 收事件与消息（公开路由）
+  if (pathname === '/api/wechat/callback') {
+    if (method === 'GET') {
+      const echo = wechat.verifyCallback(url.searchParams);
+      if (echo) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(echo);
+      } else {
+        fail(res, 403, '校验失败');
+      }
+      return;
+    }
+    if (method === 'POST') {
+      const reply = wechat.handleMessage(await readRawBody(req));
+      res.writeHead(200, { 'Content-Type': 'text/xml; charset=utf-8' });
+      res.end(reply || 'success');
+      return;
+    }
+    return fail(res, 405, '方法不支持');
+  }
+
   const route = routes.get(method + ' ' + pathname);
   if (route) return route(req, res, url);
 

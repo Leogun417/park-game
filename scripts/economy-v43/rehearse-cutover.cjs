@@ -29,6 +29,18 @@ const { createCommunity } = require('../../runtime/server/community');
 const { beijingDayStartMs, beijingWeekStartMs, localDayKey, localWeekKey } = require('../../runtime/server/vehicle-views');
 const { REPORT_POOL_FLOOR } = require('../../runtime/server/rules');
 
+// 当前程序会把库升到的最新版本：以 storage.js 新建库的结果为准，避免每次加迁移都要改本脚本。
+const CURRENT_SCHEMA = (() => {
+  const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-schema-probe-'));
+  const probe = openStore(probeDir);
+  try {
+    return probe.get('PRAGMA user_version').user_version;
+  } finally {
+    probe.close();
+    fs.rmSync(probeDir, { recursive: true, force: true });
+  }
+})();
+
 const checks = [];
 function check(label, actual, expected) {
   try {
@@ -113,7 +125,7 @@ async function main() {
   lockConn.close();
   const afterLock = openStore(inflightDir);
   try {
-    check('在途事务回滚后升级成功', afterLock.get('PRAGMA user_version').user_version, 11);
+    check('在途事务回滚后升级成功', afterLock.get('PRAGMA user_version').user_version, CURRENT_SCHEMA);
     check('未提交写入不生效', afterLock.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
   } finally { afterLock.close(); }
 
@@ -148,7 +160,7 @@ async function main() {
   retryRaw.exec('DROP TRIGGER cutover_failure');
   retryRaw.close();
   const retried = openStore(failDir);
-  try { check('重试升级后版本', retried.get('PRAGMA user_version').user_version, 11); }
+  try { check('重试升级后版本', retried.get('PRAGMA user_version').user_version, CURRENT_SCHEMA); }
   finally { retried.close(); }
 
   // 5. 旧版本恢复：旧程序拒开 v11，恢复热备份后可正常打开
@@ -169,7 +181,7 @@ async function main() {
   // 6. 新建库：不触发统一回库
   const fresh = openStore(freshDir);
   try {
-    check('新建库版本', fresh.get('PRAGMA user_version').user_version, 11);
+    check('新建库版本', fresh.get('PRAGMA user_version').user_version, CURRENT_SCHEMA);
     check('新建库无切换标记', fresh.get("SELECT count(*) AS n FROM meta WHERE key='economy43CutoverAt'").n, 0);
     check('新建库无回库流水', fresh.get("SELECT count(*) AS n FROM ledger WHERE type='PARK_INCOME'").n, 0);
     check('新建库无待领补偿', fresh.get('SELECT count(*) AS n FROM item_returns').n, 0);
@@ -270,7 +282,7 @@ function legacyIncome(car, time) {
 }
 
 function verifyUpgrade(db, liveDir) {
-  check('升级后版本', db.get('PRAGMA user_version').user_version, 11);
+  check('升级后版本', db.get('PRAGMA user_version').user_version, CURRENT_SCHEMA);
   check('切换时刻', db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(CUT));
   check('外键完整', db.all('PRAGMA foreign_key_check'), []);
 
