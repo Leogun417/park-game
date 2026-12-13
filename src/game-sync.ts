@@ -6,6 +6,7 @@ export type GameEvent =
   | MovementEvent<CarModel>
   | { type: 'income' | 'adjust'; amount: number }
   | { type: 'gift'; name: string; count: number; durationHours: number }
+  | { type: 'renew'; name: string; count: number; durationHours: number }
   | { type: 'car-expired'; modelName: string; income: number }
   | { type: 'ticketed'; by: string; reason?: string; modelName?: string; fine?: number; income?: number; message?: string }
   | { type: 'report-reward'; list: { username?: string; nickname?: string; rank: number; reports: number; reward: number }[] }
@@ -40,6 +41,11 @@ function parseEvent(raw: string): GameEvent | null {
       if (typeof data.name === 'string' && typeof data.count === 'number') {
         const durationHours = typeof data.durationHours === 'number' ? data.durationHours : 0;
         return { type: 'gift', name: data.name, count: data.count, durationHours };
+      }
+      break;
+    case 'renew':
+      if (typeof data.name === 'string' && typeof data.count === 'number' && typeof data.durationHours === 'number') {
+        return { type: 'renew', name: data.name, count: data.count, durationHours: data.durationHours };
       }
       break;
     case 'car-expired':

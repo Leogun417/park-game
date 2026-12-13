@@ -78,6 +78,47 @@ test('批量送车统一检查同款上限，成功时直接入库且不扣金�
   for (const player of [a, b]) assert.equal((await request('me', player.token)).player.coins, 0);
 });
 
+test('管理员可自定义时长续期限时体验车，支持按车型筛选且不影响停车状态', async t => {
+  const { request, players: [a, b], batch, db } = await game(t);
+  await batch('renew', [b], { durationHours: 6 }, 409);
+
+  await batch('gift', [a], { modelId: 'm02', durationHours: 24 });
+  await batch('gift', [a], { modelId: 'm03', durationHours: 12 });
+  const tempCars = () => db.all('SELECT id, modelId, expiresAt FROM cars WHERE playerId = ? AND expiresAt > 0 ORDER BY modelId', a.player.id);
+  const before = tempCars();
+  assert.equal(before.length, 2);
+  const parked = before.find(car => car.modelId === 'm02');
+  const bSlot = (await request('slots', a.token)).slots.find(slot => slot.ownerId === b.player.id);
+  await request('park', a.token, { carId: parked.id, slotId: bSlot.id });
+
+  const renewed = await batch('renew', [a], { durationHours: 5 });
+  assert.equal(renewed.count, 1);
+  assert.equal(renewed.renewedCount, 2);
+  assert.equal(renewed.durationHours, 5);
+  const afterAll = tempCars();
+  for (const car of before) {
+    const latest = afterAll.find(item => item.id === car.id);
+    assert.equal(latest.expiresAt, car.expiresAt + 5 * 3600000);
+  }
+  assert.equal(db.get('SELECT expiresAt FROM cars WHERE playerId = ? AND modelId = ?', a.player.id, 'm01').expiresAt, 0);
+  const parkedAfter = (await request('cars', a.token)).cars.find(car => car.id === parked.id);
+  assert.equal(parkedAfter.status, 'PARKED');
+
+  const beforeFilter = tempCars();
+  const filtered = await batch('renew', [a], { modelId: 'm03', durationHours: 2 });
+  assert.equal(filtered.renewedCount, 1);
+  const afterFilter = tempCars();
+  const byModel = (rows, modelId) => rows.find(item => item.modelId === modelId);
+  assert.equal(byModel(afterFilter, 'm02').expiresAt, byModel(beforeFilter, 'm02').expiresAt);
+  assert.equal(byModel(afterFilter, 'm03').expiresAt, byModel(beforeFilter, 'm03').expiresAt + 2 * 3600000);
+
+  await batch('renew', [a], { durationHours: 0 }, 400);
+  await batch('renew', [a], { durationHours: 721 }, 400);
+  await batch('renew', [a], { durationHours: 1.5 }, 400);
+  await batch('renew', [a], { modelId: 'm26', durationHours: 1 }, 409);
+  await batch('renew', [a, b], { durationHours: 1 }, 409);
+});
+
 test('批量删号可清理举报记录，并结算未被删除玩家的停车收益', async t => {
   const { request, players: [a, b, visitor], batch, db } = await game(t);
   const visitorCar = (await request('cars', visitor.token)).cars[0];

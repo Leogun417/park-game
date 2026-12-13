@@ -135,7 +135,7 @@ export interface ApiResponses {
   '/api/admin/login': { token: string };
   '/api/admin/overview': AdminOverview;
   '/api/admin/invites': { codes: string[] };
-  '/api/admin/players/batch': { count: number; giftedCount?: number; durationHours?: number; oldUsername?: string; username?: string };
+  '/api/admin/players/batch': { count: number; giftedCount?: number; renewedCount?: number; durationHours?: number; modelName?: string; oldUsername?: string; username?: string };
   '/api/announcement': { latest: Release | null; history: Release[]; seenVersion: string; shouldShow: boolean };
   '/api/briefing': {
     hasUpdates: boolean;
