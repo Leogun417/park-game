@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { openStore } = require('../storage');
-const { createWechatChannel } = require('../runtime/server/wechat.js');
+const { createWechatChannel, NOTIFY_TYPES } = require('../runtime/server/wechat.js');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -194,6 +194,34 @@ test('定向推送：贴条事件只发给已绑定的当事玩家', async t => 
   channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p1', targetId: 'p2', text: 'x', time: clock.now });
   await sleep(40);
   assert.equal(calls.filter(c => c.url.includes('template/send')).length, 1, '未绑定目标不产生新发送');
+});
+
+test('新增事件各有正确收件人：甩尾/代驾推车主，护盾推车主而非来犯者，小额复用大额模板', async t => {
+  const { db, clock } = fixture(t);
+  const { channel, calls } = makeChannel(db, clock);
+  const sends = () => calls.filter(c => c.url.includes('template/send'));
+  // 甩尾：targetId 是车主
+  channel.onFeedEvent({ type: 'REPORT_DRIFT', actorId: 'p2', targetId: 'p1', text: '「乙」举报「甲」的车，车甩尾跑了', time: clock.now });
+  await sleep(40);
+  assert.equal(sends().length, 1);
+  assert.equal(sends()[0].body.touser, 'openid_a');
+  // 护盾：actorId 才是车主，不能推给来犯者（p3 已绑定 openid_c）
+  channel.onFeedEvent({ type: 'SHIELD_BLOCK', actorId: 'p1', targetId: 'p3', text: '「丙」试图举报「甲」的车，被护盾挡下', time: clock.now });
+  await sleep(40);
+  assert.equal(sends().length, 2);
+  assert.equal(sends()[1].body.touser, 'openid_a', '护盾提醒必须发给车主');
+  // 代驾回库
+  channel.onFeedEvent({ type: 'VALET_RETURN', actorId: null, targetId: 'p1', text: '「甲」的车已由代驾送回库', time: clock.now });
+  await sleep(40);
+  assert.equal(sends().length, 3);
+  assert.equal(sends()[2].body.touser, 'openid_a');
+  // 小额贴条复用「车被贴条」的开关与模板
+  db.run("UPDATE players SET wxNotifyOff = 'BIG_TICKET' WHERE id = 'p1'");
+  channel.onFeedEvent({ type: 'CAR_TICKET', actorId: 'p2', targetId: 'p1', text: '小额贴条', time: clock.now });
+  await sleep(40);
+  assert.equal(sends().length, 3, '关掉「车被贴条」后小额贴条也不再推');
+  assert.ok(!NOTIFY_TYPES.includes('CAR_TICKET'), '小额类型不出现在玩家开关列表里');
+  assert.ok(NOTIFY_TYPES.includes('REPORT_DRIFT') && NOTIFY_TYPES.includes('SHIELD_BLOCK') && NOTIFY_TYPES.includes('VALET_RETURN'));
 });
 
 test('周报广播发给所有已绑定玩家', async t => {

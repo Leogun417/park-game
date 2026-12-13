@@ -96,19 +96,29 @@ export interface WechatChannel {
   qrImage(req: Request, res: Response, url: URL): void;
 }
 
-// 定向推送路由：target=事件受害玩家；all=全体已绑定玩家
-const PUSH_ROUTES: Record<string, { title: string; to: 'target' | 'all' }> = {
+// 定向推送路由：target=事件里的受害玩家（event.targetId）；actor=事件主角本人（event.actorId）；all=全体已绑定玩家
+const PUSH_ROUTES: Record<string, { title: string; to: 'target' | 'actor' | 'all' }> = {
   BIG_TICKET: { title: '🚨 你的车被贴条了', to: 'target' },
+  CAR_TICKET: { title: '🚨 你的车被贴条了', to: 'target' },
   REVENGE_TICKET: { title: '🎯 宿敌贴了你的车', to: 'target' },
   BIG_REPORT: { title: '🐟 你的车被举报拖走了', to: 'target' },
+  CAR_REPORT: { title: '🐟 你的车被举报拖走了', to: 'target' },
   REPORT_FAIL: { title: '🤡 有人举报你的车，但证据不足', to: 'target' },
+  REPORT_DRIFT: { title: '💨 你的车甩尾躲过举报', to: 'target' },
+  // SHIELD_BLOCK 的 actorId 才是车主（actorId=被保护方，targetId=来犯者），只能推给 actor
+  SHIELD_BLOCK: { title: '🛡️ 护盾挡下一次举报', to: 'actor' },
   CONE_LOCK: { title: '🚧 你的空位被路霸反光锥锁了', to: 'target' },
+  VALET_RETURN: { title: '🛵 预约代驾已把车送回库', to: 'target' },
   REPORT_REWARD: { title: '💰 昨日举报分红揭晓', to: 'all' },
   WEEKLY_REPORT: { title: '📰 朋友局小报出炉', to: 'all' }
 };
 
+// 小额事件复用大额通知的模板与开关：玩家只看到一个「车被贴条 / 车被举报」，不必区分罚金大小
+const NOTIFY_ALIAS: Record<string, string> = { CAR_TICKET: 'BIG_TICKET', CAR_REPORT: 'BIG_REPORT' };
+
 /** 玩家可单独开关的提醒类型（设置页勾选组与 wxNotifyOff CSV 的合法值） */
-export const NOTIFY_TYPES: readonly string[] = [...Object.keys(PUSH_ROUTES), 'GAME_UPDATE'];
+export const NOTIFY_TYPES: readonly string[] =
+  [...Object.keys(PUSH_ROUTES).filter(type => !NOTIFY_ALIAS[type]), 'GAME_UPDATE'];
 
 const WELCOME_TEXT = '🅿️ 欢迎关注「抢车位·朋友局」速报！\n' +
   '① 打开游戏 → 设置 → 微信通知，点「绑定微信」获取绑定码\n' +
@@ -525,22 +535,22 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (!pushEnabledNow()) return;
     const route = PUSH_ROUTES[event.type];
     if (!route) return;
-    if (!templateIdFor(event.type)) {
+    const notifyType = NOTIFY_ALIAS[event.type] || event.type;
+    if (!templateIdFor(notifyType)) {
       // 未配置模板 ID 的类型不推送；记一条日志便于排查“为什么没收到”
       log(`[wxnotify] ${event.type} 事件跳过：管理台/环境变量均未配置该类型模板 ID`);
       return;
     }
+    const push = (openid: string) => queue.push({ openid, type: notifyType, title: route.title, body: event.text, time: event.time });
     if (route.to === 'all') {
       for (const row of db.all<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE wxOpenid != '' AND status = 'active'")) {
-        if (!offHas(row.wxNotifyOff, event.type)) {
-          queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
-        }
+        if (!offHas(row.wxNotifyOff, notifyType)) push(row.wxOpenid);
       }
-    } else if (event.targetId) {
-      const row = db.get<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE id = ? AND status = 'active'", event.targetId);
-      if (row && row.wxOpenid && !offHas(row.wxNotifyOff, event.type)) {
-        queue.push({ openid: row.wxOpenid, type: event.type, title: route.title, body: event.text, time: event.time });
-      }
+    } else {
+      const receiverId = route.to === 'actor' ? event.actorId : event.targetId;
+      if (!receiverId) return;
+      const row = db.get<{ wxOpenid: string; wxNotifyOff: string }>("SELECT wxOpenid, wxNotifyOff FROM players WHERE id = ? AND status = 'active'", receiverId);
+      if (row && row.wxOpenid && !offHas(row.wxNotifyOff, notifyType)) push(row.wxOpenid);
     }
     if (queue.length > MAX_PENDING_SENDS) queue.splice(0, queue.length - MAX_PENDING_SENDS);
     if (queue.length) scheduleFlush(flushDelayMs);

@@ -153,6 +153,24 @@ test('宿敌统计与复仇专属全服播报', async t => {
   assert.ok(revFeed.text.includes(b.player.username));
 });
 
+test('小额贴条/举报只进微信提醒，不进公开动态', async t => {
+  const { request, players: [a, b], db } = await game(t);
+  const now = Date.now();
+  for (const [id, type, text] of [
+    ['f_small_ticket', 'CAR_TICKET', '小额贴条'],
+    ['f_small_report', 'CAR_REPORT', '小额举报'],
+    ['f_big_ticket', 'BIG_TICKET', '大额贴条']
+  ]) {
+    db.run("INSERT INTO feed (id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt) VALUES (?, ?, ?, '社0', ?, '社1', ?, ?)",
+      id, type, a.player.id, b.player.id, text, now);
+  }
+  const feedRes = await request('feed', a.token);
+  const types = feedRes.list.map(f => f.type);
+  assert.ok(types.includes('BIG_TICKET'), '大额事件照常上榜');
+  assert.ok(!types.includes('CAR_TICKET'), '小额贴条不上公开动态');
+  assert.ok(!types.includes('CAR_REPORT'), '小额举报不上公开动态');
+});
+
 test('每周一朋友局小报自动生成并在 48 小时内置顶展示', async t => {
   const { request, players: [a, b, c], db, ctx } = await game(t);
   const now = Date.now();

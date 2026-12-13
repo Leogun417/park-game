@@ -74,7 +74,10 @@ export function createAccountUi({
     { key: 'REVENGE_TICKET', label: '宿敌复仇贴条' },
     { key: 'BIG_REPORT', label: '车被举报拖走' },
     { key: 'REPORT_FAIL', label: '举报翻车播报' },
+    { key: 'REPORT_DRIFT', label: '车甩尾躲过举报' },
+    { key: 'SHIELD_BLOCK', label: '护盾挡下举报' },
     { key: 'CONE_LOCK', label: '空位被路霸锁' },
+    { key: 'VALET_RETURN', label: '预约代驾已回库' },
     { key: 'REPORT_REWARD', label: '每日举报分红' },
     { key: 'WEEKLY_REPORT', label: '每周小报' },
     { key: 'GAME_UPDATE', label: '游戏更新提醒' }

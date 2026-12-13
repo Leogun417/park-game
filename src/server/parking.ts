@@ -294,6 +294,10 @@ export function createParkingActions({
       } else if (amount >= limits.bigFineFeedThreshold) {
         pushFeed('BIG_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
           `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）`, time);
+      } else {
+        // 小额罚单不上公开动态（榜单按 type 过滤），但要给车主推送提醒
+        pushFeed('CAR_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
+          `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）`, time);
       }
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'ticket');
@@ -483,10 +487,10 @@ export function createParkingActions({
       if (usedToday + 1 === limits.reportStreakMilestone) {
         pushFeed('REPORT_STREAK', player.id, player.username, null, null,
           `${player.username} 今日已完成 ${limits.reportStreakMilestone} 次举报，达成社区秩序五杀！`, time);
-      } else if (amount >= limits.bigFineFeedThreshold) {
-        pushFeed('BIG_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
-          `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '早举报 '}${modelOf(car).name}（扣罚 ${amount.toLocaleString('zh-CN')}，现场赏金 +${instantReward.toLocaleString('zh-CN')}）`, time);
       }
+      // 罚金大小只决定公开动态的措辞与是否上榜；车主提醒不设门槛，小额举报也要推
+      pushFeed(amount >= limits.bigFineFeedThreshold ? 'BIG_REPORT' : 'CAR_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
+        `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '早举报 '}${modelOf(car).name}（扣罚 ${amount.toLocaleString('zh-CN')}，现场赏金 +${instantReward.toLocaleString('zh-CN')}）`, time);
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'report');
       releaseCar(car.id);

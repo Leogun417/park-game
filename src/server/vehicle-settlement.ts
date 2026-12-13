@@ -9,9 +9,9 @@ export function clearParking(db: GameServices['db'], carId: string) {
 }
 
 export function createVehicleSettlement(services: Pick<GameServices,
-  'recordExitCooldown' | 'CAP_MINUTES' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'db' | 'modelOf' | 'parkingIncomeAt' | 'pushLedger' | 'recordParkingHistory' | 'sendSse' | 'trimHistory' | 'uid'
+  'recordExitCooldown' | 'CAP_MINUTES' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'db' | 'modelOf' | 'parkingIncomeAt' | 'pushFeed' | 'pushLedger' | 'recordParkingHistory' | 'sendSse' | 'trimHistory' | 'uid'
 >) {
-  const { recordExitCooldown, CAP_MINUTES, LEDGER_MAX_ROWS, carsWithContext, db, modelOf, parkingIncomeAt, pushLedger, recordParkingHistory, sendSse, trimHistory, uid } = services;
+  const { recordExitCooldown, CAP_MINUTES, LEDGER_MAX_ROWS, carsWithContext, db, modelOf, parkingIncomeAt, pushFeed, pushLedger, recordParkingHistory, sendSse, trimHistory, uid } = services;
 
   function settleCar(car: CarRow, time: number) {
     const cutoff = Math.min(time, car.expiresAt || Infinity, car.valetAt || Infinity);
@@ -91,6 +91,9 @@ export function createVehicleSettlement(services: Pick<GameServices,
             recordExitCooldown(car.playerId, slot.playerId, car.valetAt);
             recordParkingHistory(slot, car, car.ownerUsername || '好友', car.valetAt, gross, 0, 'valet', false, fee);
             releaseCar(car.id);
+            // 代驾回库是玩家提前约好的异步动作，当时多半不在游戏里，需要主动提醒本人
+            pushFeed('VALET_RETURN', null, '系统', car.playerId, car.ownerUsername || null,
+              `🛵 预约代驾已把 ${car.ownerUsername || '好友'} 的 ${modelOf(car).name} 送回库（本趟收入 ${gross.toLocaleString('zh-CN')}，代驾费 ${fee.toLocaleString('zh-CN')}）`, car.valetAt);
             returns.push({ ...movement(slot, car, 'out', 'valet'), by: '代驾' });
             if (!car.expiresAt || car.expiresAt > now) continue;
           } else {

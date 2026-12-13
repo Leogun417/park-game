@@ -179,7 +179,10 @@ const { vehicles, fleet, shop, items, views, community, accounts, admin, notices
     REVENGE_TICKET: process.env.WXP_TPL_REVENGE_TICKET,
     BIG_REPORT: process.env.WXP_TPL_BIG_REPORT,
     REPORT_FAIL: process.env.WXP_TPL_REPORT_FAIL,
+    REPORT_DRIFT: process.env.WXP_TPL_REPORT_DRIFT,
+    SHIELD_BLOCK: process.env.WXP_TPL_SHIELD_BLOCK,
     CONE_LOCK: process.env.WXP_TPL_CONE_LOCK,
+    VALET_RETURN: process.env.WXP_TPL_VALET_RETURN,
     REPORT_REWARD: process.env.WXP_TPL_REPORT_REWARD,
     WEEKLY_REPORT: process.env.WXP_TPL_WEEKLY_REPORT,
     GAME_UPDATE: process.env.WXP_TPL_GAME_UPDATE
