@@ -1,5 +1,5 @@
 import { VALET_HOURS, VALET_LIMIT, valetClock, valetTime, valetFee } from './shared/valet.js';
-import { escapeMarkup as esc, vehicleImage as carImg } from './parking-scene.js';
+import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
 import { tempCarBadge, type CarModel } from './garage.js';
 import type { createGameApi, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
@@ -362,7 +362,7 @@ export function createParkingUi({
     const choices = idleCars.map(c =>
       '<label class="pick-option"><input type="radio" name="park-car" value="' + esc(c.id) + '"' +
       (c.id === selectedCar.id ? ' checked' : '') + '><span class="pick-card">' +
-      carImg(c.model, 'pick-car-art', true) + '<strong>' + esc(c.model.name) + '</strong>' +
+      fxCarImg(c.model, 'pick-car-art', true) + '<strong>' + esc(c.model.name) + '</strong>' +
       '<small>' + esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + (c.expiresAt ? ' · ⏳体验' : '') + '</small></span></label>').join('');
     const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
       '<label class="dialog-field">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次）' +
@@ -870,7 +870,7 @@ export function createParkingUi({
     }
 
     openModal('车辆详情',
-      '<section class="vehicle-hero">' + carImg(car.model, 'vehicle-hero-art', true) +
+      '<section class="vehicle-hero">' + fxCarImg(car.model, 'vehicle-hero-art', true) +
       '<div><h3>' + esc(car.model.name) + ' ' + modelStyleBadge(car.model) + '</h3><p>车主 · ' + nickAction(car.playerId, car.ownerNickname) + '</p>' +
       '<p>' + nickAction(slot.ownerId, slot.ownerNickname, slotLabel(slot)) + '</p></div></section>' +
       '<div id="vehicle-detail-stats" aria-live="polite"></div>' +

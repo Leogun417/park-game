@@ -18,7 +18,11 @@ function car(id: string, name: string, tier: number, style: keyof typeof CAR_STY
   const inc8h = Math.round((baseInc * styleInfo.inc) / 100) * 100;
   return {
     id, name, tier, style, styleInfo, price, inc8h, maxIncome: inc8h,
-    image: '/art/cars/' + id + '.webp' + (imgVer ? '?v=' + imgVer : ''),
+    // 缓存键固定即可：server.js 用 ETag（文件大小 + 修改时间）协商缓存，
+    // 替换贴图后自动失效并拉新版，无需递增版本号或通知玩家清缓存。
+    image: '/art/cars/' + id + '.webp?v=3',
+    // 车库 / 商店 / 详情等静态展示用氛围特效版；停车场场景仍用 image 原图
+    showcaseImage: '/art/cars-fx/' + id + '.webp?v=' + (imgVer || '1'),
     fine8h: Math.round((inc8h * baseFineRatioForPrice(price) * styleInfo.risk) / 10) * 10,
     multiplier: Number((inc8h / (CAP_MINUTES * BASE_RATE)).toFixed(2)),
     sellRefund: Math.floor(price * SELL_REFUND_RATE)

@@ -3,6 +3,7 @@ import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, report
 export interface VehicleModel {
   name: string;
   image: string;
+  showcaseImage?: string;
   style?: string;
 }
 
@@ -125,6 +126,12 @@ export function escapeMarkup(value: unknown): string {
 
 export function vehicleImage(model: VehicleModel, className: string, decorative = false): string {
   return `<img class="${escapeMarkup(className)}" src="${escapeMarkup(model.image)}" alt="${decorative ? '' : escapeMarkup(model.name)}" loading="lazy" decoding="async">`;
+}
+
+// 停车场地图与进出场动画用 vehicleImage（原图）；其它静态展示用氛围特效图，缺图时回退原图。
+export function showcaseVehicleImage(model: VehicleModel, className: string, decorative = false): string {
+  const src = model.showcaseImage || model.image;
+  return `<img class="${escapeMarkup(className)}" src="${escapeMarkup(src)}" alt="${decorative ? '' : escapeMarkup(model.name)}" loading="lazy" decoding="async">`;
 }
 
 export class ParkingScene {
