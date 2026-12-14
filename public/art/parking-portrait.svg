@@ -97,9 +97,9 @@
     <rect x="60" y="860" width="34" height="20" rx="8" fill="#b9b3a4" stroke="#9c968a" stroke-width="2"/>
     <rect x="95" y="1330" width="28" height="18" rx="8" fill="#b9b3a4" stroke="#9c968a" stroke-width="2"/>
     <rect x="940" y="1180" width="30" height="18" rx="8" fill="#b9b3a4" stroke="#9c968a" stroke-width="2"/>
-    <rect x="888" y="1112" width="10" height="64" rx="2" fill="#8a5f3c"/>
-    <rect x="868" y="1096" width="50" height="36" rx="6" fill="#b98a5a" stroke="#8a5f3c" stroke-width="3"/>
-    <text x="893" y="1124" font-family="Arial, sans-serif" font-size="26" font-weight="800" fill="#fffdf4" text-anchor="middle">P</text>
+    <rect x="888" y="1192" width="10" height="64" rx="2" fill="#8a5f3c"/>
+    <rect x="868" y="1166" width="50" height="36" rx="6" fill="#b98a5a" stroke="#8a5f3c" stroke-width="3"/>
+    <text x="893" y="1194" font-family="Arial, sans-serif" font-size="26" font-weight="800" fill="#fffdf4" text-anchor="middle">P</text>
   </g>
 
   <!-- ===== 沥青场地（四角圆角，四周草皮环绕） ===== -->
