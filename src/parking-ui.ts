@@ -77,12 +77,12 @@ export function createParkingUi({
     const totalLabelEl = $('#home-car-total-label');
     const totalValueEl = $('#home-car-total-value');
     const unparkBtn = $<HTMLButtonElement>('#unpark-all');
-    // 移动端场景悬浮按钮：拜访好友时"我的车"→"他的车"（面板内容本就随对象切换）
+    // 移动端场景悬浮按钮：拜访好友时"我的车"→"Ta的车"（面板内容本就随对象切换）
     const hudCarsBtn = document.querySelector<HTMLButtonElement>('[data-sheet-source="#home-cars"]');
     if (hudCarsBtn) {
       const hudLabel = hudCarsBtn.querySelector('.hud-label');
-      if (hudLabel) hudLabel.textContent = isMine ? '我的车' : '他的车';
-      if (isMine) hudCarsBtn.dataset.sheetTitle = '我的车辆';
+      if (hudLabel) hudLabel.textContent = isMine ? '我的车' : 'Ta的车';
+      hudCarsBtn.dataset.sheetTitle = isMine ? '我的车辆' : 'Ta的车辆';
     }
 
     if (isMine) {

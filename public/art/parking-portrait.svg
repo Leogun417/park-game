@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 2048" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="asphalt-vignette" cx="0.5" cy="0.45" r="0.8">
+      <stop offset="0.55" stop-color="#0a0e12" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0a0e12" stop-opacity="0.17"/>
+    </radialGradient>
+    <linearGradient id="lane-wear" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7d838b" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#7d838b" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7d838b" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="turf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#93c47d"/>
+      <stop offset="1" stop-color="#7dab60"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ===== 外围草皮（整个背景，场地与豁口以外的部分全是草） ===== -->
+  <rect width="1024" height="2048" fill="url(#turf)"/>
+  <g fill="#6b9852" opacity="0.45">
+    <circle cx="80" cy="120" r="4"/><circle cx="470" cy="70" r="3"/><circle cx="900" cy="140" r="4"/>
+    <circle cx="55" cy="420" r="3"/><circle cx="105" cy="700" r="4"/><circle cx="50" cy="980" r="3"/>
+    <circle cx="100" cy="1240" r="4"/><circle cx="60" cy="1520" r="3"/><circle cx="95" cy="1820" r="4"/>
+    <circle cx="920" cy="320" r="4"/><circle cx="960" cy="600" r="3"/><circle cx="915" cy="880" r="4"/>
+    <circle cx="965" cy="1180" r="3"/><circle cx="920" cy="1880" r="4"/><circle cx="350" cy="1990" r="4"/>
+    <circle cx="640" cy="2005" r="3"/><circle cx="120" cy="1990" r="4"/><circle cx="880" cy="2000" r="3"/>
+  </g>
+  <g fill="#a5cc8a" opacity="0.55">
+    <circle cx="200" cy="180" r="3"/><circle cx="700" cy="110" r="3"/><circle cx="75" cy="820" r="3"/>
+    <circle cx="90" cy="1400" r="3"/><circle cx="940" cy="460" r="3"/><circle cx="935" cy="1040" r="3"/>
+    <circle cx="250" cy="1965" r="3"/><circle cx="530" cy="1975" r="3"/>
+  </g>
+
+  <!-- 斜向修剪条纹（割草机纹，衬在草皮下层） -->
+  <g transform="rotate(-16 512 1024)" fill="#ffffff" opacity="0.05">
+    <rect x="-500" y="-300" width="2000" height="120"/>
+    <rect x="-500" y="-60" width="2000" height="120"/>
+    <rect x="-500" y="180" width="2000" height="120"/>
+    <rect x="-500" y="420" width="2000" height="120"/>
+    <rect x="-500" y="660" width="2000" height="120"/>
+    <rect x="-500" y="900" width="2000" height="120"/>
+    <rect x="-500" y="1140" width="2000" height="120"/>
+    <rect x="-500" y="1380" width="2000" height="120"/>
+    <rect x="-500" y="1620" width="2000" height="120"/>
+    <rect x="-500" y="1860" width="2000" height="120"/>
+    <rect x="-500" y="2100" width="2000" height="120"/>
+    <rect x="-500" y="2340" width="2000" height="120"/>
+  </g>
+  <!-- 草叶小簇 -->
+  <g stroke="#5f8f49" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.55">
+    <path d="M 140 320 l 3 -10 M 145 320 l 0 -12 M 150 320 l -3 -10"/>
+    <path d="M 60 780 l 3 -10 M 65 780 l 0 -12 M 70 780 l -3 -10"/>
+    <path d="M 110 1180 l 3 -10 M 115 1180 l 0 -12 M 120 1180 l -3 -10"/>
+    <path d="M 70 1580 l 3 -10 M 75 1580 l 0 -12 M 80 1580 l -3 -10"/>
+    <path d="M 130 1920 l 3 -10 M 135 1920 l 0 -12 M 140 1920 l -3 -10"/>
+    <path d="M 930 360 l 3 -10 M 935 360 l 0 -12 M 940 360 l -3 -10"/>
+    <path d="M 975 780 l 3 -10 M 980 780 l 0 -12 M 985 780 l -3 -10"/>
+    <path d="M 930 1140 l 3 -10 M 935 1140 l 0 -12 M 940 1140 l -3 -10"/>
+    <path d="M 250 1965 l 3 -10 M 255 1965 l 0 -12 M 260 1965 l -3 -10"/>
+    <path d="M 560 1995 l 3 -10 M 565 1995 l 0 -12 M 570 1995 l -3 -10"/>
+    <path d="M 815 1960 l 3 -10 M 820 1960 l 0 -12 M 825 1960 l -3 -10"/>
+  </g>
+  <!-- 场地落地阴影（贴路缘石外圈的暗环） -->
+  <path d="M 150 400 L 870 400 L 870 1560 L 150 1560 Z" fill="none" stroke="#4e7a3d" stroke-width="26" opacity="0.3"/>
+
+  <!-- 点缀：庭院灯 ×2（对角布置，暖光在夜间氛围层下更明显） -->
+  <g>
+    <rect x="926" y="252" width="8" height="64" rx="2" fill="#3f5c4b"/>
+    <rect x="918" y="312" width="24" height="8" rx="3" fill="#3f5c4b"/>
+    <circle cx="930" cy="238" r="22" fill="#f6d186" opacity="0.25"/>
+    <circle cx="930" cy="238" r="15" fill="#f6d186" stroke="#3f5c4b" stroke-width="3"/>
+    <rect x="81" y="1626" width="8" height="64" rx="2" fill="#3f5c4b"/>
+    <rect x="73" y="1686" width="24" height="8" rx="3" fill="#3f5c4b"/>
+    <circle cx="85" cy="1612" r="22" fill="#f6d186" opacity="0.25"/>
+    <circle cx="85" cy="1612" r="15" fill="#f6d186" stroke="#3f5c4b" stroke-width="3"/>
+  </g>
+
+  <!-- 点缀：小长椅（顶边右段，避开加长后的车场名卡片；右上庭院灯在其右侧） -->
+  <g>
+    <rect x="800" y="196" width="96" height="10" rx="4" fill="#a0714a"/>
+    <rect x="806" y="204" width="8" height="26" fill="#8a5f3c"/>
+    <rect x="882" y="204" width="8" height="26" fill="#8a5f3c"/>
+    <rect x="800" y="228" width="96" height="12" rx="4" fill="#b98a5a"/>
+    <rect x="804" y="240" width="10" height="30" rx="2" fill="#8a5f3c"/>
+    <rect x="882" y="240" width="10" height="30" rx="2" fill="#8a5f3c"/>
+  </g>
+
+  <!-- 点缀：汀步石板（从画外走向场地南门，位于托盘上方的可见草带内） -->
+  <g fill="#cbc4ae" stroke="#b3aa8f" stroke-width="2">
+    <rect x="300" y="1616" width="52" height="34" rx="10"/>
+    <rect x="360" y="1646" width="52" height="34" rx="10"/>
+    <rect x="330" y="1676" width="52" height="34" rx="10"/>
+  </g>
+
+  <!-- 点缀：小石块 ×3 与出入口旁的 P 字木牌 -->
+  <g>
+    <rect x="60" y="860" width="34" height="20" rx="8" fill="#b9b3a4" stroke="#9c968a" stroke-width="2"/>
+    <rect x="95" y="1330" width="28" height="18" rx="8" fill="#b9b3a4" stroke="#9c968a" stroke-width="2"/>
+    <rect x="940" y="1180" width="30" height="18" rx="8" fill="#b9b3a4" stroke="#9c968a" stroke-width="2"/>
+    <rect x="888" y="1112" width="10" height="64" rx="2" fill="#8a5f3c"/>
+    <rect x="868" y="1096" width="50" height="36" rx="6" fill="#b98a5a" stroke="#8a5f3c" stroke-width="3"/>
+    <text x="893" y="1124" font-family="Arial, sans-serif" font-size="26" font-weight="800" fill="#fffdf4" text-anchor="middle">P</text>
+  </g>
+
+  <!-- ===== 沥青场地（四角圆角，四周草皮环绕） ===== -->
+  <path d="M 150 400 L 870 400 L 870 1560 L 150 1560 Z" fill="#676d75"/>
+  <!-- 路缘石 -->
+  <path d="M 150 400 L 870 400 L 870 1560 L 150 1560 Z" fill="none" stroke="#cfc8b3" stroke-width="16"/>
+  <rect x="164" y="414" width="692" height="1132" fill="none" stroke="#b3aa8f" stroke-width="10" stroke-dasharray="4 36" opacity="0.8"/>
+
+  <!-- 车行道磨亮带 -->
+  <rect x="360" y="420" width="340" height="1100" fill="url(#lane-wear)"/>
+  <!-- 老化补丁 -->
+  <g fill="#70767e" opacity="0.5">
+    <ellipse cx="300" cy="470" rx="110" ry="60"/><ellipse cx="520" cy="900" rx="130" ry="70"/>
+    <ellipse cx="280" cy="1300" rx="100" ry="55"/><ellipse cx="560" cy="640" rx="80" ry="40"/>
+  </g>
+  <g fill="#5f656d" opacity="0.45">
+    <ellipse cx="480" cy="760" rx="85" ry="46"/><ellipse cx="240" cy="1060" rx="65" ry="85"/>
+    <ellipse cx="620" cy="1280" rx="75" ry="40"/>
+  </g>
+  <!-- 车位列轮胎磨痕（y 对应三排车位行：29% / 47% / 65%） -->
+  <g fill="#1e2228" opacity="0.10">
+    <rect x="180" y="584" width="330" height="20" rx="10"/>
+    <rect x="180" y="953" width="330" height="20" rx="10"/>
+    <rect x="180" y="1321" width="330" height="20" rx="10"/>
+  </g>
+  <!-- 油渍 -->
+  <g>
+    <ellipse cx="300" cy="560" rx="32" ry="20" fill="#141820" opacity="0.28"/>
+    <ellipse cx="360" cy="900" rx="26" ry="17" fill="#141820" opacity="0.25"/>
+    <ellipse cx="560" cy="1210" rx="38" ry="22" fill="#141820" opacity="0.20"/>
+    <ellipse cx="304" cy="564" rx="15" ry="9" fill="#0e1216" opacity="0.30"/>
+  </g>
+  <!-- 裂缝 -->
+  <g stroke="#191c20" stroke-width="2.5" fill="none" opacity="0.4" stroke-linecap="round">
+    <path d="M 260 660 l 36 26 l 10 40"/>
+    <path d="M 600 1120 l -28 24 l -6 38 l 20 28"/>
+    <path d="M 420 440 l 24 16 l 8 28"/>
+  </g>
+  <!-- 雨水井 -->
+  <g>
+    <circle cx="640" cy="760" r="22" fill="#5a6068" stroke="#4c525a" stroke-width="3"/>
+    <circle cx="640" cy="760" r="14" fill="none" stroke="#4c525a" stroke-width="2.5" stroke-dasharray="5 6"/>
+  </g>
+  <!-- 边缘暗角 -->
+  <path d="M 150 400 L 870 400 L 870 1560 L 150 1560 Z" fill="url(#asphalt-vignette)"/>
+
+  <!-- ===== 出入口车道：右缘窄豁口（右下角取直角，道路缘石与场地缘石同宽对齐，
+       下沿线与场地底缘石连通；行车线 y=70%） ===== -->
+  <g>
+    <rect x="862" y="1320" width="162" height="240" fill="#676d75"/>
+    <path d="M 862 1320 H 1024" stroke="#cfc8b3" stroke-width="16"/>
+    <path d="M 862 1560 H 1024" stroke="#cfc8b3" stroke-width="16"/>
+    <rect x="858" y="1296" width="24" height="16" rx="4" fill="#cfc8b3" stroke="#b7ae94" stroke-width="2"/>
+    <g fill="#f5f8fa" opacity="0.5">
+      <rect x="920" y="1408" width="52" height="24" rx="4"/>
+      <polygon points="992,1420 946,1396 946,1444"/>
+    </g>
+  </g>
+</svg>

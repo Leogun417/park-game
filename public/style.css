@@ -943,39 +943,6 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
 .lot-link:hover:not(:disabled) { background: #e8efdf; }
 .lot-link:disabled { opacity: .55; cursor: default; }
 .lot-scene-frame { position: relative; }
-.lot-scene-arrows {
-  position: absolute;
-  inset: 0 0 auto;
-  aspect-ratio: 3 / 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: clamp(6px, 2%, 14px);
-  pointer-events: none;
-}
-.lot-scene-arrows button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0 0 3px;
-  border: 1px solid #f6ead1;
-  border-radius: 50%;
-  background: #fffcf0;
-  color: #244d39;
-  font-size: 34px;
-  font-weight: 700;
-  line-height: 1;
-  box-shadow: 0 2px 8px #192b2460;
-  pointer-events: auto;
-}
-.lot-scene-arrows button:hover:not(:disabled) { background: #e7eedc; }
-.lot-scene-arrows button:disabled {
-  background: #e7e4d7;
-  border-color: #e7e4d7;
-  color: #77786e;
-  cursor: default;
-}
 .parking-stage {
   position: relative;
   isolation: isolate;
@@ -2353,17 +2320,11 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
   }
   /* 竖屏车位窄高比 + 地面装饰随布局移动 */
   .parking-stage[data-orient="portrait"] .parking-bay,
-  .parking-stage[data-orient="portrait"] .moving-car { width: 30%; height: 13%; }
-  .parking-stage[data-orient="portrait"] .ground-p { top: 42%; left: 5%; }
-  .parking-stage[data-orient="portrait"] .ground-arrow { top: 78%; }
-  /* 切换箭头在好友托盘与回家钮之间的空档，与回家钮拉开距离 */
-  .lot-scene-arrows {
-    aspect-ratio: auto;
-    height: 100%;
-    align-items: flex-end;
-    padding-bottom: calc(258px + env(safe-area-inset-bottom));
-  }
-
+  .parking-stage[data-orient="portrait"] .moving-car { width: 34%; height: 14%; }
+  .parking-stage[data-orient="portrait"] .ground-p { top: 36%; left: 18%; }
+  /* 竖屏行车道居右（约 35%~69%）：地面箭头双向（↑ 靠车位侧 / ↓ 靠出入口侧） */
+  .parking-stage[data-orient="portrait"] .ground-arrow { top: 40%; left: 46%; transform: rotate(90deg); }
+  .parking-stage[data-orient="portrait"] .ground-arrow + .ground-arrow { top: 60%; left: 62%; transform: rotate(-90deg); }
   /* 右上角"下一家/拜访车场/返回"在手机端取消（轮播 + 回家钮替代） */
   #app .lot-actions { display: none !important; }
 
@@ -2434,7 +2395,7 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
   }
 
-  /* "回家"圆钮：右下角（贴底托盘上方），仅拜访好友时出现 */
+  /* "回家"圆钮：右下角（贴底托盘上方、出入口豁口之下），仅拜访好友时出现 */
   #app .home-btn {
     display: grid;
     position: absolute;
@@ -2443,20 +2404,21 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     bottom: calc(124px + env(safe-area-inset-bottom));
   }
 
-  /* 黄金商圈悬浮组：右上角竖排（徽标+问号一行，车场 chip 一行一个） */
+  /* 黄金商圈悬浮组：紧贴车场名木牌下沿，一行横排不换行（问号 + 各车场 chip 并排） */
   #hotspot-banner {
     position: absolute;
-    top: 10px;
-    left: auto;
-    right: 8px;
+    top: 84px;
+    left: 10px;
+    right: auto;
     z-index: 6;
     margin: 0;
-    flex-direction: column;
-    align-items: flex-end;
-    max-width: 66vw;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    max-width: calc(100vw - 20px);
   }
-  /* 窄屏避让：芯片宽度不超过木牌右侧的剩余空间，避免盖住车场名 */
-  #hotspot-banner .hotspot-chip { max-width: min(210px, calc(100vw - 268px)); }
+  /* 一行并排：芯片限宽省略，保证窄屏也装得下单行 */
+  #hotspot-banner .hotspot-chip { max-width: min(210px, 44vw); }
 
   /* 标题 / 信息 chip / 操作按钮悬浮在场景上；标题+chips 压成一行，避免压到车位 */
   .lot-heading {
@@ -2535,7 +2497,7 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     display: flex;
     align-items: center;
     gap: 4px;
-    width: 172px;              /* 名字栏固定宽度，木牌整体宽度随之固定 */
+    width: 220px;              /* 名字栏固定宽度，木牌整体宽度随之固定 */
     font-size: 17px;
     letter-spacing: 0;
     padding: 0;
@@ -2554,7 +2516,7 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     white-space: nowrap;
   }
   .lot-hot-tag { flex: none; }
-  #tab-home .lot-heading p { grid-area: meta; margin: 0; display: inline-flex; flex-wrap: nowrap; gap: 4px; width: 172px; overflow: hidden; }
+  #tab-home .lot-heading p { grid-area: meta; margin: 0; display: inline-flex; flex-wrap: nowrap; gap: 4px; width: 220px; overflow: hidden; }
   /* 数据牌：金箔胶囊（对应 QQ 农场金币牌） */
   .lot-meta-chip {
     background: linear-gradient(180deg, #ffdf96, #f5c95e);
@@ -2597,7 +2559,7 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     z-index: 5;
     gap: 16px;
   }
-  /* 访客模式：只保留「他的车」 */
+  /* 访客模式：只保留「Ta的车」（「回家」独立悬浮在右下角） */
   .scene-hud.hud-visit .hud-own-only { display: none; }
   /* 入场编排：右侧滑入 + 弹性缩放，逐钮错峰 70ms；
      仅动 transform/opacity（合成器动画），低端机不触发布局重排 */
@@ -2619,24 +2581,17 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     color: #382711;
     font-size: 14px;
     font-weight: 800;
-    text-shadow:
-      0 1px 0 rgba(255, 252, 244, .95),
-      0 -1px 0 rgba(255, 252, 244, .9),
-      1px 0 0 rgba(255, 252, 244, .85),
-      -1px 0 0 rgba(255, 252, 244, .85),
-      0 0 6px rgba(255, 250, 235, .95),
-      0 2px 10px rgba(255, 250, 235, .8);
   }
   .hud-btn .hud-disc {
     display: grid;
     place-items: center;
-    width: 64px;
-    height: 64px;
+    width: 56px;
+    height: 56px;
     border-radius: 999px;
     background: linear-gradient(180deg, #fffdf4, #f0e6cb);
     border: 2px solid #decfa8;
     box-shadow: 0 3px 0 rgba(120, 90, 40, .3), 0 4px 10px rgba(30, 40, 30, .28);
-    font-size: 30px;
+    font-size: 27px;
     transition: transform .08s, box-shadow .08s;
   }
   .hud-btn .hud-disc { transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .18s ease; }

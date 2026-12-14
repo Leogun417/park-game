@@ -63,12 +63,16 @@ interface SlotLayout {
 // 车场背景池：往这里加新图（同画风的手绘场景，3:2 比例）即可生效——
 // 每位车场主按 ID 哈希稳定分配一张，拜访不同朋友能看到不同院子。
 const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
+// 竖屏（手机全屏）专用背景池：2:3 手绘俯视停车场（大幅沥青 + 路缘石 + 左列车位区 + 右侧行车道），
+// 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 白色描边），避免 cover 裁切错位。
+const PORTRAIT_BACKGROUNDS = ['/art/parking-portrait.svg'] as const;
 
-function backgroundFor(ownerId: string): string {
-  if (LOT_BACKGROUNDS.length < 2) return LOT_BACKGROUNDS[0];
+function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
+  const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
+  if (pool.length < 2) return pool[0];
   let hash = 5381;
   for (let i = 0; i < ownerId.length; i++) hash = (hash * 33) ^ ownerId.charCodeAt(i);
-  return LOT_BACKGROUNDS[Math.abs(hash) % LOT_BACKGROUNDS.length];
+  return pool[Math.abs(hash) % pool.length];
 }
 
 // 时间氛围：同一张场景图靠 CSS 叠加色温（见 style.css 的 .parking-stage[data-time]）
@@ -97,20 +101,25 @@ const slotLayouts: readonly SlotLayout[] = [
   }
 ];
 
-// 竖屏（手机全屏场景）布局：车位集中到可视沥青区（顶部留出标题悬浮带），出入口随道路下移
-const gatePortrait: ScenePoint = [112, 74];
+// 竖屏（手机全屏场景）布局：沥青场地 + 四周草皮环绕——车位左列纵排（1上 2中 3下），
+// 右侧行车道，右缘窄豁口作出入口（public/art/parking-portrait.svg）。
+// 场地顶边压到 y≈19.5%、底边 y≈76.4%，顶底草皮带等宽露出，回家钮落在草上。
+// 车贴底部走廊（y=70，豁口下沿与场地右下角齐平，避让回家钮与托盘）从右缘进场，
+// 入场地后再爬升到车位行，越过车位后倒车入库；出库时车头朝外前行、沿走廊驶出。
+const gatePortrait: ScenePoint = [112, 70];
+const GATE_LABEL_PORTRAIT_Y = 70;
 const slotLayoutsPortrait: readonly SlotLayout[] = [
   {
-    bay: [35, 42], turn: [45, 73], exitControls: [[22, 73], [40, 42]],
-    entry: { alignX: 26, controls: [[22, 73], [28, 42]] }
+    bay: [34, 29], turn: [64, 70], exitControls: [[46, 29], [42, 29]],
+    entry: { alignX: 48, controls: [[60, 56], [50, 33]] }
   },
   {
-    bay: [65, 42], turn: [84, 71], exitControls: [[72, 71], [82, 42]],
-    entry: { alignX: 59, controls: [[74, 71], [77, 42]] }
+    bay: [34, 47], turn: [64, 70], exitControls: [[46, 47], [42, 47]],
+    entry: { alignX: 48, controls: [[60, 62], [50, 51]] }
   },
   {
-    bay: [50, 60], turn: [72, 71], exitControls: [[62, 71], [63, 60]],
-    entry: { alignX: 41, controls: [[61, 71], [55, 60]] }
+    bay: [34, 65], turn: [64, 70], exitControls: [[46, 65], [42, 65]],
+    entry: { alignX: 48, controls: [[60, 70], [50, 67]] }
   }
 ];
 
@@ -142,7 +151,8 @@ function parkingMotion(layout: SlotLayout, gate: ScenePoint, direction: VehicleM
   });
   const driveTime = Math.round(370 + distance * 12);
   const pivotTime = entering ? 120 : 0;
-  const pullInTime = entering ? (bay[0] - end[0]) * 42 : 0;
+  // 回摆入库距离：竖屏倒车入库时停点在车位右侧（end > bay），取绝对值兼容两种朝向
+  const pullInTime = entering ? Math.abs(bay[0] - end[0]) * 42 : 0;
   const duration = driveTime + pivotTime + pullInTime;
   const keyframes: Keyframe[] = frames.map(({ left, top, distance: offset }) => ({
     left, top, offset: offset / distance * driveTime / duration,
@@ -193,7 +203,7 @@ export class ParkingScene {
   constructor(root: HTMLElement) {
     root.innerHTML = `
       <div class="parking-stage" aria-label="停车场地图">
-        <img class="parking-background" src="${LOT_BACKGROUNDS[0]}" alt="" loading="lazy" decoding="async">
+        <img class="parking-background" alt="" loading="lazy" decoding="async">
         <div class="parking-ground" aria-hidden="true">
           <span class="ground-p">P</span>
           <span class="ground-arrow">‹</span>
@@ -205,10 +215,11 @@ export class ParkingScene {
       <div class="parking-details"></div>`;
     this.stage = root.querySelector<HTMLElement>('.parking-stage')!;
     this.background = root.querySelector<HTMLImageElement>('.parking-background')!;
-    this.appliedBackground = LOT_BACKGROUNDS[0];
     this.bays = root.querySelector<HTMLElement>('.parking-bays')!;
     this.details = root.querySelector<HTMLElement>('.parking-details')!;
+    // 先判定方向再选初始背景：手机竖屏首屏直接加载竖版图，不走横版图的弯路
     this.applyOrientation();
+    this.applyBackground('');
     this.applyTimeOfDay();
     this.timeTimer = setInterval(() => this.applyTimeOfDay(), 60_000);
     // 手机竖屏 / PC 横屏切换时换车位布局并重绘
@@ -230,11 +241,23 @@ export class ParkingScene {
     const gate = orient === 'portrait' ? gatePortrait : gateLandscape;
     this.orient = orient;
     this.stage.dataset.orient = orient;
-    this.stage.style.setProperty('--gate-y', gate[1] + '%');
+    // 标签位置与行车线解耦：竖屏行车线贴底（y=82），标签固定在豁口上部（y=78）
+    const gateY = orient === 'portrait' ? GATE_LABEL_PORTRAIT_Y : gate[1];
+    this.stage.style.setProperty('--gate-y', gateY + '%');
   }
 
   private layouts() {
     return this.orient === 'portrait' ? slotLayoutsPortrait : slotLayouts;
+  }
+
+  // 背景按「院主 ID + 屏幕方向」选取：竖屏用竖版专用图，换院子或横竖屏切换时重选，
+  // 目标 src 没变就不动 DOM（appliedBackground 去重）。
+  private applyBackground(ownerId: string): void {
+    const background = backgroundFor(ownerId, this.orient);
+    if (background !== this.appliedBackground) {
+      this.background.src = background;
+      this.appliedBackground = background;
+    }
   }
 
   private applyTimeOfDay(): void {
@@ -256,15 +279,11 @@ export class ParkingScene {
 
   show(ownerId: string, slots: SceneSlot[], currentUserId?: string): void {
     this.lastShow = { ownerId, slots, currentUserId };
+    // 横竖屏切换时 ResizeObserver 会带同一院主重入 show()，这里统一重选背景
+    this.applyBackground(ownerId);
     if (this.ownerId !== ownerId) {
       this.clearAnimations();
       this.ownerId = ownerId;
-      // 换院子时按车场主 ID 稳定切换背景（背景池只有一张时恒定不变）
-      const background = backgroundFor(ownerId);
-      if (background !== this.appliedBackground) {
-        this.background.src = background;
-        this.appliedBackground = background;
-      }
     } else {
       // If a slot became empty while an incoming animation was still registered, cancel it immediately.
       for (const slot of slots) {

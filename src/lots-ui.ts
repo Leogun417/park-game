@@ -193,16 +193,8 @@ export function createLotsUi({
   function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {
     const carousel = $('#friend-carousel');
     const visiting = activeIndex >= 0;
-    $('#lot-scene-arrows').classList.toggle('hidden', !visiting);
     carousel.classList.toggle('hidden', !visiting);
     if (!visiting) return;
-
-    const previous = $<HTMLButtonElement>('#lot-previous');
-    const next = $<HTMLButtonElement>('#lot-next');
-    previous.dataset.friendId = friends[activeIndex - 1]?.id ?? '';
-    next.dataset.friendId = friends[activeIndex + 1]?.id ?? '';
-    previous.disabled = !previous.dataset.friendId;
-    next.disabled = !next.dataset.friendId;
 
     const orderChanged = carousel.childElementCount !== friends.length ||
       friends.some((friend, index) => (carousel.children[index] as HTMLElement).dataset.friendId !== friend.id);
