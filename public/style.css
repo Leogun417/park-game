@@ -2358,13 +2358,14 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     outline: none;
     box-shadow: none;
   }
-  /* 竖屏车位窄高比 + 地面装饰随布局移动 */
+  /* 竖屏车位窄高比（石板场地 y 36.9..72.4% 内排三行）+ 地面装饰随布局移动 */
   .parking-stage[data-orient="portrait"] .parking-bay,
-  .parking-stage[data-orient="portrait"] .moving-car { width: 34%; height: 14%; }
-  .parking-stage[data-orient="portrait"] .ground-p { top: 36%; left: 18%; }
-  /* 竖屏行车道居右（约 35%~69%）：地面箭头双向（↑ 靠车位侧 / ↓ 靠出入口侧） */
-  .parking-stage[data-orient="portrait"] .ground-arrow { top: 40%; left: 46%; transform: rotate(90deg); }
-  .parking-stage[data-orient="portrait"] .ground-arrow + .ground-arrow { top: 60%; left: 62%; transform: rotate(-90deg); }
+  .parking-stage[data-orient="portrait"] .moving-car { width: 34%; height: 10.4%; }
+  /* 地面喷漆 P：石板区右半（行车道旁的空地），避开左列车位 */
+  .parking-stage[data-orient="portrait"] .ground-p { top: 41%; left: 60%; }
+  /* 行车道走廊 y=66：地面箭头双向（↑ 驶向车位 / ↓ 驶向出口），都落在石板上 */
+  .parking-stage[data-orient="portrait"] .ground-arrow { top: 62%; left: 58%; transform: rotate(90deg); }
+  .parking-stage[data-orient="portrait"] .ground-arrow + .ground-arrow { top: 62%; left: 78%; transform: rotate(-90deg); }
   /* 右上角"下一家/拜访车场/返回"在手机端取消（轮播 + 回家钮替代） */
   #app .lot-actions { display: none !important; }
 
