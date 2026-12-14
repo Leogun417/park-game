@@ -63,9 +63,9 @@ interface SlotLayout {
 // 车场背景池：往这里加新图（同画风的手绘场景，3:2 比例）即可生效——
 // 每位车场主按 ID 哈希稳定分配一张，拜访不同朋友能看到不同院子。
 const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
-// 竖屏（手机全屏）专用背景池：2:3 手绘俯视停车场（大幅沥青 + 路缘石 + 左列车位区 + 右侧行车道），
+// 竖屏（手机全屏）专用背景池：bg1.png（1:2 手绘俯视停车场，车位/豁口位置与 slotLayoutsPortrait 对应），
 // 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 白色描边），避免 cover 裁切错位。
-const PORTRAIT_BACKGROUNDS = ['/art/parking-portrait.svg'] as const;
+const PORTRAIT_BACKGROUNDS = ['/art/bg1.png'] as const;
 
 function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
   const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
@@ -104,22 +104,21 @@ const slotLayouts: readonly SlotLayout[] = [
 // 竖屏（手机全屏场景）布局：沥青场地 + 四周草皮环绕——车位左列纵排（1上 2中 3下），
 // 右侧行车道，右缘窄豁口作出入口（public/art/parking-portrait.svg）。
 // 场地顶边压到 y≈19.5%、底边 y≈76.4%，顶底草皮带等宽露出，回家钮落在草上。
-// 车贴底部走廊（y=70，豁口下沿与场地右下角齐平，避让回家钮与托盘）从右缘进场，
+// 车贴底部走廊（y=66，对齐 bg1 右缘现成的路缘开口，避让回家钮与托盘）从右缘进场，
 // 入场地后再爬升到车位行，越过车位后倒车入库；出库时车头朝外前行、沿走廊驶出。
-const gatePortrait: ScenePoint = [112, 70];
-const GATE_LABEL_PORTRAIT_Y = 70;
+const gatePortrait: ScenePoint = [112, 66];
 const slotLayoutsPortrait: readonly SlotLayout[] = [
   {
-    bay: [34, 29], turn: [64, 70], exitControls: [[46, 29], [42, 29]],
+    bay: [34, 29], turn: [64, 66], exitControls: [[46, 29], [42, 29]],
     entry: { alignX: 48, controls: [[60, 56], [50, 33]] }
   },
   {
-    bay: [34, 47], turn: [64, 70], exitControls: [[46, 47], [42, 47]],
-    entry: { alignX: 48, controls: [[60, 62], [50, 51]] }
+    bay: [34, 47], turn: [64, 66], exitControls: [[46, 47], [42, 47]],
+    entry: { alignX: 48, controls: [[60, 60], [50, 51]] }
   },
   {
-    bay: [34, 65], turn: [64, 70], exitControls: [[46, 65], [42, 65]],
-    entry: { alignX: 48, controls: [[60, 70], [50, 67]] }
+    bay: [34, 65], turn: [64, 66], exitControls: [[46, 65], [42, 65]],
+    entry: { alignX: 48, controls: [[60, 66], [50, 66]] }
   }
 ];
 
@@ -210,7 +209,6 @@ export class ParkingScene {
           <span class="ground-arrow">‹</span>
         </div>
         <div class="parking-bays"></div>
-        <span class="parking-gate" aria-hidden="true">出入口</span>
       </div>
       <div class="parking-details"></div>`;
     this.stage = root.querySelector<HTMLElement>('.parking-stage')!;
@@ -235,15 +233,11 @@ export class ParkingScene {
     }
   }
 
-  // 竖屏时车位窄高比、出入口下移（车位坐标见 slotLayoutsPortrait）
+  // 竖屏时车位窄高比切换（车位坐标见 slotLayoutsPortrait）
   private applyOrientation(): void {
     const orient = this.stage.clientHeight > this.stage.clientWidth ? 'portrait' : 'landscape';
-    const gate = orient === 'portrait' ? gatePortrait : gateLandscape;
     this.orient = orient;
     this.stage.dataset.orient = orient;
-    // 标签位置与行车线解耦：竖屏行车线贴底（y=82），标签固定在豁口上部（y=78）
-    const gateY = orient === 'portrait' ? GATE_LABEL_PORTRAIT_Y : gate[1];
-    this.stage.style.setProperty('--gate-y', gateY + '%');
   }
 
   private layouts() {

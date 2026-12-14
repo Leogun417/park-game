@@ -1141,21 +1141,6 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
   border-radius: 50%;
   background: radial-gradient(ellipse at center, rgba(14, 22, 17, .3), transparent 68%);
 }
-.parking-gate {
-  position: absolute;
-  right: 1%;
-  top: var(--gate-y);
-  transform: translateY(-50%);
-  writing-mode: vertical-rl;
-  padding: 5px 1px;
-  color: #fff4cc;
-  border-radius: 4px;
-  background: #253333ba;
-  font-size: clamp(10px, 1.5vw, 16px);
-  font-weight: 700;
-  letter-spacing: .08em;
-  pointer-events: none;
-}
 .parking-details {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2578,7 +2563,7 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     border: 0;
     background: none;
     padding: 0;
-    color: #382711;
+    color: #5d4726;
     font-size: 14px;
     font-weight: 800;
   }
@@ -2588,15 +2573,15 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     width: 56px;
     height: 56px;
     border-radius: 999px;
-    background: linear-gradient(180deg, #fffdf4, #f0e6cb);
-    border: 2px solid #decfa8;
-    box-shadow: 0 3px 0 rgba(120, 90, 40, .3), 0 4px 10px rgba(30, 40, 30, .28);
+    background: linear-gradient(180deg, rgba(255, 248, 232, .92), rgba(245, 235, 208, .82));
+    border: 2px solid rgba(234, 223, 194, .9);
+    box-shadow: 0 1px 3px rgba(63, 48, 22, .15), 0 3px 10px rgba(30, 40, 30, .14);
     font-size: 27px;
     transition: transform .08s, box-shadow .08s;
   }
   .hud-btn .hud-disc { transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .18s ease; }
   /* 按下缩至 90%（5-10% 形变手感区间），松开弹性回弹 */
-  .hud-btn:active .hud-disc { transform: scale(.9); box-shadow: 0 1px 0 rgba(120, 90, 40, .3), 0 2px 6px rgba(30, 40, 30, .25); }
+  .hud-btn:active .hud-disc { transform: scale(.9); box-shadow: 0 1px 2px rgba(63, 48, 22, .22); }
 
   /* 底部圆钮：直接浮在场景画面上（QQ 农场式，无底板） */
   .bottom-nav {
