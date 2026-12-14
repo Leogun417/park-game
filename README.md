@@ -72,6 +72,8 @@ npm start
 - `scripts/economy-v43/`：经济体系仿真与切换校验（`simulate.py` 闭环仿真、`verify.py`/`verify.cjs` 报价对拍、`rehearse-cutover.cjs` 切换演练、`deploy-rollback-drill.sh` 回滚演练）
 - `docs/`：项目文档，含 [领域词汇表](CONTEXT.md)、[架构决策](docs/adr/)、[v4.3 实现校对与参数冻结报告](docs/economy-v43/report.md)、[切换演练报告](docs/economy-v43/cutover-rehearsal.md)、[v3 重构与功能开发总方案](docs/v3-重构与功能开发总方案.md)、[需求文档](docs/抢车位-需求文档.md)、[部署说明](docs/部署到服务器.md) 与 [GitHub Actions 自动部署说明](docs/GitHub-Actions自动部署说明.md)
 
+- [经济重构 v4.3 设计方案](docs/economy-v43/design.md)汇总已确认的规则、历史方案、参数验收与切换演练。
+
 ## 开发与测试
 
 项目仅有一个开发依赖 `typescript`：
