@@ -53,10 +53,36 @@ export interface VehicleMovement {
 
 type ScenePoint = readonly [x: number, y: number];
 
-const gate: ScenePoint = [112, 76];
-const centeredCar = 'translate(-50%, -50%)';
-const leftFacingCar = centeredCar + ' scaleX(-1)';
-const slotLayouts = [
+interface SlotLayout {
+  readonly bay: ScenePoint;
+  readonly turn: ScenePoint;
+  readonly exitControls: readonly [ScenePoint, ScenePoint];
+  readonly entry: { readonly alignX: number; readonly controls: readonly [ScenePoint, ScenePoint] };
+}
+
+// 车场背景池：往这里加新图（同画风的手绘场景，3:2 比例）即可生效——
+// 每位车场主按 ID 哈希稳定分配一张，拜访不同朋友能看到不同院子。
+const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
+
+function backgroundFor(ownerId: string): string {
+  if (LOT_BACKGROUNDS.length < 2) return LOT_BACKGROUNDS[0];
+  let hash = 5381;
+  for (let i = 0; i < ownerId.length; i++) hash = (hash * 33) ^ ownerId.charCodeAt(i);
+  return LOT_BACKGROUNDS[Math.abs(hash) % LOT_BACKGROUNDS.length];
+}
+
+// 时间氛围：同一张场景图靠 CSS 叠加色温（见 style.css 的 .parking-stage[data-time]）
+function timeOfDayPeriod(date = new Date()): 'dawn' | 'day' | 'dusk' | 'night' {
+  const h = date.getHours();
+  if (h >= 5 && h < 9) return 'dawn';
+  if (h >= 9 && h < 17) return 'day';
+  if (h >= 17 && h < 20) return 'dusk';
+  return 'night';
+}
+
+// 横屏（PC / 3:2 场景）车位布局
+const gateLandscape: ScenePoint = [112, 76];
+const slotLayouts: readonly SlotLayout[] = [
   {
     bay: [35, 44], turn: [45, 79], exitControls: [[21, 79], [42, 44]],
     entry: { alignX: 26, controls: [[22, 79], [29, 44]] }
@@ -68,15 +94,30 @@ const slotLayouts = [
   {
     bay: [50, 63], turn: [72, 76], exitControls: [[62, 76], [63, 63]],
     entry: { alignX: 41, controls: [[61, 76], [55, 63]] }
-  },
-] as const satisfies readonly {
-  bay: ScenePoint;
-  turn: ScenePoint;
-  exitControls: readonly [ScenePoint, ScenePoint];
-  entry: { alignX: number; controls: readonly [ScenePoint, ScenePoint] };
-}[];
+  }
+];
 
-function parkingMotion(layout: typeof slotLayouts[number], direction: VehicleMovement['direction']) {
+// 竖屏（手机全屏场景）布局：车位集中到可视沥青区（顶部留出标题悬浮带），出入口随道路下移
+const gatePortrait: ScenePoint = [112, 74];
+const slotLayoutsPortrait: readonly SlotLayout[] = [
+  {
+    bay: [35, 42], turn: [45, 73], exitControls: [[22, 73], [40, 42]],
+    entry: { alignX: 26, controls: [[22, 73], [28, 42]] }
+  },
+  {
+    bay: [65, 42], turn: [84, 71], exitControls: [[72, 71], [82, 42]],
+    entry: { alignX: 59, controls: [[74, 71], [77, 42]] }
+  },
+  {
+    bay: [50, 60], turn: [72, 71], exitControls: [[62, 71], [63, 60]],
+    entry: { alignX: 41, controls: [[61, 71], [55, 60]] }
+  }
+];
+
+const centeredCar = 'translate(-50%, -50%)';
+const leftFacingCar = centeredCar + ' scaleX(-1)';
+
+function parkingMotion(layout: SlotLayout, gate: ScenePoint, direction: VehicleMovement['direction']) {
   const { bay, turn } = layout;
   const entering = direction === 'in';
   const [first, second] = entering ? layout.entry.controls : layout.exitControls;
@@ -136,8 +177,14 @@ export function showcaseVehicleImage(model: VehicleModel, className: string, dec
 
 export class ParkingScene {
   private ownerId = '';
+  private appliedBackground = '';
+  private orient: 'landscape' | 'portrait' = 'landscape';
+  private timeTimer: ReturnType<typeof setInterval> | undefined;
+  private resizeObserver: ResizeObserver | undefined;
+  private lastShow: { ownerId: string; slots: SceneSlot[]; currentUserId?: string } | null = null;
   private muted = false;
   private readonly stage: HTMLElement;
+  private readonly background: HTMLImageElement;
   private readonly bays: HTMLElement;
   private readonly details: HTMLElement;
   private readonly movements = new Map<string, { animation: Animation; sprite: HTMLElement; direction: 'in' | 'out' }>();
@@ -146,15 +193,52 @@ export class ParkingScene {
   constructor(root: HTMLElement) {
     root.innerHTML = `
       <div class="parking-stage" aria-label="停车场地图">
-        <img class="parking-background" src="/art/courtyard.webp" alt="" loading="lazy" decoding="async">
+        <img class="parking-background" src="${LOT_BACKGROUNDS[0]}" alt="" loading="lazy" decoding="async">
+        <div class="parking-ground" aria-hidden="true">
+          <span class="ground-p">P</span>
+          <span class="ground-arrow">‹</span>
+          <span class="ground-arrow">‹</span>
+        </div>
         <div class="parking-bays"></div>
         <span class="parking-gate" aria-hidden="true">出入口</span>
       </div>
       <div class="parking-details"></div>`;
     this.stage = root.querySelector<HTMLElement>('.parking-stage')!;
-    this.stage.style.setProperty('--gate-y', gate[1] + '%');
+    this.background = root.querySelector<HTMLImageElement>('.parking-background')!;
+    this.appliedBackground = LOT_BACKGROUNDS[0];
     this.bays = root.querySelector<HTMLElement>('.parking-bays')!;
     this.details = root.querySelector<HTMLElement>('.parking-details')!;
+    this.applyOrientation();
+    this.applyTimeOfDay();
+    this.timeTimer = setInterval(() => this.applyTimeOfDay(), 60_000);
+    // 手机竖屏 / PC 横屏切换时换车位布局并重绘
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        const previous = this.orient;
+        this.applyOrientation();
+        if (this.orient !== previous && this.lastShow) {
+          this.show(this.lastShow.ownerId, this.lastShow.slots, this.lastShow.currentUserId);
+        }
+      });
+      this.resizeObserver.observe(this.stage);
+    }
+  }
+
+  // 竖屏时车位窄高比、出入口下移（车位坐标见 slotLayoutsPortrait）
+  private applyOrientation(): void {
+    const orient = this.stage.clientHeight > this.stage.clientWidth ? 'portrait' : 'landscape';
+    const gate = orient === 'portrait' ? gatePortrait : gateLandscape;
+    this.orient = orient;
+    this.stage.dataset.orient = orient;
+    this.stage.style.setProperty('--gate-y', gate[1] + '%');
+  }
+
+  private layouts() {
+    return this.orient === 'portrait' ? slotLayoutsPortrait : slotLayouts;
+  }
+
+  private applyTimeOfDay(): void {
+    this.stage.dataset.time = timeOfDayPeriod();
   }
 
   setMuted(muted: boolean): void {
@@ -171,9 +255,16 @@ export class ParkingScene {
   }
 
   show(ownerId: string, slots: SceneSlot[], currentUserId?: string): void {
+    this.lastShow = { ownerId, slots, currentUserId };
     if (this.ownerId !== ownerId) {
       this.clearAnimations();
       this.ownerId = ownerId;
+      // 换院子时按车场主 ID 稳定切换背景（背景池只有一张时恒定不变）
+      const background = backgroundFor(ownerId);
+      if (background !== this.appliedBackground) {
+        this.background.src = background;
+        this.appliedBackground = background;
+      }
     } else {
       // If a slot became empty while an incoming animation was still registered, cancel it immediately.
       for (const slot of slots) {
@@ -220,7 +311,7 @@ export class ParkingScene {
     };
 
     const occupied = slots.map(slot => {
-      const [x, y] = slotLayouts[slot.index].bay;
+      const [x, y] = this.layouts()[slot.index].bay;
       const car = slot.car;
       const cone = slot.cone;
       const tag = slotTag(slot);
@@ -244,12 +335,8 @@ export class ParkingScene {
     this.details.innerHTML = slots.map(slot => {
       const car = slot.car;
       const cone = slot.cone;
-      const tag = slotTag(slot);
       const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
       const isHotspot = Boolean(slot.isHotspot);
-      const slotBadge = isPrime
-        ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>`
-        : '<span class="slot-tag is-quiet">🌿低调位</span>';
       const subject = cone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : (isPrime ? '👑 黄金旺位' : '空车位');
       const info = cone
         ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
@@ -257,16 +344,26 @@ export class ParkingScene {
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
           : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
       const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
+      const art = car
+        ? vehicleImage(car.model, 'detail-car-art', true)
+        : `<span class="detail-art-mark" aria-hidden="true">${cone ? '🚧' : isPrime ? '👑' : 'P'}</span>`;
+      const primeChip = isPrime
+        ? `<i class="detail-prime">${isHotspot ? '🔥' : '👑'}${isHotspot ? slotMultiplier(true, true).toFixed(2) : PRIME_SLOT_MULTIPLIER}×</i>`
+        : '';
       return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
-        <span class="detail-index">${slot.index + 1}号位 ${slotBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
-        <span class="detail-name">${subject}</span><small>${info}</small>
+        <span class="detail-art" aria-hidden="true">${art}<i class="detail-no">${slot.index + 1}</i>${primeChip}</span>
+        <span class="detail-body">
+          <span class="detail-name"><b class="detail-subject">${subject}</b></span>
+          <small>${info}</small>
+        </span>
         <span class="detail-action">${action} <span aria-hidden="true">↗</span></span>
       </button>`;
     }).join('');
   }
 
   play(event: VehicleMovement): void {
-    const layout = slotLayouts[event.slotIndex];
+    const gate = this.orient === 'portrait' ? gatePortrait : gateLandscape;
+    const layout = this.layouts()[event.slotIndex];
     if (document.hidden || event.lotOwnerId !== this.ownerId || !layout || this.played.has(event.id) ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.played.add(event.id);
@@ -290,7 +387,7 @@ export class ParkingScene {
     image.alt = '';
     sprite.append(image);
     this.stage.append(sprite);
-    const { keyframes, duration } = parkingMotion(layout, event.direction);
+    const { keyframes, duration } = parkingMotion(layout, gate, event.direction);
     const animation = sprite.animate(keyframes, { duration, easing: 'ease-in-out', fill: 'both' });
     this.movements.set(event.slotId, { animation, sprite, direction: event.direction });
     this.toggleParkedCar(event.slotId, true);

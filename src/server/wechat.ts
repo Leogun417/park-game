@@ -15,7 +15,7 @@
  *
  * 推送策略（定向提醒，与企微全服速报互补）：
  * - 被贴条 / 被宿敌贴条 / 被举报拖走 / 举报翻车 / 空位被锁 → 只推给当事玩家（targetId）
- * - 每日举报分红 / 每周小报 → 推给所有已绑定玩家
+ * - 每日举报分红 → 推给所有已绑定玩家
  * - 事件为 feed 出口统一转发，事务内只入内存队列，HTTP 全部异步
  *
  * 密钥安全：access_token 与 secret 只出现在出站 URL，日志绝不输出 URL 与密钥。
@@ -109,8 +109,7 @@ const PUSH_ROUTES: Record<string, { title: string; to: 'target' | 'actor' | 'all
   SHIELD_BLOCK: { title: '🛡️ 护盾挡下一次举报', to: 'actor' },
   CONE_LOCK: { title: '🚧 你的空位被路霸反光锥锁了', to: 'target' },
   VALET_RETURN: { title: '🛵 预约代驾已把车送回库', to: 'target' },
-  REPORT_REWARD: { title: '💰 昨日举报分红揭晓', to: 'all' },
-  WEEKLY_REPORT: { title: '📰 朋友局小报出炉', to: 'all' }
+  REPORT_REWARD: { title: '💰 昨日举报分红揭晓', to: 'all' }
 };
 
 // 小额事件复用大额通知的模板与开关：玩家只看到一个「车被贴条 / 车被举报」，不必区分罚金大小
@@ -123,7 +122,7 @@ export const NOTIFY_TYPES: readonly string[] =
 const WELCOME_TEXT = '🅿️ 欢迎关注「抢车位·朋友局」速报！\n' +
   '① 打开游戏 → 设置 → 微信通知，点「绑定微信」获取绑定码\n' +
   '② 回复该绑定码（10 分钟内有效）完成绑定\n' +
-  '绑定后被贴条、被举报、空位被锁、周报分红会在这里私信提醒；回复「解绑」可随时取消。';
+  '绑定后被贴条、被举报、空位被锁、举报分红会在这里私信提醒；回复「解绑」可随时取消。';
 const HELP_TEXT = '🅿️ 「抢车位·朋友局」速报助手\n' +
   '· 绑定：回复游戏设置页获取的绑定码\n' +
   '· 取消：回复「解绑」';
@@ -278,7 +277,7 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     });
     const suffix = previous ? '（已从「' + previous.username + '」改绑）' : '';
     return replyText(from, to, '✅ 绑定成功：' + player.username + suffix + '\n' +
-      '被贴条、被举报、空位被锁、周报分红会在这里私信提醒；回复「解绑」可取消。');
+      '被贴条、被举报、空位被锁、举报分红会在这里私信提醒；回复「解绑」可取消。');
   }
 
   // ---------------- 绑定码 API ----------------

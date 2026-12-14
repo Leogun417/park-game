@@ -1,4 +1,4 @@
-import { $, $$, errorMessage } from './ui-dom.js';
+import { $, $$, errorMessage, setTabBadge } from './ui-dom.js';
 import { renderGarageView, renderSellConfirmation, styleDetailHtml } from './garage.js';
 import { renderItemShop } from './item-shop.js';
 import { renderMarketCars } from './car-market.js';
@@ -15,11 +15,7 @@ export function createFleetUi({
     const unlocked = new Set(state.me.unlockedModels || []);
     for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
     const pdx = pokedexProgress(unlocked.size, state.models.length || 26, state.me.pokedexClaimed || []);
-    const garageBadge = $('#tab-garage-badge');
-    if (garageBadge) {
-      garageBadge.textContent = String(pdx.claimableCount);
-      garageBadge.classList.toggle('hidden', pdx.claimableCount === 0);
-    }
+    setTabBadge('garage', pdx.claimableCount);
     $('#tab-garage').innerHTML = renderGarageView({
       me: state.me, cars: state.cars, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, isCarFull, modelStyleBadge
     });
@@ -32,6 +28,9 @@ export function createFleetUi({
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     });
+    // 购车筛选工具行只在「购车中心」页签显示
+    const shopToolbar = document.querySelector('.shop-toolbar');
+    if (shopToolbar) shopToolbar.classList.toggle('hidden', state.marketSubTab !== 'cars');
     $('#market-cars-pane').classList.toggle('hidden', state.marketSubTab !== 'cars');
     $('#market-items-pane').classList.toggle('hidden', state.marketSubTab !== 'items');
 
@@ -74,16 +73,16 @@ export function createFleetUi({
   }
 
   function bindControls() {
-    $$('[data-market-filter]').forEach(button => {
-      button.onclick = () => {
-        const filter = button.dataset.marketFilter;
-        if (filter === 'all' || filter === 'available' || filter === 'unavailable') state.marketFilter = filter;
-        renderMarket();
-      };
-    });
+    // 筛选按钮走 clicks 委托（弹窗面板里的是克隆节点，直接 onclick 绑不到）
   }
 
   const clicks = [
+    { selector: '[data-market-filter]', run: (button: HTMLButtonElement) => {
+        const filter = button.dataset.marketFilter;
+        if (filter === 'all' || filter === 'available' || filter === 'unavailable') state.marketFilter = filter;
+        renderMarket();
+
+    } },
     { selector: '[data-market-sub]', run: (marketSubBtn: HTMLButtonElement) => {
         state.marketSubTab = marketSubBtn.dataset.marketSub!;
         renderMarket();

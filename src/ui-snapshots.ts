@@ -1,4 +1,4 @@
-import { $ } from './ui-dom.js';
+import { setTabBadge } from './ui-dom.js';
 import { pokedexProgress } from './shared/economy.js';
 import type { CoreSnapshot, GameSnapshot, GameSlot, TicketRule } from './game-api.js';
 import type { UiState } from './ui-state.js';
@@ -30,19 +30,11 @@ export function createSnapshotRenderer(state: UiState, {
     const me = state.me;
     if (!me) return;
     const foreignCount = state.slots.filter(s => s.ownerId === me.id && s.car && s.car.playerId !== me.id).length;
-    const homeBadge = $('#tab-home-badge');
-    if (homeBadge) {
-      homeBadge.textContent = String(foreignCount);
-      homeBadge.classList.toggle('hidden', foreignCount === 0);
-    }
+    setTabBadge('home', foreignCount);
     const unlocked = new Set(me.unlockedModels || []);
     for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
     const pdx = pokedexProgress(unlocked.size, state.models.length || 26, me.pokedexClaimed || []);
-    const garageBadge = $('#tab-garage-badge');
-    if (garageBadge) {
-      garageBadge.textContent = String(pdx.claimableCount);
-      garageBadge.classList.toggle('hidden', pdx.claimableCount === 0);
-    }
+    setTabBadge('garage', pdx.claimableCount);
   }
 
   function applyCoreSnapshot({ account, fleet, lots }: CoreSnapshot) {

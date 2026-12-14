@@ -184,7 +184,6 @@ const { vehicles, fleet, shop, items, views, community, accounts, admin, notices
     CONE_LOCK: process.env.WXP_TPL_CONE_LOCK,
     VALET_RETURN: process.env.WXP_TPL_VALET_RETURN,
     REPORT_REWARD: process.env.WXP_TPL_REPORT_REWARD,
-    WEEKLY_REPORT: process.env.WXP_TPL_WEEKLY_REPORT,
     GAME_UPDATE: process.env.WXP_TPL_GAME_UPDATE
   },
   wxGameUrl: process.env.WXP_GAME_URL

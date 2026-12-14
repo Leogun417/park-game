@@ -2,15 +2,89 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>抢车位 · 朋友局</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
+<!-- 内联 SVG 图标库：chrome 图标统一线性风格（游戏内容里的 emoji 保留不动） -->
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <symbol id="i-car" viewBox="0 0 24 24">
+    <path d="M4 16.2v-2.7c0-.8.5-1.5 1.3-1.8l1.2-3A2 2 0 0 1 8.4 7.4h7.2a2 2 0 0 1 1.9 1.3l1.2 3c.8.3 1.3 1 1.3 1.8v2.7"/>
+    <path d="M5.6 11.6h12.8"/>
+    <circle cx="7.8" cy="16.4" r="1.7"/>
+    <circle cx="16.2" cy="16.4" r="1.7"/>
+    <path d="M9.6 16.3h4.8"/>
+  </symbol>
+  <symbol id="i-parking" viewBox="0 0 24 24">
+    <rect x="4" y="4" width="16" height="16" rx="3.5"/>
+    <path d="M10 16.5v-9h2.8a2.6 2.6 0 0 1 0 5.2H10"/>
+  </symbol>
+  <symbol id="i-users" viewBox="0 0 24 24">
+    <circle cx="9" cy="8.2" r="3.2"/>
+    <path d="M3.4 19c.6-3 2.9-4.8 5.6-4.8s5 1.8 5.6 4.8"/>
+    <circle cx="16.8" cy="9.2" r="2.4"/>
+    <path d="M16.4 14.6c2.2.3 3.8 1.8 4.4 4"/>
+  </symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24">
+    <path d="M5.5 8.5h13l-1 11h-11l-1-11z"/>
+    <path d="M9 10.5V7a3 3 0 0 1 6 0v3.5"/>
+  </symbol>
+  <symbol id="i-more" viewBox="0 0 24 24">
+    <circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+    <circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.2"/>
+    <rect x="9.7" y="9.7" width="4.6" height="4.6" rx="1.1"/>
+  </symbol>
+  <symbol id="i-book" viewBox="0 0 24 24">
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+  </symbol>
+  <symbol id="i-mega" viewBox="0 0 24 24">
+    <path d="m3 11 18-5v12L3 14v-3z"/>
+    <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>
+  </symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24">
+    <path d="M4 9.5v5h2.8L11 18V6L6.8 9.5H4z"/>
+    <path d="M14.5 9.2a4.2 4.2 0 0 1 0 5.6"/>
+    <path d="M17 6.8a8 8 0 0 1 0 10.4"/>
+  </symbol>
+  <symbol id="i-vol-x" viewBox="0 0 24 24">
+    <path d="M4 9.5v5h2.8L11 18V6L6.8 9.5H4z"/>
+    <path d="m15.5 9.8 5 4.4"/>
+    <path d="m20.5 9.8-5 4.4"/>
+  </symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24">
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+  </symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24">
+    <path d="M8 4h8v3.5a4 4 0 0 1-8 0V4z"/>
+    <path d="M8 5.2H5.2a2.6 2.6 0 0 0 3 2.8"/>
+    <path d="M16 5.2h2.8a2.6 2.6 0 0 1-3 2.8"/>
+    <path d="M12 11.5v3"/>
+    <path d="M10.2 14.5h3.6l.7 4.5h-5l.7-4.5z"/>
+    <path d="M9 19h6"/>
+  </symbol>
+  <symbol id="i-list" viewBox="0 0 24 24">
+    <path d="M9 6h11M9 12h11M9 18h11"/>
+    <circle cx="4.8" cy="6" r="1.2" fill="currentColor" stroke="none"/>
+    <circle cx="4.8" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+    <circle cx="4.8" cy="18" r="1.2" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24">
+    <path d="M4 8h9M17.5 8H20M4 16h4M12.5 16H20"/>
+    <circle cx="15" cy="8" r="2.1"/>
+    <circle cx="10" cy="16" r="2.1"/>
+  </symbol>
+</defs></svg>
+
 <div id="auth" class="auth-wrap">
   <div class="auth-card">
-    <div class="logo">🚗</div>
+    <div class="logo"><svg class="icon logo-car"><use href="#i-car"/></svg></div>
     <h1>抢车位 · 朋友局</h1>
     <p class="sub">找个车位，开进朋友的院子。</p>
 
@@ -39,21 +113,21 @@
 
 <div id="app" class="hidden">
   <header class="topbar">
-    <div class="brand">🚗 抢车位 <span>朋友局</span></div>
+    <div class="brand"><svg class="icon brand-icon"><use href="#i-car"/></svg> 抢车位 <span>朋友局</span></div>
     <div class="me">
       <span id="me-nick"></span>
-      <span class="coin">💰 <b id="me-coins">0</b></span>
-      <button id="btn-guide" class="link mute-btn" type="button" title="玩法教学" aria-label="查看玩法教学">📖</button>
-      <button id="btn-announcement" class="link mute-btn" type="button" title="查看更新公告" aria-label="查看更新公告">📢</button>
-      <button id="btn-mute" class="link mute-btn" type="button" aria-pressed="false" title="音效开关">🔊</button>
+      <span class="coin"><svg class="icon coin-icon"><use href="#i-coin"/></svg> <b id="me-coins">0</b></span>
+      <button id="btn-guide" class="link mute-btn" type="button" title="玩法教学" aria-label="查看玩法教学"><svg class="icon"><use href="#i-book"/></svg></button>
+      <button id="btn-announcement" class="link mute-btn" type="button" title="查看更新公告" aria-label="查看更新公告"><svg class="icon"><use href="#i-mega"/></svg></button>
+      <button id="btn-mute" class="link mute-btn" type="button" aria-pressed="false" title="音效开关"><svg class="icon icon-on"><use href="#i-vol"/></svg><svg class="icon icon-off"><use href="#i-vol-x"/></svg></button>
       <button id="btn-logout" class="link">退出</button>
     </div>
   </header>
 
   <nav class="tabs">
-    <button data-tab="home" class="active">停车场 <span id="tab-home-badge" class="tab-badge hidden"></span></button>
+    <button data-tab="home" class="active">停车场 <span data-tab-badge="home" class="tab-badge hidden"></span></button>
     <button data-tab="friends">朋友列表</button>
-    <button data-tab="garage">车库 <span id="tab-garage-badge" class="tab-badge hidden"></span></button>
+    <button data-tab="garage">车库 <span data-tab-badge="garage" class="tab-badge hidden"></span></button>
     <button data-tab="market">商店</button>
     <button data-tab="rank">排行榜</button>
     <button data-tab="ledger">流水</button>
@@ -66,7 +140,7 @@
       <div class="lot-layout">
         <div class="lot-main">
           <div class="lot-heading">
-            <div><h1 id="lot-title">我的停车场</h1><p id="lot-count"></p></div>
+            <div><span class="lot-avatar" id="lot-avatar" aria-hidden="true"></span><h1 id="lot-title">我的停车场</h1><p id="lot-count"></p></div>
             <div class="lot-actions">
               <button class="lot-link hidden" type="button" id="lot-back">← 返回</button>
               <button class="lot-link" type="button" id="lot-next-smart">下一家 ↻</button>
@@ -79,6 +153,14 @@
               <button type="button" id="lot-previous" aria-label="上一个朋友" disabled>‹</button>
               <button type="button" id="lot-next" aria-label="下一个朋友" disabled>›</button>
             </div>
+            <!-- 移动端场景悬浮按钮（PC 隐藏）；"我的车/他的车"文案随拜访对象切换 -->
+            <div class="scene-hud" aria-label="快捷入口">
+              <button type="button" class="hud-btn" data-sheet-source="#home-cars" data-sheet-title="我的车辆"><span class="hud-disc" aria-hidden="true">🚗</span><span class="hud-label">我的车</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#lot-messages" data-sheet-title="留言与来访"><span class="hud-disc" aria-hidden="true">💬</span><span class="hud-label">留言</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态"><span class="hud-disc" aria-hidden="true">📰</span><span class="hud-label">动态</span></button>
+            </div>
+            <!-- 拜访好友车库时的"回家"圆钮（自己家时隐藏，PC 隐藏） -->
+            <button type="button" class="hud-btn home-btn hidden" id="go-home-btn" aria-label="回到自己的车库"><span class="hud-disc" aria-hidden="true">🏠</span><span class="hud-label">回家</span></button>
           </div>
           <div class="friend-carousel hidden" id="friend-carousel" role="group" aria-label="朋友车场缩略图"></div>
         </div>
@@ -88,7 +170,7 @@
               <h2 id="home-cars-title">我的车辆</h2>
               <button class="lot-link" type="button" id="unpark-all" disabled>一键回库</button>
             </div>
-            <p class="lot-car-total"><span id="home-car-total-label">待结算总收益</span><span id="home-car-total-value"><strong id="home-car-income">0</strong> 金币</span></p>
+            <p class="lot-car-total"><span id="home-car-total-label">待结算总收益</span><span id="home-car-total-value"><svg class="icon coin-icon" aria-hidden="true"><use href="#i-coin"/></svg><strong id="home-car-income">0</strong></span></p>
             <div id="home-cars"></div>
           </div>
           <div class="lot-side-card" id="lot-messages">
@@ -123,13 +205,13 @@
     </section>
     <section id="tab-garage" class="tab-panel"></section>
     <section id="tab-market" class="tab-panel">
-      <div class="sub-tabs" role="tablist" aria-label="商店切换">
-        <button type="button" class="sub-tab active" data-market-sub="cars" role="tab" aria-selected="true">🚗 购车中心</button>
-        <button type="button" class="sub-tab" data-market-sub="items" role="tab" aria-selected="false">🎁 整活道具</button>
-      </div>
-      <div id="market-cars-pane">
-        <div class="lot-heading market-heading">
-          <div><h1>购车中心</h1><p id="market-count"></p></div>
+      <div class="shop-header">
+        <div class="sub-tabs" role="tablist" aria-label="商店切换">
+          <button type="button" class="sub-tab active" data-market-sub="cars" role="tab" aria-selected="true">🚗 购车中心</button>
+          <button type="button" class="sub-tab" data-market-sub="items" role="tab" aria-selected="false">🎁 整活道具</button>
+        </div>
+        <div class="shop-toolbar">
+          <p id="market-count"></p>
           <div class="market-filters" role="group" aria-label="购买状态">
             <button class="lot-link" type="button" data-market-filter="all" aria-pressed="true">全部</button>
             <button class="lot-link" type="button" data-market-filter="available" aria-pressed="false">可购买</button>
@@ -148,12 +230,12 @@
             <p><b>预约代驾</b>　可约 <b>4 / 6 / 8 小时</b>后自动回库，每天 <b>2 次</b>，扣本趟收入 <b>12%</b>。</p>
           </div>
         </details>
-        <div id="market-cars" class="grid cols-3"></div>
+      </div>
+      <div id="market-cars-pane">
+        <div id="market-cars" class="market-list"></div>
       </div>
       <div id="market-items-pane" class="hidden">
-        <div class="lot-heading market-heading">
-          <div><h1>整活道具</h1><p id="shop-items-sub"></p></div>
-        </div>
+        <p id="shop-items-sub" class="shop-items-sub"></p>
         <div id="shop-items-grid" class="grid cols-2"></div>
       </div>
     </section>
@@ -161,12 +243,31 @@
     <section id="tab-ledger" class="tab-panel"></section>
     <section id="tab-settings" class="tab-panel"></section>
   </main>
+
+  <!-- 移动端：游戏弹窗面板（朋友/车库/商店/排行/流水/设置内容以弹层展示） -->
+  <dialog id="sheet-box" aria-labelledby="sheet-title">
+    <header class="sheet-head">
+      <h2 id="sheet-title"></h2>
+      <button type="button" class="dialog-close" id="sheet-close" aria-label="关闭">×</button>
+    </header>
+    <div id="sheet-body"></div>
+  </dialog>
+
+  <!-- 移动端底部导航：QQ 农场式圆形按钮（场景即主页，无"停车场"按钮） -->
+  <nav class="bottom-nav" aria-label="主导航">
+    <button type="button" data-tab="friends"><svg class="icon"><use href="#i-users"/></svg>朋友</button>
+    <button type="button" data-tab="garage"><svg class="icon"><use href="#i-car"/></svg>车库<span data-tab-badge="garage" class="tab-badge hidden"></span></button>
+    <button type="button" data-tab="market"><svg class="icon"><use href="#i-bag"/></svg>商店</button>
+    <button type="button" data-tab="rank"><svg class="icon"><use href="#i-trophy"/></svg>排行</button>
+    <button type="button" data-tab="ledger"><svg class="icon"><use href="#i-list"/></svg>流水</button>
+    <button type="button" data-tab="settings"><svg class="icon"><use href="#i-sliders"/></svg>设置</button>
+  </nav>
 </div>
 
 <!-- 独立管理台：只需管理员口令，无需玩家账号 -->
 <div id="admin-page" class="hidden">
   <header class="topbar">
-    <div class="brand">🔧 管理台 <span>抢车位 · 朋友局</span></div>
+    <div class="brand"><svg class="icon brand-icon"><use href="#i-tool"/></svg> 管理台 <span>抢车位 · 朋友局</span></div>
     <div class="me">
       <button id="btn-admin-back" class="link">返回游戏</button>
       <button id="btn-admin-logout" class="link">退出管理</button>

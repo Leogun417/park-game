@@ -6,6 +6,14 @@ export function $$<Node extends HTMLElement = HTMLElement>(selector: string): No
   return Array.from(document.querySelectorAll<Node>(selector));
 }
 
+// Tab 角标：顶部 tabs 与移动端底部导航上的同名徽标一起更新
+export function setTabBadge(tab: string, count: number) {
+  document.querySelectorAll<HTMLElement>('[data-tab-badge="' + tab + '"]').forEach(el => {
+    el.textContent = String(count);
+    el.classList.toggle('hidden', count === 0);
+  });
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '请求失败';
 }
@@ -34,7 +42,11 @@ export function bindDelegatedClicks(actions: readonly ClickAction[]) {
       const control = event.target.closest<HTMLButtonElement>(action.selector);
       if (!control) continue;
       if (action.selector === '[data-friend-id]' && !control.dataset.friendId) continue;
-      void action.run(control);
+      try {
+        void action.run(control);
+      } catch (err) {
+        console.error('click action failed:', action.selector, err);
+      }
       break;
     }
   });

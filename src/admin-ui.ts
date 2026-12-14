@@ -29,7 +29,7 @@ export function createAdminUi({
     BIG_TICKET: '车被贴条', REVENGE_TICKET: '宿敌复仇贴条', BIG_REPORT: '车被举报拖走',
     REPORT_FAIL: '举报翻车播报', REPORT_DRIFT: '车甩尾躲过举报', SHIELD_BLOCK: '护盾挡下举报',
     CONE_LOCK: '空位被路霸锁', VALET_RETURN: '预约代驾已回库', REPORT_REWARD: '每日举报分红',
-    WEEKLY_REPORT: '每周小报', GAME_UPDATE: '游戏更新提醒'
+    GAME_UPDATE: '游戏更新提醒'
   };
   let wxTplState: { ok?: boolean; types?: string[]; templates?: Record<string, string>;
     credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } | null = null;

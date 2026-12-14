@@ -58,11 +58,12 @@ export function createCommunityUi({
     ].map(t => '<button type="button" class="sub-tab' + (state.rankTab === t.id ? ' active' : '') +
       '" data-rank-tab="' + t.id + '" role="tab" aria-selected="' + String(state.rankTab === t.id) + '">' + t.label + '</button>').join('') + '</div>';
 
+    const rankCell = (rank: number) => '<td>' + (rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][rank - 1] : rank) + '</td>';
     const board = (title: string, unit: string, list: ApiResponses['/api/leaderboard']['asset'], valueKey: 'asset' | 'coins') => {
-      let html = '<h2>' + title + '</h2><div class="card"><table><thead><tr><th>排名</th><th>玩家</th><th>最好的车</th><th>' + unit + '</th></tr></thead><tbody>';
+      let html = '<h2>' + title + '</h2><div class="card scroll-list"><table><thead><tr><th>排名</th><th>玩家</th><th>最好的车</th><th>' + unit + '</th></tr></thead><tbody>';
       list.forEach(r => {
         const uname = r.username || r.nickname;
-        html += '<tr><td>' + (r.rank <= 3 ? ['\u{1F947}', '\u{1F948}', '\u{1F949}'][r.rank - 1] : r.rank) + '</td>' +
+        html += '<tr' + (r.rank <= 3 ? ' class="rank-' + r.rank + '"' : '') + '>' + rankCell(r.rank) +
           '<td>' + nickAction(r.id, uname) + (r.id === state.me?.id ? ' <span class="badge">我</span>' : '') + '</td>' +
           '<td>' + esc(r.bestModel) + '</td><td><b>' + fmtNum(r[valueKey]) + '</b></td></tr>';
       });
@@ -93,13 +94,13 @@ export function createCommunityUi({
       if (!reps.length) {
         bodyHtml += '<div class="empty-state">' + (today ? '今日' : '昨日') + '暂无成功举报</div>';
       } else {
-        bodyHtml += '<table><thead><tr><th>名次</th><th>玩家</th><th>贡献（次数）</th><th>' + rewardLabel + '</th></tr></thead><tbody>';
+        bodyHtml += '<div class="scroll-list"><table><thead><tr><th>名次</th><th>玩家</th><th>贡献（次数）</th><th>' + rewardLabel + '</th></tr></thead><tbody>';
         reps.forEach(r => {
-          bodyHtml += '<tr><td>' + (r.rank <= 3 ? ['🥇', '🥈', '🥉'][r.rank - 1] : r.rank) + '</td>' +
+          bodyHtml += '<tr' + (r.rank <= 3 ? ' class="rank-' + r.rank + '"' : '') + '>' + rankCell(r.rank) +
             '<td>' + nickAction(r.id, r.username || r.nickname) + (r.id === state.me?.id ? '（我）' : '') + '</td>' +
             '<td>' + fmtNum(r.totalCredit) + ' (' + r.reports + '次)</td><td><b>' + fmtNum(r.reward) + '</b></td></tr>';
         });
-        bodyHtml += '</tbody></table>';
+        bodyHtml += '</tbody></table></div>';
       }
       bodyHtml += '</div>';
     }

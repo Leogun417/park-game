@@ -40,6 +40,20 @@ export function fmtDuration(ms: number) {
   return h ? (h + ' 小时 ' + (m ? m + ' 分钟' : '')) : (m + ' 分钟');
 }
 
+// 移动端（≤700px）：场景即主页，其他页面以游戏弹窗面板展示（QQ 农场式）
+const isMobileUi = () => matchMedia('(max-width: 700px)').matches;
+
+const TAB_TITLES: Record<string, string> = {
+  friends: '朋友列表', garage: '我的车库', market: '商店',
+  rank: '排行榜', ledger: '流水', settings: '设置'
+};
+
+// 弹窗面板的数据源（面板内容变化时自动同步到打开中的弹窗）
+const SHEET_SOURCES = [
+  '#tab-friends', '#tab-garage', '#tab-market', '#tab-rank', '#tab-ledger', '#tab-settings',
+  '#home-cars', '#lot-messages', '#home-feed'
+];
+
 export function createUiShell(
   state: UiState,
   parkingScene: ParkingScene,
@@ -51,7 +65,7 @@ export function createUiShell(
     localStorage.setItem('q_muted', state.muted ? '1' : '0');
     const btn = $('#btn-mute');
     if (btn) {
-      btn.textContent = state.muted ? '🔇' : '🔊';
+      btn.classList.toggle('is-muted', state.muted);
       btn.setAttribute('aria-pressed', String(state.muted));
       btn.title = state.muted ? '音效已静音，点击开启' : '音效已开启，点击静音';
     }
@@ -65,16 +79,129 @@ export function createUiShell(
     }
   }
 
+  let lastCoins: number | null = null;
+
+  // 金币变化飘字：金币增减时在顶栏金币胶囊上方弹出 +N / -N
+  function spawnCoinFloat(delta: number) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const pill = document.querySelector('#app .topbar .coin');
+    if (!pill) return;
+    const el = document.createElement('span');
+    el.className = 'coin-float ' + (delta > 0 ? 'is-gain' : 'is-loss');
+    el.textContent = (delta > 0 ? '+' : '-') + Math.abs(delta).toLocaleString('zh-CN');
+    pill.appendChild(el);
+    el.addEventListener('animationend', () => el.remove());
+    setTimeout(() => el.remove(), 1800);
+  }
+
   function updateHeader() {
     if (!state.me) return;
     $('#me-nick').textContent = state.me.username || state.me.nickname;
     $('#me-coins').textContent = state.me.coins.toLocaleString('zh-CN');
+    if (lastCoins !== null && state.me.coins !== lastCoins) spawnCoinFloat(state.me.coins - lastCoins);
+    lastCoins = state.me.coins;
+  }
+
+  // ---- 移动端游戏弹窗面板（sheet）----
+  let sheetSource: string | null = null;
+
+  function renderSheetBody() {
+    if (!sheetSource) return;
+    const body = $('#sheet-body');
+    const keep = body.scrollTop;
+    body.innerHTML = $(sheetSource).innerHTML;
+    body.scrollTop = keep;
+  }
+
+  function openSheet(source: string, title: string) {
+    sheetSource = source;
+    const sheet = $<HTMLDialogElement>('#sheet-box');
+    $('#sheet-title').textContent = title;
+    renderSheetBody();
+    if (!sheet.open) sheet.showModal();
+  }
+
+  function closeSheet() {
+    sheetSource = null;
+    const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
+    if (sheet?.open) sheet.close();
+    // 关掉面板后回到主场景
+    applyTab('home');
+  }
+
+  // 面板内容再渲染（刷新/结算/他人操作）时，同步到打开中的弹窗。
+  // subtree: 数据大多写入面板的子节点（#friends-list、#market-cars-pane 等）
+  function watchSheetSources() {
+    const observer = new MutationObserver(() => {
+      SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
+      renderSheetBody();
+    });
+    for (const selector of SHEET_SOURCES) {
+      const el = document.querySelector(selector);
+      if (el) observer.observe(el, { childList: true, subtree: true });
+    }
+    SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
+  }
+
+  // 长提示折叠：.hint / .sub 超过一定长度就收进一个「?」圆钮，点击弹出说明
+  const HINT_MIN_CHARS = 26;
+  function enhanceHints(root: ParentNode) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.hint, .sub').forEach(el => {
+      const holder = el as HTMLElement;
+      if (holder.dataset.hintReady || holder.closest('button, th')) return;
+      const text = (holder.textContent || '').replace(/\s+/g, '');
+      if (text.length < HINT_MIN_CHARS) return;
+      holder.dataset.hintReady = '1';
+      const body = document.createElement('span');
+      body.className = 'hint-body';
+      while (holder.firstChild) body.appendChild(holder.firstChild);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'hint-toggle';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.setAttribute('aria-label', '查看说明');
+      toggle.textContent = '?';
+      holder.classList.add('hint-fold');
+      holder.append(toggle, body);
+    });
+  }
+
+  // 「?」提示气泡防横向溢出：默认左对齐锚定；超出视口右缘改为右对齐；
+// 两侧都放不下时贴视口左缘（气泡宽度已在 CSS 里按视口封顶）
+function clampHintBubble(holder: HTMLElement) {
+  const body = holder.querySelector<HTMLElement>('.hint-body');
+  if (!body) return;
+  body.style.left = '';
+  body.style.right = '';
+  const margin = 12;
+  const vw = document.documentElement.clientWidth;
+  if (body.getBoundingClientRect().right <= vw - margin) return;
+  body.style.left = 'auto';
+  body.style.right = '0';
+  if (body.getBoundingClientRect().left < margin) {
+    const holderLeft = holder.getBoundingClientRect().left;
+    body.style.right = 'auto';
+    body.style.left = (margin - holderLeft) + 'px';
+  }
+}
+
+function applyTab(name: string) {
+    state.currentTab = name;
+    $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    $$('.bottom-nav button[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    $$('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
   }
 
   function switchTab(name: string) {
-    state.currentTab = name;
-    $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-    $$('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+    applyTab(name);
+    // 手机端：场景是主页，其他 tab 内容以游戏弹窗面板打开（面板本身不显示）。
+    // 先触发数据加载/渲染，再开面板——首开即有数据（渲染完成后由观察者同步进面板）
+    if (isMobileUi() && name !== 'home') {
+      onTabChange?.(name);
+      openSheet('#tab-' + name, TAB_TITLES[name] || name);
+      return;
+    }
     onTabChange?.(name);
   }
 
@@ -84,6 +211,7 @@ export function createUiShell(
     $('#modal-content').innerHTML = '<header class="parking-dialog-header"><h2 id="modal-title">' + esc(title) +
       '</h2><button type="button" class="dialog-close" aria-label="关闭" id="modal-cancel">×</button></header>' +
       content;
+    enhanceHints($('#modal-content'));
     $('#modal-cancel').onclick = closeModal;
     modal.showModal();
   }
@@ -105,11 +233,56 @@ export function createUiShell(
 
   function bindControls(sync: ReturnType<typeof createGameSync>, handleForegroundResume: () => void) {
     $('#btn-mute').onclick = toggleMute;
-    $$('.tabs button[data-tab]').forEach(button => button.onclick = () => {
+    // 顶部 tabs（PC）与底部导航（移动端）共用同一套切换逻辑；
+    // 移动端切换 = 打开游戏弹窗面板，PC 端切换 = 切换页签
+    $$('.tabs button[data-tab], .bottom-nav button[data-tab]').forEach(button => button.onclick = () => {
       const tab = button.dataset.tab;
       if (!tab) return;
       switchTab(tab);
       if (Date.now() - sync.lastLoadAt > 5000) sync.scheduleRefresh();
+    });
+    // 场景悬浮按钮（我的车 / 留言 / 动态）→ 弹窗面板
+    $$('[data-sheet-source]').forEach(button => button.onclick = () => {
+      const source = button.dataset.sheetSource;
+      if (source) openSheet(source, button.dataset.sheetTitle || '');
+    });
+    const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
+    if (sheet) {
+      $('#sheet-close').onclick = closeSheet;
+      sheet.addEventListener('cancel', event => {
+        event.preventDefault();
+        closeSheet();
+      });
+      sheet.onclick = event => {
+        if (event.target === sheet) closeSheet();
+      };
+      watchSheetSources();
+    }
+    // 「?」折叠提示的展开/收起（动态创建的按钮，走文档级委托）
+    document.addEventListener('click', event => {
+      const toggle = (event.target as Element | null)?.closest?.('.hint-toggle');
+      if (!toggle) return;
+      const holder = toggle.closest('.hint-fold');
+      if (!holder) return;
+      const open = holder.classList.toggle('is-open');
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) clampHintBubble(holder as HTMLElement);
+    });
+    // 点气泡外任何位置（含气泡本体）都收起已展开的提示气泡，避免浮层挡住下方按钮；
+    // 只有再点「?」本身走上面的展开/收起切换
+    document.addEventListener('click', event => {
+      const target = event.target as Element | null;
+      if (!target || target.closest?.('.hint-toggle')) return;
+      document.querySelectorAll('.hint-fold.is-open').forEach(el => {
+        el.classList.remove('is-open');
+        const toggle = el.querySelector('.hint-toggle');
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      });
+    });
+    // 拜访好友（好友卡片 / 动态里的"去 XX 车场"）→ 收起面板，回到场景
+    document.addEventListener('click', event => {
+      const target = event.target as Element | null;
+      if (target?.closest?.('[data-friend-id], [data-visit-player]')) closeSheet();
     });
 
     document.addEventListener('visibilitychange', () => {

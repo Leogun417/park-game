@@ -73,6 +73,6 @@ export function renderHistoryTable(
       (entry.fineAmount ? '<small class="ledger-source">罚金 ' + entry.fineAmount.toLocaleString('zh-CN') + '</small>' : '') + '</td></tr>';
   }).join('');
 
-  return heading + '<div class="card"><table><thead><tr><th>离场时间</th><th>访客与车辆</th><th>时长 / 赚走</th><th>离场方式</th></tr></thead><tbody>' +
+  return heading + '<div class="card scroll-list"><table><thead><tr><th>离场时间</th><th>访客与车辆</th><th>时长 / 赚走</th><th>离场方式</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>';
 }

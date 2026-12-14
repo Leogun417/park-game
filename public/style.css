@@ -1,15 +1,16 @@
 :root {
-  --bg: #f5f6f8;
-  --card: #ffffff;
-  --ink: #1f2329;
-  --muted: #8a9099;
-  --line: #e6e8eb;
-  --brand: #ff6a3d;
-  --brand-dark: #e85429;
+  /* 庭院主题（全局唯一 token 源，登录页 / 管理台 / 游戏内共用） */
+  --bg: #f5f1e7;
+  --card: #fffcf5;
+  --ink: #26372d;
+  --muted: #626f65;
+  --line: #dedfd0;
+  --brand: #315c45;
+  --brand-dark: #204936;
   --green: #2f9e6f;
   --red: #d9483b;
   --blue: #3b7ddd;
-  --shadow: 0 2px 10px rgba(20, 24, 30, .06);
+  --shadow: 0 2px 10px rgba(37, 52, 40, .07);
   --radius: 12px;
 }
 
@@ -27,6 +28,21 @@ button { font: inherit; cursor: pointer; }
 input { font: inherit; }
 a { color: var(--blue); }
 
+/* ---------- 内联 SVG 图标 ---------- */
+
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+  flex: none;
+}
+
 /* ---------- 登录 ---------- */
 
 .auth-wrap {
@@ -35,28 +51,45 @@ a { color: var(--blue); }
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: linear-gradient(160deg, #fff4ec 0%, #f5f6f8 55%);
+  /* 庭院实景虚化打底，登录页即游戏第一眼 */
+  background-image:
+    linear-gradient(160deg, rgba(234, 241, 223, .82), rgba(245, 241, 231, .93)),
+    url('/art/courtyard.webp');
+  background-size: cover;
+  background-position: center 30%;
 }
 
 .auth-card {
   width: 100%;
   max-width: 380px;
   background: var(--card);
-  border-radius: 18px;
+  border: 1px solid #dcd7bd;
+  border-radius: 22px;
   padding: 30px 28px 24px;
-  box-shadow: 0 10px 40px rgba(30, 30, 40, .1);
+  box-shadow: 0 2px 4px rgba(37, 52, 40, .08), 0 18px 50px rgba(37, 52, 40, .18);
   text-align: center;
 }
 
-.auth-card .logo { font-size: 44px; }
-.auth-card h1 { margin: 6px 0 2px; font-size: 24px; }
+.auth-card .logo {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto;
+  border-radius: 22px;
+  background: #e7eedc;
+  border: 2px solid #d9ddc8;
+  color: var(--brand);
+}
+.auth-card .logo-car { width: 42px; height: 42px; }
+.auth-card h1 { margin: 10px 0 2px; font-size: 24px; }
 .auth-card .sub { margin: 0 0 20px; color: var(--muted); font-size: 12px; }
 .auth-card .tip { margin: 14px 0 0; color: var(--muted); font-size: 11px; }
 
 .auth-tabs {
   display: flex;
   gap: 6px;
-  background: #f2f3f5;
+  background: #e9eedd;
   padding: 4px;
   border-radius: 10px;
   margin-bottom: 18px;
@@ -70,7 +103,7 @@ a { color: var(--blue); }
   border-radius: 8px;
   color: var(--muted);
 }
-.auth-tabs button.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+.auth-tabs button.active { background: #fffdf7; color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
 
 .auth-form { display: grid; gap: 12px; text-align: left; }
 .auth-form label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
@@ -79,22 +112,26 @@ a { color: var(--blue); }
   border-radius: 9px;
   padding: 10px 12px;
   outline: none;
-  background: #fff;
+  background: #fffdf7;
   color: var(--ink);
 }
-.auth-form input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(255, 106, 61, .12); }
+.auth-form input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(49, 92, 69, .14); }
 
 button.primary {
   border: 0;
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--brand);
   color: #fff;
   padding: 11px;
-  font-weight: 600;
+  font-weight: 700;
   margin-top: 4px;
+  /* 果冻感：实色底影 + 按压下沉 */
+  box-shadow: 0 3px 0 #17392a;
+  transition: transform .08s, box-shadow .08s, background .15s;
 }
 button.primary:hover { background: var(--brand-dark); }
-button.primary:disabled { background: #d8dade; cursor: not-allowed; }
+button.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 #17392a; }
+button.primary:disabled { background: #c6cdb9; box-shadow: 0 3px 0 #aeb6a0; cursor: not-allowed; }
 
 .msg { min-height: 20px; margin-top: 10px; color: var(--red); font-size: 12px; }
 
@@ -102,8 +139,9 @@ button.primary:disabled { background: #d8dade; cursor: not-allowed; }
 
 .topbar {
   height: 56px;
-  background: #fff;
-  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #2b4a3a, #243e31);
+  border: 0;
+  color: #faf1da;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -112,11 +150,47 @@ button.primary:disabled { background: #d8dade; cursor: not-allowed; }
   top: 0;
   z-index: 10;
 }
-.brand { font-size: 18px; font-weight: 700; }
-.brand span { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+.brand { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+.brand-icon { width: 21px; height: 21px; }
+.brand span { font-size: 11px; color: #d7dbca; font-weight: 400; margin-left: 2px; }
 .me { display: flex; align-items: center; gap: 14px; }
-.me .coin { color: var(--brand-dark); font-weight: 700; }
+.me .coin {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fbe8ab;
+  border-radius: 999px;
+  color: #3f4232;
+  padding: 4px 12px;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.coin-icon { width: 15px; height: 15px; }
 .link { border: 0; background: none; color: var(--muted); padding: 0; }
+.topbar .link { color: #d7dbca; }
+.topbar .link:hover { color: #faf1da; }
+#app main, #admin-page main { padding-bottom: 60px; }
+
+/* 金币飘字 */
+.coin-float {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: coin-float 1.5s ease-out forwards;
+}
+.coin-float.is-gain { color: #1d8f5f; text-shadow: 0 1px 0 rgba(255, 252, 245, .8); }
+.coin-float.is-loss { color: var(--red); text-shadow: 0 1px 0 rgba(255, 252, 245, .8); }
+@keyframes coin-float {
+  0% { opacity: 0; translate: 0 6px; }
+  15% { opacity: 1; }
+  100% { opacity: 0; translate: 0 -28px; }
+}
 
 .tabs {
   display: flex;
@@ -155,10 +229,10 @@ h2:first-child { margin-top: 4px; }
 
 .card {
   background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid #e5dfc9;
+  border-radius: 16px;
   padding: 14px;
-  box-shadow: var(--shadow);
+  box-shadow: 0 1px 2px rgba(37, 52, 40, .05), 0 8px 20px rgba(37, 52, 40, .06);
 }
 .card.empty { border-style: dashed; background: #fafbfc; }
 .card .title { font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
@@ -197,7 +271,7 @@ h2:first-child { margin-top: 4px; }
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
-  background: #eef0f3;
+  background: #eceadb;
   color: var(--muted);
 }
 .badge.parked { background: #fff0e8; color: var(--brand-dark); }
@@ -206,16 +280,19 @@ h2:first-child { margin-top: 4px; }
 .badge.warn { background: #fdecea; color: var(--red); }
 
 .btn {
-  border: 1px solid var(--line);
-  background: #fff;
-  border-radius: 8px;
+  border: 1px solid #d9d3ba;
+  background: #fffdf7;
+  border-radius: 10px;
   padding: 6px 12px;
   color: var(--ink);
   font-size: 12px;
+  transition: transform .08s, border-color .15s, color .15s;
 }
 .btn:hover { border-color: var(--brand); color: var(--brand-dark); }
-.btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); margin: 0; padding: 6px 12px; }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); margin: 0; padding: 6px 12px; box-shadow: 0 2px 0 #17392a; }
 .btn.primary:hover { background: var(--brand-dark); color: #fff; }
+.btn.primary:active { transform: translateY(1px); box-shadow: 0 1px 0 #17392a; }
 .btn.danger { color: var(--red); border-color: #f2c4bf; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 
@@ -225,54 +302,120 @@ h2:first-child { margin-top: 4px; }
 
 /* ---------- 表格 ---------- */
 
-table { width: 100%; border-collapse: collapse; background: #fff; border-radius: var(--radius); overflow: hidden; }
+table { width: 100%; border-collapse: collapse; background: #fffdf7; border-radius: var(--radius); overflow: hidden; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
-th { background: #fafbfc; color: var(--muted); font-weight: 600; }
+th { background: #f5f2e6; color: var(--muted); font-weight: 600; }
 tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) td { background: #faf7ec; }
+tbody tr { transition: background-color .12s; }
+tbody tr:hover td { background: #f2efdf; }
 td .btn { padding: 4px 9px; }
 .ledger-source { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .ledger-amount { font-weight: 700; white-space: nowrap; }
+.ledger-amount.is-in { color: var(--green); }
+.ledger-amount.is-out { color: var(--red); }
+.ledger-arrow { display: inline-block; margin-right: 3px; font-size: 12px; opacity: .75; }
+/* 排行榜前三名行 */
+tr.rank-1 td { background: #faf1cf; }
+tr.rank-2 td { background: #f1f1ec; }
+tr.rank-3 td { background: #f9eedd; }
+tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2; }
+
+/* ---------- 列表内滚动：页面不整体滚，只有数据区滚动 ---------- */
+
+.scroll-list {
+  max-height: min(56dvh, 620px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cfc9b2 transparent;
+}
+.scroll-list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-shadow: 0 1px 0 var(--line);
+}
+.scroll-list::-webkit-scrollbar, #friends-list::-webkit-scrollbar,
+#home-feed::-webkit-scrollbar, #home-messages::-webkit-scrollbar,
+#home-history::-webkit-scrollbar, #home-cars::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-list::-webkit-scrollbar-thumb, #friends-list::-webkit-scrollbar-thumb,
+#home-feed::-webkit-scrollbar-thumb, #home-messages::-webkit-scrollbar-thumb,
+#home-history::-webkit-scrollbar-thumb, #home-cars::-webkit-scrollbar-thumb {
+  background: #cfc9b2;
+  border-radius: 999px;
+}
+.scroll-list::-webkit-scrollbar-track, #friends-list::-webkit-scrollbar-track,
+#home-feed::-webkit-scrollbar-track, #home-messages::-webkit-scrollbar-track,
+#home-history::-webkit-scrollbar-track, #home-cars::-webkit-scrollbar-track { background: transparent; }
 
 /* ---------- 弹窗 / Toast ---------- */
+
+/* ---------- 游戏弹窗统一皮肤：木框 + 羊皮纸（#modal-box 与 #sheet-box 共用） ---------- */
 
 #modal-box {
   width: min(550px, calc(100% - 28px));
   max-height: calc(100dvh - 28px);
   padding: 0;
-  border: 1px solid #dadbcc;
-  border-radius: 19px;
-  background: #fffcf4;
-  color: #26372d;
-  box-shadow: 0 20px 70px #192b2380;
+  border: 3px solid #6d4c2e;
+  border-radius: 26px;
+  background: #fbf3df;
+  color: #4a3a26;
+  box-shadow:
+    inset 0 0 0 2px #c9a76e,
+    0 24px 70px rgba(40, 26, 10, .4);
   overflow: auto;
 }
-#modal-box::backdrop { background: #18282091; }
+#modal-box::backdrop, #sheet-box::backdrop { background: rgba(43, 30, 16, .45); }
 #modal-content { padding: clamp(16px, 4vw, 24px); }
+/* 弹窗内文字/卡片转暖色羊皮纸调 */
+#modal-content h2, #sheet-body h2 { color: #6b4f2c; }
+/* 木牌标题保持白字（优先级需盖过前面的 h2 规则） */
+#modal-content .parking-dialog-header h2 { color: #fff; }
+#modal-content .parking-dialog-header .hint { color: #e7e2cf; }
+#modal-content .card, #sheet-body .card { background: #fff9ea; border-color: #e3d5ae; }
+#modal-content .formula-box, #sheet-body .formula-box,
+#modal-content .release-section, #sheet-body .release-section,
+#modal-content .release-detail-box,
+#modal-content .style-table-wrap,
+#modal-content .vehicle-facts { background: #f7eed8; border-color: #e3d5ae; }
+#modal-content th, #sheet-body th { background: #f3ead2; }
+/* 木质标题牌（弹窗头部） */
 .parking-dialog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
   margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(245, 205, 120, .45);
+  border-radius: 16px;
+  background: rgba(22, 30, 25, .72);
+  backdrop-filter: blur(12px) saturate(1.15);
+  color: #fffdf6;
+  text-shadow: 0 1px 2px rgba(8, 14, 11, .65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 3px 12px rgba(10, 16, 12, .4);
 }
 .parking-dialog-header h2 {
   margin: 0;
-  font-size: clamp(22px, 5vw, 28px);
+  font-size: clamp(20px, 5vw, 26px);
   line-height: 1.15;
+  color: #fff;
 }
+.parking-dialog-header .hint { color: #f3e3c2; }
 .dialog-close {
   flex: none;
   width: 34px;
   height: 34px;
   padding: 0;
-  border: 1px solid #d8ddcc;
+  border: 1.5px solid #6d4c2e;
   border-radius: 50%;
-  background: #f7f6eb;
-  color: #365745;
+  background: #f7ecd2;
+  color: #6d4c2e;
   font-size: 22px;
   line-height: 1;
 }
-.dialog-close:hover { background: #e9efdf; }
+.dialog-close:hover { background: #efdfba; }
 .dialog-field { display: grid; gap: 5px; color: #4d6253; font-size: 13px; }
 .dialog-field select, .dialog-field input {
   min-width: 0;
@@ -417,15 +560,19 @@ td .btn { padding: 4px 9px; }
 .dialog-action {
   padding: 9px 15px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 11px;
   background: #315c45;
   color: white;
   font-weight: 700;
   flex: none;
+  box-shadow: 0 3px 0 #17392a;
+  transition: transform .08s, box-shadow .08s, background .15s;
 }
 .dialog-action:hover { background: #204936; }
-.dialog-action.danger { background: #a74238; }
+.dialog-action:active { transform: translateY(2px); box-shadow: 0 1px 0 #17392a; }
+.dialog-action.danger { background: #a74238; box-shadow: 0 3px 0 #6d241d; }
 .dialog-action.danger:hover { background: #89352d; }
+.dialog-action.danger:active { box-shadow: 0 1px 0 #6d241d; }
 .dialog-action:disabled { opacity: .5; cursor: wait; }
 .vehicle-hero {
   display: flex;
@@ -597,6 +744,35 @@ td .btn { padding: 4px 9px; }
 }
 .briefing-list small { display: block; color: #5c6e60; font-size: 11px; }
 
+/* 弹窗内控件暖色覆盖（配合木框羊皮纸皮肤，置于基础样式之后生效） */
+.dialog-field { color: #6b5636; }
+.dialog-field select, .dialog-field input {
+  min-width: 0;
+  min-height: 41px;
+  padding: 8px 11px;
+  border: 1px solid #d8cba4;
+  border-radius: 9px;
+  background: #fff9ea;
+  color: #4a3a26;
+  font: inherit;
+}
+.parking-target { background: #f6eed8; border: 1px solid #e3d6ae; color: #6b5636; }
+.vehicle-hero { border-color: #e0d0a8; background: #f1e7cd; }
+.vehicle-hero p { color: #6b5636; }
+.vehicle-metrics > div { border-color: #e3d5ae; background: #fbf3dd; }
+.vehicle-metrics dt, .vehicle-metrics dd small { color: #8a6d44; }
+.vehicle-parked-at, .vehicle-status-note, .parking-dialog-footer p { color: #8a6d44; }
+.ticket-quote-label { color: #8a6d44; }
+.pick-card { border-color: #e0d0a8; background: #fbf3dd; }
+.pick-option:hover .pick-card { background: #f4ead0; }
+.pick-card small { color: #8a6d44; }
+.phrase-chip { border-color: #d8cba4; background: #f8f0da; color: #6b5636; }
+.phrase-chip:hover { background: #f0e4c4; border-color: #b89a62; }
+.detail-item-bar { background: #f4ead0; }
+.ticket-rule summary { border-color: #b89a62; background: #f4ead0; color: #6b5636; }
+.ticket-rule[open] p { border-color: #e3d5ae; background: #f7eed8; color: #4a3a26; }
+.briefing-list small { color: #8a6d44; }
+
 #toast-area {
   position: fixed;
   right: 18px;
@@ -608,16 +784,17 @@ td .btn { padding: 4px 9px; }
   pointer-events: none;
 }
 .toast {
-  background: #24282e;
-  color: #fff;
-  border-radius: 10px;
+  background: #fffdf6;
+  color: var(--ink);
+  border: 1px solid #e0d9c2;
+  border-radius: 12px;
   padding: 10px 14px;
   font-size: 13px;
   overflow-wrap: anywhere;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, .2);
+  box-shadow: 0 8px 24px rgba(37, 52, 40, .18);
   animation: slide .2s ease-out;
 }
-.toast.warn { background: var(--red); }
+.toast.warn { background: #fdeeea; color: #8c2f26; border-color: #eec5bd; }
 @keyframes slide { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .inline-input { width: 80px; border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; }
@@ -705,35 +882,11 @@ td .btn { padding: 4px 9px; }
 
 /* ---------- 停车场 ---------- */
 
-#app {
-  --bg: #f5f1e7;
-  --card: #fffcf5;
-  --ink: #26372d;
-  --muted: #626f65;
-  --line: #dedfd0;
-  --brand: #315c45;
-  --brand-dark: #204936;
-  --shadow: 0 8px 24px #2534280b;
-  min-height: 100dvh;
-  background: var(--bg);
-  color: var(--ink);
-}
+#app { min-height: 100dvh; }
 
 #app .topbar {
   height: 62px;
   padding-inline: max(20px, calc((100vw - 1180px) / 2));
-  background: #243e31;
-  border: 0;
-  color: #faf1da;
-}
-#app .topbar .brand span,
-#app .topbar .link { color: #d7dbca; }
-#app .topbar .coin {
-  background: #fbe8ab;
-  border-radius: 999px;
-  color: #3f4232;
-  padding: 4px 12px;
-  white-space: nowrap;
 }
 #app .tabs {
   top: 62px;
@@ -764,14 +917,26 @@ td .btn { padding: 4px 9px; }
   overflow-wrap: anywhere;
   margin: 0;
 }
+/* 手账笔刷：标题下一笔暖金色划线 */
+.lot-heading h1::after {
+  content: '';
+  display: block;
+  width: 62px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f6cf6d, #edb449);
+  transform: rotate(-1.5deg);
+  opacity: .85;
+}
 .lot-heading p { margin: 6px 0 0; color: var(--muted); }
 .lot-link {
   background: #fffaf0;
   border: 1px solid #c9d0bf;
-  border-radius: 8px;
+  border-radius: 10px;
   color: #244d39;
-  padding: 6px 10px;
-  font-size: 12px;
+  padding: 7px 12px;
+  font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -829,6 +994,56 @@ td .btn { padding: 4px 9px; }
   height: 100%;
   object-fit: cover;
 }
+/* 地面装饰层：暗角 + 地面喷漆 P + 车行方向箭头，垫在车位之下 */
+.parking-ground {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 95% at 50% 42%, transparent 58%, rgba(15, 23, 19, .18) 100%);
+}
+.ground-p {
+  position: absolute;
+  left: 13%;
+  top: 48%;
+  font-size: clamp(44px, 9vw, 110px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  color: rgba(255, 248, 224, .06);
+  transform: rotate(-8deg);
+}
+.ground-arrow {
+  position: absolute;
+  top: 82%;
+  color: rgba(255, 248, 224, .26);
+  font-size: clamp(24px, 3.4vw, 36px);
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 1px 0 rgba(20, 28, 24, .25);
+}
+.ground-arrow { left: 50%; }
+.ground-arrow + .ground-arrow { left: 58%; }
+/* 时间氛围层：随早晚变化给同一张场景图叠加色温（parking-scene.ts 设置 data-time） */
+.parking-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  transition: background 1.2s ease;
+}
+.parking-stage[data-time="dawn"]::after {
+  background: linear-gradient(180deg, rgba(255, 199, 138, .18), rgba(255, 238, 205, .10));
+}
+.parking-stage[data-time="dusk"]::after {
+  background: linear-gradient(180deg, rgba(255, 145, 84, .20), rgba(126, 74, 128, .14));
+}
+.parking-stage[data-time="night"]::after {
+  background:
+    radial-gradient(circle at 82% 9%, rgba(255, 213, 140, .40), transparent 11%),
+    radial-gradient(circle at 63% 6%, rgba(255, 213, 140, .2), transparent 8%),
+    linear-gradient(180deg, rgba(28, 42, 80, .30), rgba(20, 31, 62, .42));
+}
 .parking-bay, .moving-car {
   position: absolute;
   width: 22%;
@@ -839,32 +1054,43 @@ td .btn { padding: 4px 9px; }
 .parking-bay {
   left: var(--bay-x);
   top: var(--bay-y);
-  border-color: #f9e8accf;
-  border-radius: 6px;
-  background: #efe9c417;
+  /* 地面划线：实线白漆（真实停车场划线），直角、微透明 */
+  border-color: rgba(253, 246, 216, .64);
+  border-radius: 3px;
+  background: rgba(255, 246, 200, .07);
   padding: 0;
   color: #fff4cc;
   transition: background-color .2s, border-color .2s;
+}
+.parking-bay.vacant { animation: bay-glow 3s ease-in-out infinite; }
+@keyframes bay-glow {
+  0%, 100% { background: rgba(255, 246, 200, .05); border-color: rgba(253, 246, 216, .45); }
+  50% { background: rgba(255, 246, 200, .18); border-color: rgba(253, 246, 216, .9); }
 }
 .parking-bay:hover,
 .parking-bay:focus-visible {
   outline: 3px solid #f6d06d;
   outline-offset: 3px;
-  background-color: #efe9c442;
+  background-color: rgba(255, 246, 200, .22);
 }
 .parking-bay-number {
   position: absolute;
   bottom: 3%;
   left: 6%;
   z-index: 1;
-  font-size: clamp(9px, 1.4vw, 16px);
+  font-size: clamp(10px, 1.7vw, 19px);
   font-weight: 800;
   opacity: .9;
 }
+/* 空位 P 字：地面喷漆感 */
 .parking-bay-empty {
-  font-size: clamp(17px, 4vw, 45px);
+  display: inline-block;
+  font-size: clamp(20px, 4.8vw, 54px);
   font-weight: 800;
-  opacity: .65;
+  font-style: italic;
+  transform: rotate(-7deg);
+  color: rgba(255, 250, 228, .82);
+  text-shadow: 0 1px 0 rgba(43, 54, 46, .28);
 }
 .parking-bay.locked {
   border-color: #f59e0b;
@@ -887,6 +1113,17 @@ td .btn { padding: 4px 9px; }
   background: #edf1e4;
 }
 .detail-item-bar .badge { font-weight: 700; }
+/* 停进来的车：地面椭圆软阴影让 3D 车"坐"进手绘场景（取代整车的 drop-shadow） */
+.parking-bay.occupied::before {
+  content: '';
+  position: absolute;
+  left: 5%;
+  right: 5%;
+  top: 58%;
+  height: 34%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(14, 22, 17, .36), transparent 68%);
+}
 .bay-car {
   position: absolute;
   left: 3%;
@@ -894,26 +1131,27 @@ td .btn { padding: 4px 9px; }
   width: 94%;
   height: 92%;
   object-fit: contain;
-  filter: drop-shadow(2px 3px 4px #101a14a8);
 }
+/* 车主名牌：小木牌质感 */
 .bay-owner {
   position: absolute;
   z-index: 1;
   bottom: calc(100% + 3px);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) rotate(-1deg);
   inline-size: max-content;
   max-inline-size: calc(100% + 8px);
-  padding: 2px 6px;
-  border: 1px solid #f5e4b98a;
+  padding: 2px 7px;
+  border: 1px solid #6d4126;
   border-radius: 7px;
-  background: #263932f2;
-  color: #fff9e3;
-  font-size: clamp(10px, 1.6vw, 13px);
+  background: linear-gradient(180deg, #a9714b, #8a5636);
+  color: #fff3dc;
+  font-size: clamp(11px, 1.9vw, 15px);
   font-weight: 750;
   line-height: 1.25;
   overflow-wrap: anywhere;
-  box-shadow: 0 2px 4px #192b24a8;
+  text-shadow: 0 1px 0 rgba(61, 35, 18, .5);
+  box-shadow: 0 2px 5px rgba(30, 20, 10, .35), inset 0 1px 0 rgba(255, 235, 200, .28);
   pointer-events: none;
 }
 .lower-bay .bay-owner {
@@ -925,6 +1163,17 @@ td .btn { padding: 4px 9px; }
   z-index: 2;
   pointer-events: none;
 }
+/* 行驶中的车同样贴地投影 */
+.moving-car::before {
+  content: '';
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 60%;
+  height: 32%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(14, 22, 17, .3), transparent 68%);
+}
 .parking-gate {
   position: absolute;
   right: 1%;
@@ -935,7 +1184,7 @@ td .btn { padding: 4px 9px; }
   color: #fff4cc;
   border-radius: 4px;
   background: #253333ba;
-  font-size: clamp(9px, 1.2vw, 14px);
+  font-size: clamp(10px, 1.5vw, 16px);
   font-weight: 700;
   letter-spacing: .08em;
   pointer-events: none;
@@ -948,27 +1197,78 @@ td .btn { padding: 4px 9px; }
 }
 .parking-detail {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  align-content: start;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
   text-align: left;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 9px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--card);
   color: var(--ink);
 }
 .parking-detail:hover { border-color: var(--brand); }
-.detail-index {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px 4px;
-  color: var(--muted);
-  font-size: 11px;
+/* 详情卡的视觉锚点：沥青底车位牌 + 车图 / P 标 */
+.detail-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 44px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #45534f, #3a4644);
+  box-shadow: inset 0 0 0 1px rgba(253, 246, 216, .28);
 }
-.detail-index .slot-tag { margin-left: 0; }
+.detail-car-art {
+  width: 88%;
+  height: 84%;
+  object-fit: contain;
+}
+.detail-art-mark {
+  font-size: 22px;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  color: rgba(255, 250, 228, .78);
+  transform: rotate(-7deg);
+}
+.detail-no {
+  position: absolute;
+  left: 5px;
+  bottom: 2px;
+  font-style: italic;
+  font-size: 10px;
+  font-weight: 800;
+  color: rgba(255, 248, 224, .85);
+}
+/* 旺位小贴纸：车位图右上角 */
+.detail-prime {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #d97706, #b45309);
+  color: #fffbeb;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(180, 83, 9, .4);
+  transform: rotate(3deg);
+}
+.detail-body { display: grid; gap: 2px; min-width: 0; }
 .detail-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 13px;
+}
+.detail-subject {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -978,12 +1278,13 @@ td .btn { padding: 4px 9px; }
 .parking-detail small {
   min-width: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.35;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.detail-action { margin-top: 4px; font-size: 12px; color: var(--brand-dark); font-weight: 700; }
+.detail-action { font-size: 12px; color: var(--brand-dark); font-weight: 700; white-space: nowrap; }
 
 .lot-sidebar {
   display: grid;
@@ -992,11 +1293,19 @@ td .btn { padding: 4px 9px; }
 }
 .lot-side-card {
   min-width: 0;
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--card);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow);
+  border: 1px solid #e5dfc9;
+  box-shadow: 0 1px 2px rgba(37, 52, 40, .05), 0 8px 20px rgba(37, 52, 40, .06);
   padding: 15px;
+}
+/* 首页侧栏列表：各自内部滚动 */
+#home-cars, #home-messages, #home-history, #home-feed {
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cfc9b2 transparent;
 }
 .lot-side-card h2 { margin: 0 0 10px; font-size: 15px; }
 .lot-car-heading {
@@ -1009,16 +1318,54 @@ td .btn { padding: 4px 9px; }
 .lot-car-total {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   margin: 10px 0 4px;
-  padding: 6px 9px;
-  border-radius: 8px;
-  background: #edf0e4;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #edf0e4, #f2efdd);
   color: var(--brand-dark);
   font-size: 12px;
 }
-.lot-car-total strong { font-size: 15px; }
+.lot-car-total strong { font-size: 17px; font-weight: 800; }
+#home-car-total-value { display: inline-flex; align-items: center; gap: 5px; }
+#home-car-total-value .coin-icon { width: 15px; height: 15px; }
+
+/* 名牌头像：仅手机端木牌内显示（QQ 农场式） */
+.lot-avatar { display: none; }
+/* 标题下的信息 chip：暖羊皮纸小标签（与弹窗木框羊皮纸皮肤同一设计语言） */
+.lot-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  margin-right: 6px;
+  border-radius: 999px;
+  border: 1px solid #c9a76e;
+  background: #fbf3df;
+  color: #6b4f2c;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(63, 48, 22, .14);
+}
+/* 圆形「P」停车小徽标（替代系统 🅿️ emoji） */
+.lot-meta-chip .chip-p {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 1px solid var(--brand-dark);
+  background: linear-gradient(180deg, #3d7a50, var(--brand-dark));
+  color: #fffdf4;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+}
 .lot-car {
   display: flex;
   align-items: center;
@@ -1049,16 +1396,26 @@ td .btn { padding: 4px 9px; }
   grid-template-columns: repeat(auto-fill, minmax(min(315px, 100%), 1fr));
   gap: 14px;
 }
+/* 朋友列表：数据区内部滚动 */
+#friends-list {
+  max-height: calc(100dvh - 235px);
+  min-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px 8px 3px 3px;
+  scrollbar-width: thin;
+  scrollbar-color: #cfc9b2 transparent;
+}
 .friend-card {
   min-width: 0;
   width: 100%;
   padding: 15px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
+  border: 1px solid #e5dfc9;
+  border-radius: 16px;
   background: var(--card);
   color: var(--ink);
   text-align: left;
-  box-shadow: var(--shadow);
+  box-shadow: 0 1px 2px rgba(37, 52, 40, .05), 0 6px 16px rgba(37, 52, 40, .06);
   transition: border-color .15s, box-shadow .15s;
 }
 .friend-card:hover, .friend-card:focus-visible {
@@ -1095,9 +1452,14 @@ td .btn { padding: 4px 9px; }
   position: relative;
   display: flex;
   margin-top: 12px;
-  padding-block: 3px 8px;
+  padding-block: 6px 8px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  /* 羊皮纸托盘（好友栏底盘，与弹窗木框羊皮纸同一设计语言） */
+  background: linear-gradient(180deg, #fff8e8, #f5ebd0);
+  border: 1px solid #e3d5ae;
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 3px 10px rgba(37, 52, 40, .08);
 }
 /* Side space lets the first and last cards reach the same center as the rest. */
 .friend-carousel::before, .friend-carousel::after {
@@ -1111,9 +1473,9 @@ td .btn { padding: 4px 9px; }
   flex: 0 0 var(--friend-card-width);
   min-width: 0;
   padding: 8px 5px;
-  border: 2px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
+  border: 2px solid #eadfc2;
+  border-radius: 12px;
+  background: #fffdf6;
   color: var(--ink);
   text-align: center;
 }
@@ -1127,14 +1489,14 @@ td .btn { padding: 4px 9px; }
 .friend-thumbnail .friend-identity { max-width: 100%; }
 .friend-thumbnail .friend-identity strong { font-size: 14px; }
 .friend-thumbnail .friend-identity small { font-size: 12px; }
-.friend-thumbnail:hover { border-color: #7f9e86; }
+.friend-thumbnail:hover { border-color: #cdbd92; }
 .friend-thumbnail[aria-current="true"] {
   border-color: var(--brand);
-  background: #eef4e6;
+  background: #eef4e2;
 }
 .friend-thumbnail[aria-current="true"] .friend-avatar {
-  background: var(--brand);
-  color: #fff;
+  border-color: var(--brand);
+  color: var(--brand-dark);
 }
 .friend-visit {
   flex: none;
@@ -1152,9 +1514,9 @@ td .btn { padding: 4px 9px; }
   display: grid;
   gap: 1px;
   padding: 5px 7px;
-  border: 1px solid #e5e7d8;
+  border: 1px dashed #cfd2bd;
   border-radius: 8px;
-  background: #f3f4e9;
+  background: transparent;
 }
 .friend-slot small { color: var(--muted); }
 .friend-slot strong {
@@ -1162,8 +1524,14 @@ td .btn { padding: 4px 9px; }
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+  color: #9aa398;
+  font-weight: 600;
 }
-.friend-slot.is-occupied { border-color: #eddfbc; background: #faf1d9; }
+.friend-slot.is-occupied {
+  border: 1px solid #eddfbc;
+  background: #faf1d9;
+}
+.friend-slot.is-occupied strong { color: var(--ink); font-weight: 700; }
 .friends-empty {
   margin: 0;
   padding: 16px;
@@ -1174,18 +1542,61 @@ td .btn { padding: 4px 9px; }
 }
 #app .car-thumb.big { background: #f5f1e7; }
 #tab-garage .grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
-#market-cars { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
-#market-cars .empty-state { grid-column: 1 / -1; }
 .market-heading, .friends-heading { flex-wrap: wrap; }
 .market-filters, .friends-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.market-filters .lot-link, .friends-filters .lot-link { min-height: 36px; }
+.market-filters .lot-link, .friends-filters .lot-link { min-height: 38px; }
 .market-filters [aria-pressed="true"], .friends-filters [aria-pressed="true"] {
   background: var(--brand);
   border-color: var(--brand);
   color: #fff;
 }
-.car-market-card .actions { align-items: center; }
-.market-unavailable { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.market-unavailable { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; text-align: right; }
+
+/* ---------- 商店：吸顶头部 + 横排车型卡 ---------- */
+
+/* 头部：子页签 + 筛选工具行（手机端面板内吸附固定，不随内容滚动） */
+.shop-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+.shop-header .sub-tabs { margin-bottom: 0; }
+.shop-header .formula-box { flex: 1 1 100%; margin: 0; }
+.shop-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.shop-toolbar p { margin: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.shop-items-sub { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+
+/* 车型横排卡：图左 / 信息中 / 价格+购买右 */
+.market-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 10px; }
+#market-cars .empty-state { grid-column: 1 / -1; }
+.car-market-row { display: flex; align-items: center; gap: 8px; padding: 9px 10px; }
+.car-market-row .row-thumb { width: 72px; height: 40px; margin: 0; border-radius: 8px; }
+.car-market-info { flex: 1 1 0; min-width: 0; display: grid; gap: 3px; }
+.car-market-info .title { flex-wrap: wrap; row-gap: 3px; font-size: 13.5px; }
+/* 名字保底 130px 参与换行计算：放不下时性格徽标整体换行，而不是把名字挤成一个字 */
+.car-market-info .car-name { flex: 0 1 130px; }
+.car-market-info .style-chips-row { margin: 0; }
+.car-market-info .style-chip { font-size: 10px; padding: 1px 6px; }
+.car-market-info .sub { font-size: 11px; }
+.car-market-side {
+  flex: none;
+  max-width: 92px;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  text-align: right;
+}
+.car-market-price { font-size: 15px; font-weight: 800; color: #6b4f2c; }
+.car-market-side .btn { padding: 7px 16px; font-size: 13px; }
+.car-market-side .market-unavailable { font-size: 11px; }
 .mute-btn { font-size: 16px; line-height: 1; padding: 2px 4px; }
 .tab-badge {
   display: inline-grid;
@@ -1207,13 +1618,13 @@ td .btn { padding: 4px 9px; }
   top: 4%;
   right: 4%;
   z-index: 1;
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px 7px;
+  border-radius: 999px;
   color: #fff;
-  font-size: clamp(8px, 1.15vw, 11px);
+  font-size: clamp(9px, 1.4vw, 13px);
   font-weight: 800;
-  line-height: 1.3;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+  line-height: 1.4;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
   pointer-events: none;
 }
 .bay-status.is-alert { background: var(--red); }
@@ -1227,7 +1638,9 @@ td .btn { padding: 4px 9px; }
   font-size: 10px;
   font-weight: 700;
   vertical-align: middle;
+  white-space: nowrap;
 }
+.detail-name .slot-tag { margin-left: 0; flex: none; }
 .slot-tag.is-alert { background: #fdecea; color: var(--red); }
 .slot-tag.is-warn { background: #fff0e0; color: #b84c14; }
 .slot-tag.is-safe { background: #eef3ff; color: var(--blue); }
@@ -1308,6 +1721,96 @@ td .btn { padding: 4px 9px; }
   color: var(--ink);
 }
 .settings-pin-form button { grid-column: 1 / -1; justify-self: start; }
+
+/* ---------- 设置页：分类页签 + 开关 ---------- */
+#tab-settings .card { max-width: 560px; }
+.settings-cats { margin-bottom: 12px; }
+.settings-pane > .card + .card { margin-top: 10px; }
+.settings-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #f6efdd, #fbf3df);
+  border: 1px solid #e3d5ae;
+}
+.settings-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffcf0, #f2e7cb);
+  border: 2px solid #decfa8;
+  box-shadow: inset 0 0 0 2px #fffdf6;
+  color: #6b4f2c;
+  font-size: 19px;
+  font-weight: 800;
+}
+.settings-uname { font-size: 16px; }
+.settings-card-head { margin-bottom: 6px; font-size: 13.5px; color: var(--ink); }
+.settings-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0 8px;
+  font-weight: 700;
+}
+.notify-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+.notify-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #eadfc2;
+  border-radius: 10px;
+  background: #fffdf6;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.notify-row:active { filter: brightness(.97); }
+/* 拨动开关：勾选 = 接收 */
+.switch {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 34px;
+  height: 20px;
+}
+.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.switch i {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #d8d2c0;
+  border: 1px solid #c4bda6;
+  transition: background .15s;
+  pointer-events: none;
+}
+.switch i::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #fffdf6;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  transition: transform .15s;
+}
+.switch input:checked + i { background: var(--brand); border-color: var(--brand-dark); }
+.switch input:checked + i::after { transform: translateX(14px); }
 .sub-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1357,32 +1860,83 @@ td .btn { padding: 4px 9px; }
   color: var(--muted);
 }
 .inline-input.wide { width: min(260px, 100%); }
+/* 今日黄金商圈：轻量悬浮组 —— 金箔徽标 + 问号说明，车场 chip 一行一个 */
 .hotspot-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   margin-bottom: 12px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid #f59e0b80;
-  background: linear-gradient(90deg, #fff8e1, #ffedd5);
-  color: #92400e;
-  font-size: 13px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
 }
-.hotspot-banner strong { font-weight: 750; }
+.hotspot-item { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+/* 说明问号：挂在第一个车场框左上角（chip 的兄弟节点，点击不触发拜访） */
+.hotspot-q {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  z-index: 2;
+  margin: 0;
+}
 .hotspot-chip {
-  padding: 3px 10px;
+  position: relative;
+  padding: 9px 14px;
   border-radius: 999px;
-  border: 1px solid #d97706;
-  background: #fff;
-  color: #b45309;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
+  border: 1px solid #dfa63e;
+  background: linear-gradient(180deg, #ffdf96, #f5c95e);
+  color: #6b4a10;
+  font-size: 14px;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
+  transition: filter .12s, transform .08s;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
+  animation: hotspot-glow 2.4s ease-in-out infinite;
 }
-.hotspot-chip:hover { background: #fef3c7; }
-.badge.hot { background: #fef3c7; color: #b45309; border: 1px solid #f59e0b80; }
+/* 金光呼吸辉光 */
+@keyframes hotspot-glow {
+  0%, 100% {
+    box-shadow: inset 0 1px 0 rgba(255, 250, 230, .8), 0 1px 2px rgba(150, 100, 20, .28), 0 0 0 0 rgba(245, 197, 94, 0);
+  }
+  50% {
+    box-shadow: inset 0 1px 0 rgba(255, 250, 230, .8), 0 2px 8px rgba(150, 100, 20, .35), 0 0 12px 3px rgba(245, 197, 94, .55);
+  }
+}
+/* 高光扫过 */
+.hotspot-chip::after {
+  content: '';
+  position: absolute;
+  top: -40%;
+  bottom: -40%;
+  left: -35%;
+  width: 32%;
+  background: linear-gradient(105deg, transparent, rgba(255, 253, 246, .8), transparent);
+  transform: skewX(-18deg);
+  animation: hotspot-sheen 3s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes hotspot-sheen {
+  0%, 55% { left: -35%; }
+  100% { left: 135%; }
+}
+.hotspot-item + .hotspot-item .hotspot-chip::after { animation-delay: .5s; }
+.hotspot-item + .hotspot-item .hotspot-chip { animation-delay: 1.2s; }
+.hotspot-chip:hover { filter: brightness(1.06); }
+.hotspot-chip:active { transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) {
+  .hotspot-chip, .hotspot-chip::after, #tab-home .lot-heading > div:first-child::after { animation: none; }
+}
+.badge.hot {
+  background: linear-gradient(180deg, #ffdf96, #f5c95e);
+  color: #6b4a10;
+  border: 1px solid #dfa63e;
+  text-shadow: 0 1px 0 rgba(255, 246, 220, .55);
+}
 .badge.rival { background: #fee2e2; color: #b91c1c; border: 1px solid #ef444466; }
 .rival-banner {
   display: flex;
@@ -1515,8 +2069,8 @@ td .btn { padding: 4px 9px; }
 .release-past-item { margin-top: 8px; }
 .release-past-item h4 { margin: 0 0 6px; font-size: 12.5px; color: var(--ink); }
 .parking-bay.prime-bay {
-  border-color: #f59e0bcc;
-  box-shadow: inset 0 0 0 1px #fde68a80, 0 0 10px #f59e0b44;
+  border-color: rgba(246, 207, 109, .85);
+  background: radial-gradient(ellipse at 50% 62%, rgba(246, 208, 109, .30), rgba(246, 208, 109, .05) 72%);
 }
 .bay-status.is-prime {
   background: linear-gradient(135deg, #d97706, #b45309);
@@ -1751,7 +2305,575 @@ td .btn { padding: 4px 9px; }
   font-size: 11px;
 }
 
-@media (max-width: 800px) {
+/* ---------- 顶栏图标按钮 ---------- */
+
+.mute-btn { display: inline-flex; align-items: center; }
+.mute-btn .icon { width: 17px; height: 17px; }
+#btn-mute .icon-off { display: none; }
+#btn-mute.is-muted .icon-on { display: none; }
+#btn-mute.is-muted .icon-off { display: inline-block; }
+
+/* ---------- 移动端：QQ 农场式全屏场景外壳（≤700px；PC 保持页面布局） ---------- */
+
+.bottom-nav { display: none; }
+.scene-hud { display: none; }
+.home-btn { display: none; }
+@media (min-width: 701px) {
+  #sheet-box { display: none !important; }
+}
+
+@media (max-width: 700px) {
+  /* 整页 = 顶栏 + 全屏场景，无页面滚动 */
+  #app {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #app .tabs { display: none; }
+  #app main { flex: 1; min-height: 0; width: 100%; max-width: none; margin: 0; padding: 0; }
+  /* 场景即主页：无论切到哪个"页签"，主面板常驻显示，其他面板永不显示
+     （弹窗面板只是遮盖层，点底栏不允许改变背景页面） */
+  #app .tab-panel { display: none !important; }
+  #app #tab-home { display: block !important; height: 100%; position: relative; }
+  .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 0; height: 100%; }
+  .lot-main { position: relative; height: 100%; min-width: 0; }
+  .lot-sidebar, .parking-details { display: none; }
+
+  /* 场景铺满整个可视区 */
+  .lot-scene-frame, #parking-scene { height: 100%; }
+  .parking-stage {
+    height: 100%;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    box-shadow: none;
+  }
+  /* 竖屏车位窄高比 + 地面装饰随布局移动 */
+  .parking-stage[data-orient="portrait"] .parking-bay,
+  .parking-stage[data-orient="portrait"] .moving-car { width: 30%; height: 13%; }
+  .parking-stage[data-orient="portrait"] .ground-p { top: 42%; left: 5%; }
+  .parking-stage[data-orient="portrait"] .ground-arrow { top: 78%; }
+  /* 切换箭头在好友托盘与回家钮之间的空档，与回家钮拉开距离 */
+  .lot-scene-arrows {
+    aspect-ratio: auto;
+    height: 100%;
+    align-items: flex-end;
+    padding-bottom: calc(258px + env(safe-area-inset-bottom));
+  }
+
+  /* 右上角"下一家/拜访车场/返回"在手机端取消（轮播 + 回家钮替代） */
+  #app .lot-actions { display: none !important; }
+
+  /* 好友托盘：贴到屏幕最底（拜访时替代底部导航）+ 半透明羊皮纸 dock + 空位小金牌 */
+  .friend-carousel {
+    --friend-card-width: 86px;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    margin: 0;
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+    scrollbar-width: none;
+    border-radius: 16px 16px 0 0;
+    background: linear-gradient(180deg, rgba(255, 248, 232, .84), rgba(245, 235, 208, .74));
+    border-bottom: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 -3px 12px rgba(30, 40, 30, .14);
+  }
+  .friend-carousel::-webkit-scrollbar { display: none; }
+  .friend-carousel .friend-thumbnail {
+    background: rgba(255, 253, 246, .82);
+    border: 2px solid rgba(234, 223, 194, .9);
+    border-radius: 14px;
+    padding: 6px 3px 5px;
+    gap: 3px;
+    box-shadow: 0 1px 3px rgba(63, 48, 22, .12);
+  }
+  .friend-carousel .friend-thumbnail + .friend-thumbnail { margin-inline-start: 6px; }
+  .friend-carousel .friend-thumbnail .friend-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fffcf0, #f2e7cb);
+    border: 2px solid #decfa8;
+    box-shadow: inset 0 0 0 2px #fffdf6, 0 2px 5px rgba(63, 48, 22, .18);
+    color: #6b4f2c;
+    font-size: 20px;
+    font-weight: 800;
+  }
+  .friend-carousel .friend-thumbnail[aria-current="true"] {
+    border-color: var(--brand);
+    background: rgba(238, 244, 226, .9);
+    box-shadow: 0 0 0 1px var(--brand), 0 2px 8px rgba(32, 73, 54, .28);
+  }
+  .friend-carousel .friend-thumbnail[aria-current="true"] .friend-avatar {
+    border-color: var(--brand);
+    background: linear-gradient(180deg, #f0f6e6, #e0ecd4);
+    color: var(--brand-dark);
+    box-shadow: inset 0 0 0 2px #fffcf4, 0 2px 5px rgba(32, 73, 54, .2);
+  }
+  .friend-carousel .friend-thumbnail .friend-identity strong {
+    font-size: 13px;
+    color: #5d4726;
+    max-width: 100%;
+  }
+  .friend-carousel .friend-thumbnail .friend-identity small {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid #dfa63e;
+    background: linear-gradient(180deg, #ffdf96, #f5c95e);
+    color: #6b4a10;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
+  }
+
+  /* "回家"圆钮：右下角（贴底托盘上方），仅拜访好友时出现 */
+  #app .home-btn {
+    display: grid;
+    position: absolute;
+    top: auto;
+    right: 12px;
+    bottom: calc(124px + env(safe-area-inset-bottom));
+  }
+
+  /* 黄金商圈悬浮组：右上角竖排（徽标+问号一行，车场 chip 一行一个） */
+  #hotspot-banner {
+    position: absolute;
+    top: 10px;
+    left: auto;
+    right: 8px;
+    z-index: 6;
+    margin: 0;
+    flex-direction: column;
+    align-items: flex-end;
+    max-width: 66vw;
+  }
+  /* 窄屏避让：芯片宽度不超过木牌右侧的剩余空间，避免盖住车场名 */
+  #hotspot-banner .hotspot-chip { max-width: min(210px, calc(100vw - 268px)); }
+
+  /* 标题 / 信息 chip / 操作按钮悬浮在场景上；标题+chips 压成一行，避免压到车位 */
+  .lot-heading {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    z-index: 5;
+    margin: 0;
+    align-items: flex-start;
+    pointer-events: none;
+  }
+  .lot-heading h1, .lot-heading p, .lot-actions { pointer-events: auto; }
+  .lot-heading > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  /* 左上角木质名牌（QQ 农场式）：左圆头像，右侧名称 + 金色数据牌。
+     仅作用于场景主页（#tab-home），弹窗面板里的克隆标题带不受影响 */
+  #tab-home .lot-heading > div:first-child {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas: 'avatar name' 'avatar meta';
+    align-items: center;
+    column-gap: 9px;
+    row-gap: 4px;
+    flex: 0 1 auto;
+    max-width: 100%;
+    padding: 9px 14px 10px 9px;
+    border: 1px solid rgba(245, 205, 120, .5);
+    border-radius: 14px;
+    background: rgba(22, 30, 25, .58);
+    backdrop-filter: blur(12px) saturate(1.15);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .16),
+      0 4px 16px rgba(10, 16, 12, .45);
+    overflow: hidden;
+  }
+  /* 极光光泽每 5 秒扫过一次 */
+  #tab-home .lot-heading > div:first-child::after {
+    content: '';
+    position: absolute;
+    top: -30%;
+    bottom: -30%;
+    left: -35%;
+    width: 30%;
+    background: linear-gradient(105deg, transparent, rgba(255, 255, 255, .22), transparent);
+    transform: skewX(-18deg);
+    animation: board-sheen 5s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes board-sheen {
+    0%, 65% { left: -35%; }
+    100% { left: 135%; }
+  }
+  #tab-home .lot-avatar {
+    display: inline-grid;
+    grid-area: avatar;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fffcf0, #f2e7cb);
+    border: 2px solid #decfa8;
+    box-shadow: inset 0 0 0 2px #fffdf6, 0 1px 4px rgba(56, 33, 14, .35);
+    color: #6b4f2c;
+    font-size: 19px;
+    font-weight: 800;
+  }
+  #tab-home .lot-heading h1 {
+    grid-area: name;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 172px;              /* 名字栏固定宽度，木牌整体宽度随之固定 */
+    font-size: 17px;
+    letter-spacing: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(8, 14, 11, .7);
+    box-shadow: none;
+  }
+  .lot-heading h1::after { display: none; }
+  /* 名字超长省略号截断；商圈倍率小标不参与截断 */
+  .lot-name-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lot-hot-tag { flex: none; }
+  #tab-home .lot-heading p { grid-area: meta; margin: 0; display: inline-flex; flex-wrap: nowrap; gap: 4px; width: 172px; overflow: hidden; }
+  /* 数据牌：金箔胶囊（对应 QQ 农场金币牌） */
+  .lot-meta-chip {
+    background: linear-gradient(180deg, #ffdf96, #f5c95e);
+    border-color: #dfa63e;
+    box-shadow: inset 0 1px 0 rgba(255, 250, 230, .8), 0 1px 2px rgba(120, 78, 20, .3);
+    color: #6b4a10;
+    text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
+    font-size: 13px;
+    padding: 3px 10px;
+    min-width: 0;
+  }
+  /* 车场主名牌里的名字超长时省略号截断（数字牌不收缩） */
+  .lot-meta-chip { flex: none; }
+  .lot-meta-chip-owner { flex: 0 1 auto; }
+  .lot-meta-chip .chip-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lot-meta-chip .chip-p {
+    width: 15px;
+    height: 15px;
+    font-size: 9.5px;
+    border-color: #b7791f;
+    background: linear-gradient(180deg, #ffdf96, #f0b429);
+    color: #5b3a0d;
+    text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
+  }
+  .lot-actions { margin-left: auto; }
+  .lot-actions .lot-link { background: rgba(255, 252, 244, .92); box-shadow: 0 2px 8px rgba(30, 40, 30, .15); }
+
+  /* 场景右侧悬浮圆钮（我的车 / 留言 / 动态），给右上角黄金商圈悬浮组让位 */
+  .scene-hud {
+    display: grid;
+    position: absolute;
+    right: 8px;
+    top: 122px;
+    z-index: 5;
+    gap: 16px;
+  }
+  .hud-btn {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: #382711;
+    font-size: 14px;
+    font-weight: 800;
+    text-shadow:
+      0 1px 0 rgba(255, 252, 244, .95),
+      0 -1px 0 rgba(255, 252, 244, .9),
+      1px 0 0 rgba(255, 252, 244, .85),
+      -1px 0 0 rgba(255, 252, 244, .85),
+      0 0 6px rgba(255, 250, 235, .95),
+      0 2px 10px rgba(255, 250, 235, .8);
+  }
+  .hud-btn .hud-disc {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fffdf4, #f0e6cb);
+    border: 2px solid #decfa8;
+    box-shadow: 0 3px 0 rgba(120, 90, 40, .3), 0 4px 10px rgba(30, 40, 30, .28);
+    font-size: 30px;
+    transition: transform .08s, box-shadow .08s;
+  }
+  .hud-btn:active .hud-disc { transform: translateY(2px); box-shadow: 0 1px 0 rgba(120, 90, 40, .3); }
+
+  /* 底部圆钮：直接浮在场景画面上（QQ 农场式，无底板） */
+  .bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: flex;
+    justify-content: space-around;
+    gap: 2px;
+    padding: 6px 6px calc(8px + env(safe-area-inset-bottom));
+    pointer-events: none;
+  }
+  .bottom-nav button {
+    pointer-events: auto;
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: #fffdf4;
+    font-size: 13.5px;
+    font-weight: 800;
+    text-shadow: 0 1px 3px rgba(25, 35, 28, .65), 0 0 8px rgba(25, 35, 28, .4);
+  }
+  .bottom-nav button .icon {
+    width: 28px;
+    height: 28px;
+    padding: 12px;
+    box-sizing: content-box;
+    border-radius: 999px;
+    background: #f4efdb;
+    border: 2px solid #e3dbc2;
+    color: #6b5d3f;
+    transition: background-color .15s, color .15s, border-color .15s;
+  }
+  .bottom-nav button.active { color: var(--brand-dark); }
+  .bottom-nav button.active .icon {
+    background: var(--brand);
+    border-color: var(--brand-dark);
+    color: #fffcf4;
+    box-shadow: 0 2px 0 var(--brand-dark);
+  }
+  .bottom-nav .tab-badge {
+    position: absolute;
+    top: -2px;
+    right: calc(50% - 26px);
+  }
+  /* 窄屏下详情卡省掉动作文字，整卡可点 */
+  .detail-action { display: none; }
+  #friends-list { max-height: none; }
+  #toast-area { bottom: 88px; }
+}
+
+/* ---------- 移动端游戏弹窗面板（底部升起的游戏面板） ---------- */
+
+#sheet-box {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  max-height: 88dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 26px 26px 0 0;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 -12px 50px rgba(30, 45, 35, .3);
+  overflow: hidden;
+}
+#sheet-box[open] {
+  display: flex;
+  flex-direction: column;
+  height: 88dvh;   /* 高度固定，不随内容长短变化 */
+  animation: sheet-up .22s ease-out;
+}
+#sheet-box::backdrop { background: rgba(24, 40, 32, .4); }
+@keyframes sheet-up { from { transform: translateY(48px); opacity: .5; } }
+.sheet-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 16px 11px;
+  background: rgba(18, 26, 21, .78);
+  backdrop-filter: blur(12px) saturate(1.15);
+  border-bottom: 2px solid rgba(245, 197, 94, .45);
+}
+/* 面板顶部的拖挂把手 */
+.sheet-head::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: #d9b98c;
+}
+.sheet-head h2 {
+  margin: 0;
+  font-size: 17px;
+  color: #fffdf6;
+  text-shadow: 0 1px 2px rgba(8, 14, 11, .65);
+}
+
+/* ---------- 长提示折叠：「?」圆钮 + 气泡说明 ---------- */
+
+.hint-fold { position: relative; display: inline-block; }
+p.hint-fold { display: block; }
+.hint-fold .hint-body { display: none; }
+.hint-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 5px;
+  padding: 0;
+  border: 1px solid #b9ac86;
+  border-radius: 999px;
+  background: #f7ecd2;
+  color: #6b4f2c;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.hint-toggle:hover { background: #efdfba; }
+.hint-fold.is-open .hint-body {
+  display: block;
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(330px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid #e3d5ae;
+  border-radius: 10px;
+  background: #fbf3df;
+  color: #4a3a26;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 24px rgba(40, 26, 10, .25);
+}
+p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
+#sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 顶部不留内边距：吸顶工具栏贴住面板顶缘，滚动内容不会从栏上方露出 */
+  padding: 0 14px calc(16px + env(safe-area-inset-bottom));
+  scrollbar-width: thin;
+  scrollbar-color: #cfc9b2 transparent;
+}
+/* 无吸顶栏的面板：首个元素补回顶部间距 */
+#sheet-body > :first-child { margin-top: 12px; }
+#sheet-body h2:first-child { margin-top: 12px; }
+/* 朋友卡片：旺位/黄金商圈的金色徽标不进弹窗（车位格已表达，主页面头部也有） */
+#sheet-body .friend-tags .badge.hot { display: none; }
+
+/* 弹窗面板内的排版收敛（面板 ≠ 整页，字号/间距统一缩小一档） */
+#sheet-body h2 { font-size: 15px; margin: 16px 0 8px; }
+/* 内容里带进来的整页级标题（朋友列表/商店等）压回面板尺寸；
+   面板头部已显示页面名，内容里的 h1 直接省去，避免重复 */
+/* 弹窗面板里没有场景要透传点击，标题带（含筛选按钮组）恢复可点击 */
+#sheet-body .lot-heading { position: static; margin: 0 0 10px; align-items: center; pointer-events: auto; }
+#sheet-body .lot-heading h1 { display: none; }
+#sheet-body .lot-heading h1::after { display: none; }
+#sheet-body .lot-heading p { margin: 2px 0 0; }
+#sheet-body .card { padding: 12px; }
+#sheet-body th, #sheet-body td { padding: 8px 10px; font-size: 12.5px; }
+#sheet-body .scroll-list { max-height: none; overflow: visible; }
+#sheet-body .scroll-list thead th { position: static; box-shadow: none; }
+#sheet-body .sub-tabs { margin-bottom: 10px; }
+
+/* 面板内吸顶工具栏：商店（页签+筛选+规则行）与朋友列表（计数+筛选）固定在顶部，不随内容滚动。
+   负 margin 实现通栏贴边；面板顶部无内边距，滚动内容不会从栏上方露出 */
+#sheet-body .shop-header,
+#sheet-body .lot-heading.friends-heading {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -14px 10px;
+  padding: 10px 14px 9px;
+  background: var(--card);
+  box-shadow: 0 6px 12px -10px rgba(30, 40, 30, .4);
+}
+#sheet-body > .shop-header:first-child { margin-top: 0; }
+#sheet-body .shop-header { flex-direction: column; align-items: stretch; gap: 8px; }
+#sheet-body .shop-header .sub-tabs { margin-bottom: 0; }
+#sheet-body .shop-toolbar { margin-left: 0; justify-content: space-between; }
+#sheet-body .lot-heading.friends-heading { flex-wrap: wrap; row-gap: 8px; }
+/* 面板内筛选按钮收紧一档，好友列表 5 个筛选保持一行 */
+#sheet-body .market-filters .lot-link,
+#sheet-body .friends-filters .lot-link { padding: 6px 9px; font-size: 12px; min-height: 34px; }
+
+/* 面板内「数值与规则细节」并入吸顶头：收起时只是一行摘要钉在筛选下；
+   展开时细则以浮层下拉展示（不把吸顶头撑高），点击 summary 或选项外区域可收起 */
+#sheet-body .shop-header .formula-box {
+  position: relative;
+  flex: none;
+  margin: 0 -14px -9px;
+  padding: 7px 14px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+#sheet-body .shop-header .formula-box summary { list-style-position: inside; }
+#sheet-body .shop-header .formula-box[open] .formula-lines {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 9;
+  margin: 0;
+  padding: 12px 14px 14px;
+  background: #fffdf6;
+  border-bottom: 1px solid #e3d5ae;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 18px 26px -14px rgba(30, 40, 30, .35);
+  max-height: 52dvh;
+  overflow-y: auto;
+}
+#sheet-body .sub-tab { padding: 5px 12px; font-size: 12px; }
+#sheet-body p.sub { font-size: 11.5px; line-height: 1.5; margin: 10px 2px; }
+#sheet-body .empty-state { padding: 22px 10px; }
+#sheet-body .hint { font-size: 11px; }
+#sheet-body .settings-pin-form { margin-top: 6px; }
+#sheet-body .fleet-quota-card { margin-bottom: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .coin-float, .parking-bay.vacant { animation: none; }
+}
+
+@media (max-width: 800px) and (min-width: 701px) {
   .lot-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .lot-sidebar { grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); }
 }
@@ -1761,15 +2883,15 @@ td .btn { padding: 4px 9px; }
   #app .brand span { display: none; }
   #app .me { gap: 6px; }
   #app #me-nick { max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #app main { padding-inline: 12px; padding-top: 18px; }
-  #app .tabs { gap: 2px; padding-inline: 8px; }
-  #app .tabs button { padding: 9px 5px; font-size: 12px; }
+  #app main { padding: 0; }
   .parking-details { gap: 5px; }
-  .parking-detail { padding: 8px 6px; }
+  .parking-detail { padding: 8px 7px; gap: 3px 8px; }
+  .detail-art { width: 56px; height: 38px; border-radius: 8px; }
+  .detail-car-art { width: 90%; height: 82%; }
+  .detail-art-mark { font-size: 18px; }
+  .detail-name { font-size: 12px; }
   .parking-detail .slot-tag { margin-left: 0; }
   .parking-detail small { font-size: 11px; }
-  .parking-stage { border-width: 2px; border-radius: 10px; }
-  .lot-heading { align-items: center; }
   .settings-pin-form { grid-template-columns: 1fr; }
   .vehicle-metrics { grid-template-columns: 1fr 1fr; }
   .vehicle-metrics .metric-earned { grid-column: 1 / -1; }

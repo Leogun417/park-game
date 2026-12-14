@@ -41,10 +41,11 @@ export function renderLedgerEntries(
     const source = ledgerSource(entry, renderPlayer);
     return '<tr><td>' + formatTime(entry.createdAt) + '</td><td>' + esc(LEDGER_NAME[entry.type] || entry.type) +
       (source ? '<small class="ledger-source">' + source + '</small>' : '') + '</td>' +
-      '<td class="ledger-amount" style="color:' + (positive ? 'var(--green)' : 'var(--red)') + '">' +
+      '<td class="ledger-amount ' + (positive ? 'is-in' : 'is-out') + '">' +
+      '<span class="ledger-arrow" aria-hidden="true">' + (positive ? '↑' : '↓') + '</span>' +
       (positive ? '+' : '') + entry.amount.toLocaleString('zh-CN') + '</td></tr>';
   }).join('');
 
-  return heading + '<div class="card"><table><thead><tr><th>时间</th><th>类型</th><th>金额</th></tr></thead><tbody>' +
+  return heading + '<div class="card scroll-list"><table><thead><tr><th>时间</th><th>类型</th><th>金额</th></tr></thead><tbody>' +
     rows + '</tbody></table></div>';
 }

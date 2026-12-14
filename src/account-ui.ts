@@ -79,71 +79,89 @@ export function createAccountUi({
     { key: 'CONE_LOCK', label: '空位被路霸锁' },
     { key: 'VALET_RETURN', label: '预约代驾已回库' },
     { key: 'REPORT_REWARD', label: '每日举报分红' },
-    { key: 'WEEKLY_REPORT', label: '每周小报' },
     { key: 'GAME_UPDATE', label: '游戏更新提醒' }
   ];
 
+  // 设置页分类页签：一次只看一类，避免全部堆一屏
+  const SETTINGS_CATS = [
+    { id: 'account', label: '👤 账号' },
+    { id: 'notify', label: '🔔 通知' },
+    { id: 'sound', label: '🔊 偏好' },
+    { id: 'help', label: '📖 帮助' }
+  ];
+  let settingsCat = 'account';
+
   function renderSettings() {
     if (!state.me) return;
+    if (!SETTINGS_CATS.some(c => c.id === settingsCat)) settingsCat = 'account';
     const uname = state.me.username || state.me.nickname;
     const wxNotifyOff = state.me.wxNotifyOff || [];
     const canRename = state.me.canChangeUsername ?? !(state.me.usernameChanged >= 1);
     const renameBlock = canRename
-      ? '<div class="sub">当前登录用户名：<b>' + esc(uname) + '</b>（新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变）</div>' +
+      ? '<div class="sub">新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变。</div>' +
         '<div class="actions"><input id="new-username" class="inline-input wide" maxlength="12" placeholder="输入新用户名（1–12字）" value="' + esc(uname) + '">' +
         '<button class="btn primary" id="btn-change-username">修改用户名 (仅1次)</button></div>'
-      : '<div class="sub">登录用户名（已使用改名机会，如需再改请联系管理员）：<b>' + esc(uname) + '</b></div>';
-    $('#tab-settings').innerHTML =
-      '<h2>设置</h2><div class="card" style="max-width:460px">' +
-      '<div class="title">登录用户名（身份标识）</div>' +
-      renameBlock +
+      : '<div class="sub">已使用改名机会，如需再改请联系管理员。</div>';
+    const notifyRows = WX_NOTIFY_TYPES.map(t =>
+      '<label class="notify-row"><span>' + t.label + '</span><span class="switch">' +
+      '<input type="checkbox" class="wx-type-check" data-wxtype="' + t.key + '"' +
+      (wxNotifyOff.includes(t.key) ? '' : ' checked') + '><i></i></span></label>').join('');
+    const pane = (id: string, html: string) =>
+      '<div class="settings-pane' + (settingsCat === id ? '' : ' hidden') + '" data-settings-pane="' + id + '">' + html + '</div>';
+    const cats = $('#tab-settings').innerHTML =
+      '<div class="sub-tabs settings-cats" role="tablist" aria-label="设置分类">' +
+      SETTINGS_CATS.map(c =>
+        '<button type="button" class="sub-tab' + (settingsCat === c.id ? ' active' : '') + '" data-settings-cat="' + c.id + '"' +
+        ' role="tab" aria-selected="' + String(settingsCat === c.id) + '">' + c.label + '</button>').join('') +
       '</div>' +
-      '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">停车场名称</div>' +
-      '<div class="sub">可随时修改（最多 16 字，留空恢复默认“' + esc(uname) + '的停车场”）</div>' +
-      '<div class="actions"><input id="new-park-name" class="inline-input wide" maxlength="16" placeholder="' + esc(uname) + '的停车场" value="' + esc(state.me.parkName || '') + '">' +
-      '<button class="btn primary" id="btn-park-name">保存</button></div>' +
-      '</div>' +
-      '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">修改登录 PIN</div>' +
-      '<div class="sub">输入当前 4 位 PIN 并设置新 PIN</div>' +
-      '<form id="form-change-pin" class="settings-pin-form">' +
-      '<input name="oldPin" type="password" inputmode="numeric" maxlength="4" placeholder="当前 PIN" required>' +
-      '<input name="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="新 4 位 PIN" required>' +
-      '<input name="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="确认新 PIN" required>' +
-      '<button class="btn primary" type="submit">更新 PIN</button></form></div>' +
-      '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">微信通知 <span class="badge ' + (state.me.wxBound ? 'idle">已绑定 ✓' : 'warn">未绑定') + '</span></div>' +
-      '<div class="sub" id="settings-wx-state">' +
-      (state.me.wxBound
-        ? '当前：<b>已绑定</b>微信。被贴条、被举报、空位被锁、周报分红会通过公众号私信提醒。'
-        : '绑定后，被贴条、被举报、空位被锁、周报分红会通过公众号（房主的测试号）私信提醒到微信。') + '</div>' +
-      '<div class="sub" style="margin-top:10px">提醒类型（勾选 = 接收）</div>' +
-      '<div>' +
-      WX_NOTIFY_TYPES.map(t =>
-        '<label style="display:inline-flex;align-items:center;gap:4px;margin:4px 10px 4px 0;white-space:nowrap">' +
-        '<input type="checkbox" class="wx-type-check" data-wxtype="' + t.key + '"' +
-        (wxNotifyOff.includes(t.key) ? '' : ' checked') + '>' + t.label + '</label>').join('') +
-      '</div>' +
-      '<div class="actions">' +
-      '<button type="button" class="btn primary" id="btn-wechat-bind">' + (state.me.wxBound ? '重新绑定' : '绑定微信') + '</button>' +
-      (state.me.wxBound ? '<button type="button" class="btn" id="btn-wechat-unbind">解绑</button>' : '') +
-      '<button type="button" class="btn" id="btn-wechat-prefs">保存提醒偏好</button>' +
-      '</div></div>' +
-      '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">音效设置</div>' +
-      '<div class="sub" id="settings-mute-state">' +
-      (state.muted ? '当前：已静音（点击开启进出场提示音）' : '当前：已开启（停车与离场播放提示音）') + '</div>' +
-      '<div class="actions"><button type="button" class="btn" id="btn-toggle-mute">' +
-      (state.muted ? '开启音效' : '关闭音效') + '</button></div></div>' +
-      '<div class="card" style="max-width:460px;margin-top:12px">' +
-      '<div class="title">玩法教学与更新公告</div>' +
-      '<div class="sub">' + (state.announcementState?.latest ? '当前版本 v' + esc(state.announcementState.latest.version) + ' · ' + esc(state.announcementState.latest.date) + ' · 随时重温新手教程与版本变动' : '随时查看新手玩法教学与最新更新内容') + '</div>' +
-      '<div class="actions"><button type="button" class="btn primary" id="btn-view-guide">📖 玩法教学</button>' +
-      '<button type="button" class="btn" id="btn-view-announcement">📜 更新公告</button></div></div>' +
-      (state.adminToken ? '<div class="card" style="max-width:460px;margin-top:12px"><div class="title">管理台</div>' +
-        '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
-        '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
+      pane('account',
+        '<div class="card">' +
+        '<div class="settings-identity"><span class="settings-avatar">' + esc([...uname][0] || '车') + '</span>' +
+        '<div><b class="settings-uname">' + esc(uname) + '</b><div class="sub">登录用户名 · 身份标识</div></div></div>' +
+        renameBlock +
+        '</div>' +
+        '<div class="card">' +
+        '<div class="settings-card-head"><b>🅿️ 停车场名称</b></div>' +
+        '<div class="sub">可随时修改（最多 16 字，留空恢复默认「' + esc(uname) + '的停车场」）</div>' +
+        '<div class="actions"><input id="new-park-name" class="inline-input wide" maxlength="16" placeholder="' + esc(uname) + '的停车场" value="' + esc(state.me.parkName || '') + '">' +
+        '<button class="btn primary" id="btn-park-name">保存</button></div>' +
+        '</div>' +
+        '<div class="card">' +
+        '<div class="settings-card-head"><b>🔑 修改登录 PIN</b></div>' +
+        '<div class="sub">输入当前 4 位 PIN 并设置新 PIN</div>' +
+        '<form id="form-change-pin" class="settings-pin-form">' +
+        '<input name="oldPin" type="password" inputmode="numeric" maxlength="4" placeholder="当前 PIN" required>' +
+        '<input name="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="新 4 位 PIN" required>' +
+        '<input name="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="确认新 PIN" required>' +
+        '<button class="btn primary" type="submit">更新 PIN</button></form></div>') +
+      pane('notify',
+        '<div class="card">' +
+        '<div class="sub" id="settings-wx-state">' +
+        (state.me.wxBound
+          ? '已绑定微信，提醒将私信推送到公众号。'
+          : '绑定微信后，贴条、举报等提醒会私信推送。') + '</div>' +
+        '<div class="sub" style="margin-top:10px">提醒类型（开关 = 接收）</div>' +
+        '<div class="notify-grid">' + notifyRows + '</div>' +
+        '<div class="actions">' +
+        '<button type="button" class="btn primary" id="btn-wechat-bind">' + (state.me.wxBound ? '重新绑定' : '绑定微信') + '</button>' +
+        (state.me.wxBound ? '<button type="button" class="btn" id="btn-wechat-unbind">解绑</button>' : '') +
+        '<button type="button" class="btn" id="btn-wechat-prefs">保存提醒偏好</button>' +
+        '</div></div>') +
+      pane('sound',
+        '<div class="card">' +
+        '<div class="settings-row-between"><span>进出场提示音</span>' +
+        '<label class="switch"><input type="checkbox" id="mute-switch"' + (state.muted ? '' : ' checked') + '><i></i></label></div>' +
+        '<div class="sub" id="settings-mute-state">' +
+        (state.muted ? '当前：已静音（点击开启进出场提示音）' : '当前：已开启（停车与离场播放提示音）') + '</div></div>') +
+      pane('help',
+        '<div class="card">' +
+        '<div class="sub">' + (state.announcementState?.latest ? '当前版本 v' + esc(state.announcementState.latest.version) + ' · ' + esc(state.announcementState.latest.date) + ' · 随时重温新手教程与版本变动' : '随时查看新手玩法教学与最新更新内容') + '</div>' +
+        '<div class="actions"><button type="button" class="btn primary" id="btn-view-guide">📖 玩法教学</button>' +
+        '<button type="button" class="btn" id="btn-view-announcement">📜 更新公告</button></div></div>' +
+        (state.adminToken ? '<div class="card"><div class="settings-card-head"><b>🛠️ 管理台</b></div>' +
+          '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
+          '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : ''));
+    void cats;
   }
 
   function bindControls() {
@@ -193,6 +211,14 @@ export function createAccountUi({
       localLogout();
     };
 
+    // 设置页音效开关（开关状态 = 开启音效；设置页内容每次渲染重建，走委托）
+    document.addEventListener('change', e => {
+      const sw = e.target instanceof HTMLInputElement ? e.target : null;
+      if (!sw || sw.id !== 'mute-switch') return;
+      state.muted = !sw.checked;
+      syncMuteUi();
+    });
+
     document.addEventListener('submit', async (e) => {
       if (!(e.target instanceof HTMLFormElement) || e.target.id !== 'form-change-pin') return;
       e.preventDefault();
@@ -217,6 +243,10 @@ export function createAccountUi({
   }
 
   const clicks = [
+    { selector: '[data-settings-cat]', run: (btn: HTMLButtonElement) => {
+        settingsCat = btn.dataset.settingsCat || 'account';
+        renderSettings();
+    } },
     { selector: '#btn-change-username', run: async () => {
         const nextName = ($<HTMLInputElement>('#new-username')?.value || '').trim().slice(0, 12);
         const curName = state.me?.username || state.me?.nickname || '';
@@ -265,7 +295,7 @@ export function createAccountUi({
             'style="width:180px;height:180px" onerror="this.onerror=null;this.parentElement.innerHTML=&quot;二维码未生成，请联系房主在管理台生成，或直接搜索测试号关注&quot;"></p>' +
             '<p><b>2. 在会话里回复绑定码</b>（<b>10 分钟内有效</b>，重复点「绑定微信」拿到的是同一个码）：</p>' +
             '<p style="text-align:center;margin:14px 0"><b style="font-size:26px;letter-spacing:3px">' + esc(d.code) + '</b></p>' +
-            '<p class="vehicle-status-note">绑定成功后，被贴条、被举报、空位被锁、周报分红会私信提醒到微信；换微信号绑定会自动转移，回复「解绑」可随时取消。</p>' +
+            '<p class="vehicle-status-note">绑定成功后，被贴条、被举报、空位被锁、举报分红会私信提醒到微信；换微信号绑定会自动转移，回复「解绑」可随时取消。</p>' +
             '<footer class="parking-dialog-footer"><button type="button" class="btn" id="wx-bind-done">好的，我去回复</button></footer>');
           $('#wx-bind-done').onclick = closeModal;
           // 轮询绑定状态：玩家在微信里回复绑定码后自动感知、关弹窗并刷新设置页。

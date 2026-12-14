@@ -224,13 +224,17 @@ test('新增事件各有正确收件人：甩尾/代驾推车主，护盾推车�
   assert.ok(NOTIFY_TYPES.includes('REPORT_DRIFT') && NOTIFY_TYPES.includes('SHIELD_BLOCK') && NOTIFY_TYPES.includes('VALET_RETURN'));
 });
 
-test('周报广播发给所有已绑定玩家', async t => {
+test('分红广播发给所有已绑定玩家，周报事件不再推送', async t => {
   const { db, clock } = fixture(t);
   const { channel, calls } = makeChannel(db, clock);
+  channel.onFeedEvent({ type: 'REPORT_REWARD', actorId: null, targetId: null, text: '昨日分红揭晓', time: clock.now });
+  // 公众号每周小报模板已下线：周报事件不再触发推送
   channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: '本周小报内容', time: clock.now });
   await sleep(60);
   const sends = calls.filter(c => c.url.includes('template/send'));
   assert.deepEqual(sends.map(s => s.body.touser).sort(), ['openid_a', 'openid_c']);
+  assert.ok(!sends.some(s => s.body.data.keyword1.value === '本周小报内容'), '周报事件不推送');
+  assert.ok(!NOTIFY_TYPES.includes('WEEKLY_REPORT'), '周报不在玩家开关列表里');
 });
 
 test('用户取关（errcode 43004）自动解除绑定', async t => {
@@ -245,7 +249,7 @@ test('用户取关（errcode 43004）自动解除绑定', async t => {
 test('access_token 获取失败时丢弃队列且不泄露密钥', async t => {
   const { db, clock } = fixture(t);
   const { channel, calls, logs } = makeChannel(db, clock, { state: { tokenFail: true } });
-  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: 'x', time: clock.now });
+  channel.onFeedEvent({ type: 'REPORT_REWARD', actorId: null, targetId: null, text: 'x', time: clock.now });
   await sleep(40);
   assert.equal(calls.filter(c => c.url.includes('template/send')).length, 0);
   assert.ok(logs.some(l => l.includes('access_token')));
@@ -276,7 +280,7 @@ test('按事件类型选择模板，缺省回退全局模板', async t => {
   const channel = createWechatChannel({
     callbackToken: 'test-token', appid: 'wxappid', secret: 'wxsecret-value',
     templateId: 'tpl_default',
-    templateMap: { BIG_TICKET: 'tpl_big', WEEKLY_REPORT: 'tpl_weekly' },
+    templateMap: { BIG_TICKET: 'tpl_big', REPORT_REWARD: 'tpl_reward' },
     db,
     requireUser: () => undefined, ok: () => {}, fail: () => {},
     makeCode: (() => { let n = 0; return () => (n++).toString(16).padStart(8, '0').toUpperCase(); })(),
@@ -291,15 +295,15 @@ test('按事件类型选择模板，缺省回退全局模板', async t => {
     flushDelayMs: 5
   });
   channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: '贴条详情', time: clock.now });
-  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: '周报详情', time: clock.now });
+  channel.onFeedEvent({ type: 'REPORT_REWARD', actorId: null, targetId: null, text: '分红详情', time: clock.now });
   channel.onFeedEvent({ type: 'CONE_LOCK', actorId: 'p1', targetId: 'p1', text: '锁位详情', time: clock.now });
   await sleep(80);
   const sends = calls.filter(c => c.url.includes('template/send'));
-  assert.equal(sends.length, 4); // 贴条1 + 周报广播2（p1、p3）+ 锁位1
+  assert.equal(sends.length, 4); // 贴条1 + 分红广播2（p1、p3）+ 锁位1
   const tplByText = {};
   for (const s of sends) tplByText[s.body.data.keyword1.value] = s.body.template_id;
   assert.equal(tplByText['贴条详情'], 'tpl_big');
-  assert.equal(tplByText['周报详情'], 'tpl_weekly');
+  assert.equal(tplByText['分红详情'], 'tpl_reward');
   assert.equal(tplByText['锁位详情'], 'tpl_default');
 });
 
@@ -344,24 +348,22 @@ test('提醒偏好 API：保存合法列表、过滤非法值', async t => {
   const { db, clock } = fixture(t);
   const { channel } = makeChannel(db, clock, { readBody: async () => ({ off: ['big_ticket', 'WEEKLY_REPORT', 'HACK'] }) });
   const res = await callHandlerAsync(channel.mePrefs);
-  assert.deepEqual(res.off, ['BIG_TICKET', 'WEEKLY_REPORT']);
-  assert.equal(db.get("SELECT wxNotifyOff FROM players WHERE id = 'p1'").wxNotifyOff, 'BIG_TICKET,WEEKLY_REPORT');
+  assert.deepEqual(res.off, ['BIG_TICKET'], '周报类型已下线，与其他非法值一并过滤');
+  assert.equal(db.get("SELECT wxNotifyOff FROM players WHERE id = 'p1'").wxNotifyOff, 'BIG_TICKET');
 });
 
 test('玩家级提醒开关：定向与广播均按偏好过滤', async t => {
   const { db, clock } = fixture(t);
   const { channel, calls } = makeChannel(db, clock, { readBody: async () => ({}) });
-  db.run("UPDATE players SET wxNotifyOff = 'WEEKLY_REPORT,BIG_TICKET,GAME_UPDATE' WHERE id = 'p1'");
+  db.run("UPDATE players SET wxNotifyOff = 'BIG_TICKET,GAME_UPDATE' WHERE id = 'p1'");
   channel.onFeedEvent({ type: 'BIG_TICKET', actorId: 'p2', targetId: 'p1', text: '贴条详情', time: clock.now });
   await sleep(40);
   assert.equal(calls.filter(c => c.url.includes('template/send')).length, 0, '被关闭的定向类型不推送');
   channel.onFeedEvent({ type: 'CONE_LOCK', actorId: 'p2', targetId: 'p1', text: '锁位详情', time: clock.now });
-  channel.onFeedEvent({ type: 'WEEKLY_REPORT', actorId: null, targetId: null, text: '周报详情', time: clock.now });
+  channel.onFeedEvent({ type: 'REPORT_REWARD', actorId: null, targetId: null, text: '分红详情', time: clock.now });
   await sleep(60);
   const sends = calls.filter(c => c.url.includes('template/send'));
-  assert.equal(sends.length, 2, '锁位推 p1（1条）+ 周报广播仅推未关闭的 p3（1条）');
-  const weekly = sends.find(s => s.body.data.keyword1.value === '周报详情');
-  assert.equal(weekly.body.touser, 'openid_c', '关闭周报的 p1 不收广播');
+  assert.equal(sends.length, 3, '锁位推 p1（1条）+ 分红广播推 p1、p3（2条）');
   channel.notifyGameUpdate({ version: '3.6.0', title: '' });
   await sleep(80);
   const updateSends = calls.filter(c => c.body && c.body.data && String(c.body.data.keyword1.value).includes('3.6.0'));
@@ -378,7 +380,7 @@ test('管理台模板配置：保存入库、读取回显、拒绝未授权', as
   });
   const saved = await callHandlerAsync(channel.adminWxTemplatesSave);
   assert.equal(saved.templates.BIG_TICKET, 'tpl_admin_ticket');
-  assert.equal(saved.templates.WEEKLY_REPORT, '');
+  assert.equal(saved.templates.WEEKLY_REPORT, undefined, '已下线的周报类型应被过滤');
   assert.equal(saved.templates.HACK, undefined, '非法类型应被过滤');
   assert.equal(db.get("SELECT value FROM meta WHERE key = 'wxTpl:BIG_TICKET'").value, 'tpl_admin_ticket');
   const readBack = callHandler(channel.adminWxTemplates);

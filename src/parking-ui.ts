@@ -77,6 +77,13 @@ export function createParkingUi({
     const totalLabelEl = $('#home-car-total-label');
     const totalValueEl = $('#home-car-total-value');
     const unparkBtn = $<HTMLButtonElement>('#unpark-all');
+    // 移动端场景悬浮按钮：拜访好友时"我的车"→"他的车"（面板内容本就随对象切换）
+    const hudCarsBtn = document.querySelector<HTMLButtonElement>('[data-sheet-source="#home-cars"]');
+    if (hudCarsBtn) {
+      const hudLabel = hudCarsBtn.querySelector('.hud-label');
+      if (hudLabel) hudLabel.textContent = isMine ? '我的车' : '他的车';
+      if (isMine) hudCarsBtn.dataset.sheetTitle = '我的车辆';
+    }
 
     if (isMine) {
       if (titleEl) titleEl.textContent = '我的车辆';
@@ -155,6 +162,7 @@ export function createParkingUi({
     const hostSlot = slots.find(s => s.ownerId === lotOwnerId);
     const hostName = hostSlot?.ownerUsername || hostSlot?.ownerNickname || '好友';
     if (titleEl) titleEl.textContent = hostName + ' 的车辆';
+    if (hudCarsBtn) hudCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
     unparkBtn.classList.add('hidden');
 
     const now = Date.now();

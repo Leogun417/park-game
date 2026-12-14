@@ -1,5 +1,5 @@
 import { escapeMarkup as esc } from './parking-scene.js';
-import { $, $$ } from './ui-dom.js';
+import { $, $$, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
@@ -69,12 +69,6 @@ export function createLotsUi({
     return state.slots.filter(s => s.ownerId === ownerId).sort((a, b) => a.index - b.index);
   }
 
-  function lotCount(list: GameSlot[]) {
-    const locked = list.filter(s => !s.car && s.cone).length;
-    const free = list.filter(s => !s.car && !s.cone).length;
-    return free + ' 个空位 / ' + list.length + ' 个车位' + (locked ? '（' + locked + ' 个施工锁）' : '');
-  }
-
   function openParkingLot(ownerId: string) {
     const animateThumbnail = state.currentTab === 'home' && !$('#friend-carousel').classList.contains('hidden') &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -86,11 +80,19 @@ export function createLotsUi({
   }
 
   function renderHotspotBanners() {
+    // 轻量悬浮组：车场 chip 一个一行，金光特效自带「黄金商圈」语义；
+    // 说明收进第一个框角上的「?」（问号是 chip 的兄弟节点，点它不会触发拜访）
+    const hintBody = '<span class="hint-body">今日黄金商圈（每日 08:00 刷新）：在这两家车场停车收益 <b>' +
+      HOTSPOT_MULTIPLIER + '×</b>，位子先到先得！</span>';
     const html = state.hotspots.length
-      ? '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× · 每日 08:00 刷新）</strong>' + state.hotspots.map(h => {
+      ? state.hotspots.map((h, i) => {
         const isMe = state.me && h.id === state.me.id;
         const label = h.displayParkName + (isMe ? '（我家）' : '');
-        return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
+        const q = i === 0
+          ? '<button type="button" class="hint-toggle hotspot-q" aria-expanded="false" aria-label="黄金商圈说明">?</button>' + hintBody
+          : '';
+        return '<span class="hotspot-item' + (i === 0 ? ' hint-fold' : '') + '">' + q +
+          '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button></span>';
       }).join('')
       : '';
     for (const id of ['#hotspot-banner', '#friends-hotspot-banner']) {
@@ -111,15 +113,30 @@ export function createLotsUi({
     state.activeLotOwnerId = visited?.id ?? me.id;
     const shown = lotSlots(state.activeLotOwnerId);
     const foreignCount = state.slots.filter(s => s.ownerId === me.id && s.car && s.car.playerId !== me.id).length;
-    const homeBadge = $('#tab-home-badge');
-    if (homeBadge) {
-      homeBadge.textContent = String(foreignCount);
-      homeBadge.classList.toggle('hidden', foreignCount === 0);
-    }
+    setTabBadge('home', foreignCount);
     const myTitle = me.parkName ? me.parkName : '我的停车场';
+    const isMineLot = state.activeLotOwnerId === me.id;
+    const goHomeBtn = document.getElementById('go-home-btn');
+    if (goHomeBtn) goHomeBtn.classList.toggle('hidden', isMineLot);
+    // 底部导航仅在自己家显示；拜访好友时托盘贴底替代导航（右侧悬浮钮常驻）
+    const bottomNav = document.querySelector('.bottom-nav');
+    if (bottomNav) bottomNav.classList.toggle('hidden', !isMineLot);
+    // 名牌头像：当前车场主名字首字（自己家 = 自己）
+    const avatarEl = document.getElementById('lot-avatar');
+    if (avatarEl) avatarEl.textContent = [...(visited ? visited.name : me.username)][0] || '';
     const isLotHot = state.hotspots.some(h => h.id === state.activeLotOwnerId);
-    $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) + (isLotHot ? ' 🔥' + HOTSPOT_MULTIPLIER + '×' : '');
-    $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
+    // 名牌标题：不自动拼「的停车场」后缀（有停车库名用停车库名，否则直接显示名字）；
+    // 名字固定宽度，超长省略号截断，商圈倍率独立小标不参与截断
+    const titleText = isMine ? myTitle : (visited.parkName || visited.name);
+    $('#lot-title').innerHTML = '<span class="lot-name-text">' + esc(titleText) + '</span>' +
+      (isLotHot ? '<span class="lot-hot-tag">🔥' + HOTSPOT_MULTIPLIER + '×</span>' : '');
+    // 信息 chip 化：图标 + 数字，少文字
+    const lockedCount = shown.filter(s => !s.car && s.cone).length;
+    const freeCount = shown.filter(s => !s.car && !s.cone).length;
+    $('#lot-count').innerHTML =
+      (isMine ? '' : '<span class="lot-meta-chip lot-meta-chip-owner">👑 <span class="chip-text">' + esc(visited.name) + '</span></span>') +
+      '<span class="lot-meta-chip"><i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length + '</span>' +
+      (lockedCount ? '<span class="lot-meta-chip">🚧 ' + lockedCount + '</span>' : '');
     $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
     $<HTMLButtonElement>('#lot-next-smart').disabled = !friends.length;
     const backBtn = $('#lot-back');
@@ -345,15 +362,20 @@ export function createLotsUi({
       scheduleRefresh();
     };
 
-    $$('[data-friends-filter]').forEach(button => {
-      button.onclick = () => {
-        state.friendsFilter = button.dataset.friendsFilter!;
-        renderFriends();
-      };
-    });
   }
 
   const clicks = [
+    { selector: '#go-home-btn', run: () => {
+        if (!state.me) return;
+        openParkingLot(state.me.id);
+        scheduleRefresh();
+
+    } },
+    { selector: '[data-friends-filter]', run: (button: HTMLButtonElement) => {
+        state.friendsFilter = button.dataset.friendsFilter!;
+        renderFriends();
+
+    } },
     { selector: '[data-visit-player]', run: (visitPlayer: HTMLButtonElement) => {
         const targetId = visitPlayer.dataset.visitPlayer!;
         if (visitPlayer.dataset.locateBack === '1' && state.activeLotOwnerId && targetId !== state.activeLotOwnerId) {
