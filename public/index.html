@@ -153,11 +153,13 @@
               <button type="button" id="lot-previous" aria-label="上一个朋友" disabled>‹</button>
               <button type="button" id="lot-next" aria-label="下一个朋友" disabled>›</button>
             </div>
-            <!-- 移动端场景悬浮按钮（PC 隐藏）；"我的车/他的车"文案随拜访对象切换 -->
+            <!-- 移动端场景悬浮按钮（PC 隐藏）；"我的车/他的车"文案随拜访对象切换；
+                 访客模式仅保留第一钮，其余 hud-own-only 由场景渲染逻辑显隐 -->
             <div class="scene-hud" aria-label="快捷入口">
-              <button type="button" class="hud-btn" data-sheet-source="#home-cars" data-sheet-title="我的车辆"><span class="hud-disc" aria-hidden="true">🚗</span><span class="hud-label">我的车</span></button>
-              <button type="button" class="hud-btn" data-sheet-source="#lot-messages" data-sheet-title="留言与来访"><span class="hud-disc" aria-hidden="true">💬</span><span class="hud-label">留言</span></button>
-              <button type="button" class="hud-btn" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态"><span class="hud-disc" aria-hidden="true">📰</span><span class="hud-label">动态</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#home-cars" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true">🚗</span><span class="hud-label">我的车</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true">💬</span><span class="hud-label">留言</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true">📰</span><span class="hud-label">动态</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true">🏆</span><span class="hud-label">排行</span></button>
             </div>
             <!-- 拜访好友车库时的"回家"圆钮（自己家时隐藏，PC 隐藏） -->
             <button type="button" class="hud-btn home-btn hidden" id="go-home-btn" aria-label="回到自己的车库"><span class="hud-disc" aria-hidden="true">🏠</span><span class="hud-label">回家</span></button>
@@ -258,7 +260,6 @@
     <button type="button" data-tab="friends"><svg class="icon"><use href="#i-users"/></svg>朋友</button>
     <button type="button" data-tab="garage"><svg class="icon"><use href="#i-car"/></svg>车库<span data-tab-badge="garage" class="tab-badge hidden"></span></button>
     <button type="button" data-tab="market"><svg class="icon"><use href="#i-bag"/></svg>商店</button>
-    <button type="button" data-tab="rank"><svg class="icon"><use href="#i-trophy"/></svg>排行</button>
     <button type="button" data-tab="ledger"><svg class="icon"><use href="#i-list"/></svg>流水</button>
     <button type="button" data-tab="settings"><svg class="icon"><use href="#i-sliders"/></svg>设置</button>
   </nav>

@@ -118,9 +118,22 @@ export function createLotsUi({
     const isMineLot = state.activeLotOwnerId === me.id;
     const goHomeBtn = document.getElementById('go-home-btn');
     if (goHomeBtn) goHomeBtn.classList.toggle('hidden', isMineLot);
-    // 底部导航仅在自己家显示；拜访好友时托盘贴底替代导航（右侧悬浮钮常驻）
+    // 底部导航仅在自己家显示；拜访好友时托盘贴底替代导航
     const bottomNav = document.querySelector('.bottom-nav');
     if (bottomNav) bottomNav.classList.toggle('hidden', !isMineLot);
+    // 右侧悬浮钮模式：自家 = 全部按钮；访客 = 只留「他的车」。
+    // 模式切换时重放入场编排动效（dataset 记忆上次模式，普通刷新不重放）
+    const hud = document.querySelector('.scene-hud') as HTMLElement | null;
+    if (hud) {
+      const mode = isMineLot ? 'own' : 'visit';
+      hud.classList.toggle('hud-visit', mode === 'visit');
+      if (hud.dataset.hudMode !== mode) {
+        hud.dataset.hudMode = mode;
+        hud.classList.remove('is-entering');
+        void hud.offsetWidth;   // 强制回流，让动画可重新触发
+        hud.classList.add('is-entering');
+      }
+    }
     // 名牌头像：当前车场主名字首字（自己家 = 自己）
     const avatarEl = document.getElementById('lot-avatar');
     if (avatarEl) avatarEl.textContent = [...(visited ? visited.name : me.username)][0] || '';

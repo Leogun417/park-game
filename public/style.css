@@ -1929,7 +1929,8 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
 .hotspot-chip:hover { filter: brightness(1.06); }
 .hotspot-chip:active { transform: translateY(1px); }
 @media (prefers-reduced-motion: reduce) {
-  .hotspot-chip, .hotspot-chip::after, #tab-home .lot-heading > div:first-child::after { animation: none; }
+  .hotspot-chip, .hotspot-chip::after, #tab-home .lot-heading > div:first-child::after,
+  .scene-hud.is-entering .hud-btn { animation: none; }
 }
 .badge.hot {
   background: linear-gradient(180deg, #ffdf96, #f5c95e);
@@ -2586,14 +2587,27 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
   .lot-actions { margin-left: auto; }
   .lot-actions .lot-link { background: rgba(255, 252, 244, .92); box-shadow: 0 2px 8px rgba(30, 40, 30, .15); }
 
-  /* 场景右侧悬浮圆钮（我的车 / 留言 / 动态），给右上角黄金商圈悬浮组让位 */
+  /* 场景右侧悬浮钮列（我的车/留言/动态/排行），给右上角黄金商圈悬浮组让位；
+     锚点定位 + 安全区内边距，适配刘海屏/手势条 */
   .scene-hud {
     display: grid;
     position: absolute;
-    right: 8px;
+    right: calc(8px + env(safe-area-inset-right, 0px));
     top: 122px;
     z-index: 5;
     gap: 16px;
+  }
+  /* 访客模式：只保留「他的车」 */
+  .scene-hud.hud-visit .hud-own-only { display: none; }
+  /* 入场编排：右侧滑入 + 弹性缩放，逐钮错峰 70ms；
+     仅动 transform/opacity（合成器动画），低端机不触发布局重排 */
+  .scene-hud.is-entering .hud-btn {
+    animation: hud-pop .34s cubic-bezier(.34, 1.56, .64, 1) both;
+    animation-delay: calc(var(--stagger-i, 0) * 70ms);
+  }
+  @keyframes hud-pop {
+    from { opacity: 0; transform: translateX(26px) scale(.72); }
+    to { opacity: 1; transform: translateX(0) scale(1); }
   }
   .hud-btn {
     display: grid;
@@ -2625,7 +2639,9 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     font-size: 30px;
     transition: transform .08s, box-shadow .08s;
   }
-  .hud-btn:active .hud-disc { transform: translateY(2px); box-shadow: 0 1px 0 rgba(120, 90, 40, .3); }
+  .hud-btn .hud-disc { transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .18s ease; }
+  /* 按下缩至 90%（5-10% 形变手感区间），松开弹性回弹 */
+  .hud-btn:active .hud-disc { transform: scale(.9); box-shadow: 0 1px 0 rgba(120, 90, 40, .3), 0 2px 6px rgba(30, 40, 30, .25); }
 
   /* 底部圆钮：直接浮在场景画面上（QQ 农场式，无底板） */
   .bottom-nav {

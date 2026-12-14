@@ -167,7 +167,27 @@ export function createUiShell(
     });
   }
 
-  // 「?」提示气泡防横向溢出：默认左对齐锚定；超出视口右缘改为右对齐；
+  // UI 滴答音：WebAudio 现场合成 60ms 短音（免音频资产），失败静默
+let uiTickCtx: AudioContext | null = null;
+function playUiTick() {
+  try {
+    uiTickCtx ??= new AudioContext();
+    if (uiTickCtx.state === 'suspended') void uiTickCtx.resume();
+    const osc = uiTickCtx.createOscillator();
+    const gain = uiTickCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1150, uiTickCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(700, uiTickCtx.currentTime + 0.06);
+    gain.gain.setValueAtTime(0.12, uiTickCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, uiTickCtx.currentTime + 0.07);
+    osc.connect(gain).connect(uiTickCtx.destination);
+    osc.start();
+    osc.stop(uiTickCtx.currentTime + 0.08);
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); };
+  } catch { /* 音频设备不可用时静默 */ }
+}
+
+// 「?」提示气泡防横向溢出：默认左对齐锚定；超出视口右缘改为右对齐；
 // 两侧都放不下时贴视口左缘（气泡宽度已在 CSS 里按视口封顶）
 function clampHintBubble(holder: HTMLElement) {
   const body = holder.querySelector<HTMLElement>('.hint-body');
@@ -233,13 +253,19 @@ function applyTab(name: string) {
 
   function bindControls(sync: ReturnType<typeof createGameSync>, handleForegroundResume: () => void) {
     $('#btn-mute').onclick = toggleMute;
-    // 顶部 tabs（PC）与底部导航（移动端）共用同一套切换逻辑；
+    // 顶部 tabs（PC）、底部导航与右侧悬浮钮（移动端）共用同一套切换逻辑；
     // 移动端切换 = 打开游戏弹窗面板，PC 端切换 = 切换页签
-    $$('.tabs button[data-tab], .bottom-nav button[data-tab]').forEach(button => button.onclick = () => {
+    $$('.tabs button[data-tab], .bottom-nav button[data-tab], .scene-hud button[data-tab]').forEach(button => button.onclick = () => {
       const tab = button.dataset.tab;
       if (!tab) return;
       switchTab(tab);
       if (Date.now() - sync.lastLoadAt > 5000) sync.scheduleRefresh();
+    });
+    // 悬浮钮触觉反馈：WebAudio 合成滴答声 + 轻震动（iOS Safari 无 vibrate 自动跳过）
+    document.addEventListener('click', event => {
+      if (!(event.target as Element | null)?.closest?.('.hud-btn')) return;
+      if (!state.muted) playUiTick();
+      navigator.vibrate?.(8);
     });
     // 场景悬浮按钮（我的车 / 留言 / 动态）→ 弹窗面板
     $$('[data-sheet-source]').forEach(button => button.onclick = () => {
