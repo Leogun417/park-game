@@ -124,7 +124,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 14);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
@@ -184,7 +184,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 14);
     const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -228,7 +228,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 14);
     const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -257,7 +257,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 14);
     const car = upgraded.get("SELECT id, expiresAt FROM cars WHERE id = 'car_a'");
     assert.equal(car.expiresAt, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
@@ -285,7 +285,7 @@ test('v8 升级到 v11：无损补齐 reports.poolCredit 与 players.pokedexClai
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 13);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 14);
     const rep = upgraded.get("SELECT fineAmount, poolCredit FROM reports WHERE id = 'r_old'");
     assert.equal(rep.fineAmount, 4321);
     assert.equal(rep.poolCredit, 4321);
@@ -354,7 +354,7 @@ test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t
     db.run("INSERT INTO report_pool_deposits(id, createdAt, amount) VALUES ('failure', 1, 101)");
     db.close();
     db = openStore(dir);
-    assert.equal(db.get('PRAGMA user_version').user_version, 13);
+    assert.equal(db.get('PRAGMA user_version').user_version, 14);
     assert.equal(db.get("SELECT value FROM meta WHERE key='reportRewardDay'").value, '2026-03-04');
     assert.equal(db.get('SELECT amount FROM report_pool_deposits').amount, 101);
     assert.equal(db.get('SELECT count(*) AS n FROM report_pool_days').n, 0);
@@ -392,7 +392,7 @@ test('版本 10 统一回库补计 6696，重启保留重新停入的身份、�
     assert.equal(store.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
     assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
     assert.deepEqual(store.all('SELECT amount FROM ledger ORDER BY rowid').map(r => r.amount), [58, 16696]);
-    assert.equal(store.get('PRAGMA user_version').user_version, 13);
+    assert.equal(store.get('PRAGMA user_version').user_version, 14);
   } finally { store.close(); }
 });
 
@@ -403,7 +403,7 @@ test('版本 9 老库升级同样执行统一回库', t => {
   previous.close();
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 13);
+    assert.equal(db.get('PRAGMA user_version').user_version, 14);
     assert.equal(db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(time));
     assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
     assert.equal(db.get('SELECT count(*) n FROM cars WHERE parkedSlotId IS NOT NULL').n, 0);
@@ -575,11 +575,13 @@ test('v10 存档平滑迁移到 v13：新增 wxOpenid、绑定码表与提醒开
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 13);
+    assert.equal(db.get('PRAGMA user_version').user_version, 14);
     assert.equal(db.get("SELECT coins FROM players WHERE id = 'p_x'").coins, 777);
     assert.equal(db.get("SELECT username FROM players WHERE id = 'p_x'").username, '老玩家');
     assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p_x'").wxOpenid, '');
     assert.equal(db.get("SELECT wxNotifyOff FROM players WHERE id = 'p_x'").wxNotifyOff, '');
+    assert.equal(db.get("SELECT economyIndex, economyIndexDay FROM players WHERE id = 'p_x'").economyIndex, 0);
+    assert.equal(db.get("SELECT economyIndex, economyIndexDay FROM players WHERE id = 'p_x'").economyIndexDay, '');
     assert.equal(db.all('SELECT 1 FROM wx_bind_codes').length, 0);
     assert.equal(db.all('PRAGMA foreign_key_check').length, 0);
     // 绑定码写入/过期清理可用

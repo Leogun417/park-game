@@ -47,7 +47,7 @@ export function createShop(services: Pick<GameServices,
     return item.period === 'week' ? ('W:' + localWeekKey(time)) : ('D:' + localDayKey(time));
   }
 
-  function fleetEconomyIndex(playerId: string, maxActiveCars: number) {
+  function computeEconomyIndex(playerId: string, maxActiveCars: number) {
     const cap = maxActiveCars || 2;
     const cars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
     if (!cars.length) return BASE_INC8H_ANCHOR;
@@ -55,6 +55,39 @@ export function createShop(services: Pick<GameServices,
     const take = Math.min(incList.length, cap);
     const avg = incList.slice(0, take).reduce((s, v) => s + v, 0) / take;
     return Math.max(BASE_INC8H_ANCHOR, Math.round(avg / 100) * 100);
+  }
+
+  // 商店经济基准按北京时间每日 00:00 锁定当日值；跨日首次读取或重启初始化时重算并写库。
+  function fleetEconomyIndex(playerId: string, maxActiveCars: number, time = Date.now()) {
+    const day = localDayKey(time);
+    const cached = db.get('SELECT economyIndex, economyIndexDay FROM players WHERE id = ?', playerId);
+    if (cached && cached.economyIndexDay === day && cached.economyIndex >= BASE_INC8H_ANCHOR) {
+      return cached.economyIndex;
+    }
+    const value = computeEconomyIndex(playerId, maxActiveCars);
+    if (cached) {
+      db.run('UPDATE players SET economyIndex = ?, economyIndexDay = ? WHERE id = ?', value, day, playerId);
+    }
+    return value;
+  }
+
+  function refreshAllEconomyIndexes(time = Date.now(), force = false) {
+    const day = localDayKey(time);
+    const rows = db.all("SELECT id, maxActiveCars, economyIndexDay FROM players WHERE status = 'active'");
+    db.transaction(() => {
+      for (const row of rows) {
+        if (!force && row.economyIndexDay === day) continue;
+        const value = computeEconomyIndex(row.id, row.maxActiveCars || 2);
+        db.run('UPDATE players SET economyIndex = ?, economyIndexDay = ? WHERE id = ?', value, day, row.id);
+      }
+    });
+  }
+
+  // 新版本上线首次启动时强制重算一次全服活跃玩家的商店基准。
+  const DAILY_ECONOMY_INIT_KEY = 'dailyEconomyIndexInitV1';
+  if (!db.get('SELECT value FROM meta WHERE key = ?', DAILY_ECONOMY_INIT_KEY)) {
+    refreshAllEconomyIndexes(Date.now(), true);
+    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', DAILY_ECONOMY_INIT_KEY, String(Date.now()));
   }
 
   function itemPriceForPlayer(item: ShopItem, eValue: number) {

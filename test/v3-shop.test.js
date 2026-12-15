@@ -65,8 +65,8 @@ async function game(t) {
 }
 
 test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
-  const { request, players: [a], adminToken } = await game(t);
-  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 2000000 });
+  const { request, players: [a], db, adminToken } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 5000000 });
 
   // 初始只有 1 辆 m01（inc8h=16000），分母取 min(cars.length, maxActiveCars) = 1
   const s1 = await request('shop', a.token);
@@ -76,8 +76,11 @@ test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
   const shield1 = s1.items.find(i => i.id === 'shield');
   assert.equal(shield1.price, 12000); // 16000 * 0.75
 
-  // 买 1 辆 m20 提升 E_fleet
+  // 买 1 辆 m20：当日基准锁定不变，次日零点后才重算提升 E_fleet
   await request('cars/buy', a.token, { modelId: 'm20' });
+  const sSameDay = await request('shop', a.token);
+  assert.equal(sSameDay.economyIndex, s1.economyIndex);
+  db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   const s2 = await request('shop', a.token);
   assert.ok(s2.economyIndex > s1.economyIndex);
 
@@ -394,21 +397,27 @@ test('相同价格的稳健、均衡和激进车共享商店报价、实付价�
 });
 
 test('购买道具在扣款时按已扩容的名额选取最高基础满产，卖车后按实际辆数报价', async t => {
-  const { request, players: [a], adminToken } = await game(t);
+  const { request, players: [a], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 1000000 });
   await request('cars/buy', a.token, { modelId: 'm04' });
   await request('cars/buy', a.token, { modelId: 'm08' });
   assert.equal((await request('shop', a.token)).economyIndex, 36700);
-  // 购买请求仍在读取正文时，另一终端完成了扩容。
+  // 同日扩容时基准保持当日锁定值，不随当日操作波动；并保留另一终端已支付的扩容费。
   const [purchase, expanded] = await Promise.all([
     request('shop/buy', a.token, { itemId: 'insure' }),
     request('me/expand-fleet', a.token, {})
   ]);
+  assert.equal((await request('shop', a.token)).economyIndex, 36700);
+  assert.equal(purchase.price, 9200);
+  assert.equal(purchase.coins, expanded.coins - 9200);
+  // 跨日后按扩容后的 3 车名额重算基准
+  db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   assert.equal((await request('shop', a.token)).economyIndex, 29800);
-  assert.equal(purchase.price, 7500);
-  assert.equal(purchase.coins, expanded.coins - 7500);
   const suv = (await request('cars', a.token)).cars.find(c => c.modelId === 'm08');
   await request('cars/sell', a.token, { carId: suv.id });
+  assert.equal((await request('shop', a.token)).economyIndex, 29800);
+  // 再次跨日后按实际剩余辆数重算基准
+  db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   assert.equal((await request('shop', a.token)).economyIndex, 26000);
   assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 6500);
 });
@@ -467,6 +476,7 @@ test('随手拍先买先用，补购不改旧单购价', async t => {
   assert.equal((await request('shop/buy', c.token, { itemId: 'bounty' })).price, 2000);
   db.run("UPDATE shop_purchases SET periodKey = 'D:2020-01-01'");
   for (const modelId of ['m03', 'm22']) await request('cars/buy', c.token, { modelId });
+  db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", c.player.id);
   assert.equal((await request('shop/buy', c.token, { itemId: 'bounty' })).price, 4000);
   assert.equal((await bag()).qty, 2);
   assert.equal((await bag()).nextPaidPrice, 2000);
@@ -568,4 +578,30 @@ test('低调位稳健车停 373 分钟仍为早报，晨间实扣 11532，线人
   const rank = await request('leaderboard', c.token);
   assert.equal(rank.todayPoolSummary.added, 4035);
   assert.equal(rank.todayReports[0].reward, 0);
+});
+
+test('商店基准每日零点锁定重算，发版首次启动强制重算一次', async t => {
+  let now = Date.parse('2026-12-15T23:50:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, players: [a], db, adminToken, restart } = await game(t);
+  await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 5000000 });
+  const day1Before = (await request('shop', a.token)).economyIndex;
+  assert.equal(day1Before, 16000);
+
+  // 同日买豪车：当日基准锁定不变
+  await request('cars/buy', a.token, { modelId: 'm20' });
+  assert.equal((await request('shop', a.token)).economyIndex, day1Before);
+
+  // 模拟新版本上线首次启动（无初始化标记）：强制重算当日基准
+  db.run("DELETE FROM meta WHERE key = 'dailyEconomyIndexInitV1'");
+  restart();
+  const afterForceInit = (await request('shop', a.token)).economyIndex;
+  assert.ok(afterForceInit > day1Before);
+
+  // 再买更高价车：同日仍锁定，跨北京时间 00:00 后自动重算
+  await request('cars/buy', a.token, { modelId: 'm26' });
+  assert.equal((await request('shop', a.token)).economyIndex, afterForceInit);
+  now = Date.parse('2026-12-16T00:01:00+08:00');
+  const day2 = (await request('shop', a.token)).economyIndex;
+  assert.ok(day2 > afterForceInit);
 });

@@ -26,7 +26,7 @@ const rich = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</
 
 export function renderItemShop(shop: ShopState, coins: number): { summary: string; cards: string } {
   const items = shop.items || [];
-  const summary = '价格随主力车队收益浮动，基准 ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' 金币/8 小时 · 限购每日 00:00、每周一 00:00 重置';
+  const summary = '每日 00:00 按主力车队收益重算，今日基准 ' + (shop.economyIndex || 16000).toLocaleString('zh-CN') + ' 金币/8 小时 · 限购每日 00:00、每周一 00:00 重置';
   const cards = items.map(it => {
     const periodText = it.period === 'week' ? '本周剩余 ' : '今日剩余 ';
     const fullBag = it.qty >= it.bagCap;

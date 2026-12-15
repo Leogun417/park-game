@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 13) throw new Error('数据库版本比当前程序更新');
-      if (version === 13) return;
+      if (version < 0 || version > 14) throw new Error('数据库版本比当前程序更新');
+      if (version === 14) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -363,10 +363,22 @@ function openStore(dir) {
           connection.exec("ALTER TABLE players ADD COLUMN wxNotifyOff TEXT NOT NULL DEFAULT ''");
         }
       }
+      // 每日零点锁定的商店经济基准：economyIndex / economyIndexDay
+      function upgradeEconomyIndex(v) {
+        if (v >= 14) return;
+        const columns = db.all('PRAGMA table_info(players)').map(c => c.name);
+        if (!columns.includes('economyIndex')) {
+          connection.exec('ALTER TABLE players ADD COLUMN economyIndex INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!columns.includes('economyIndexDay')) {
+          connection.exec("ALTER TABLE players ADD COLUMN economyIndexDay TEXT NOT NULL DEFAULT ''");
+        }
+      }
       if (version >= 10) {
         upgradeParking();
         upgradeWechat(version);
-        connection.exec('PRAGMA user_version = 13');
+        upgradeEconomyIndex(version);
+        connection.exec('PRAGMA user_version = 14');
         return;
       }
       if (version === 0) {
@@ -382,7 +394,8 @@ function openStore(dir) {
         }
         upgradeParking();
         upgradeWechat(version);
-        connection.exec('PRAGMA user_version = 13');
+        upgradeEconomyIndex(version);
+        connection.exec('PRAGMA user_version = 14');
         return;
       }
       if (version < 2) {
@@ -446,7 +459,8 @@ function openStore(dir) {
       }
       upgradeParking();
       upgradeWechat(version);
-      connection.exec('PRAGMA user_version = 13');
+      upgradeEconomyIndex(version);
+      connection.exec('PRAGMA user_version = 14');
     });
     return db;
   } catch (error) {
