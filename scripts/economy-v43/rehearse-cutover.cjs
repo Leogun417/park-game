@@ -408,7 +408,7 @@ function verifyPool(db) {
   check('切换日奖池恒等式', cutoverDay.opening + cutoverDay.added + cutoverDay.subsidy,
     cutoverDay.paid + cutoverDay.closing);
   check('切换日开账结转', cutoverDay.opening, 700);
-  check('切换日保底只补一次', cutoverDay.subsidy, 900);
+  check('切换日保底只补一次（按实发补足）', cutoverDay.subsidy, 302);
   check('切换日分红流水', db.get("SELECT count(*) AS n FROM ledger WHERE type='REPORT_REWARD'").n, 6);
 }
 
