@@ -1,4 +1,4 @@
-import { poolCoins, poolShare } from '../shared/report-pool';
+import { poolCoins, poolConcaveShare, poolWeight } from '../shared/report-pool';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createCommunity(services: Pick<GameServices,
@@ -36,19 +36,25 @@ export function createCommunity(services: Pick<GameServices,
     // 纯旧日补发沿用原取整和保底。切换日的旧份额与新份额共用一个奖池。
     const legacyOnly = newestReportAt !== null && newestReportAt < cutoverAt && direct === 0;
     const countWeight = totalCredit === 0 || (legacyOnly && basis === 0);
-    const totalWeight = countWeight ? board.reduce((sum, row) => sum + row.legacyReports, 0) : totalCredit;
+    const weightOf = (row: { totalCredit: number; legacyReports: number }) =>
+      countWeight ? row.legacyReports : legacyOnly ? row.totalCredit : poolWeight(row.totalCredit);
+    const totalWeight = board.reduce((sum, row) => sum + weightOf(row), 0);
     const added = legacyOnly ? Math.floor(basis * 0.70) : poolCoins(basis) + direct;
     const released = totalWeight && !legacyOnly ? Math.min(opening, added) : 0;
     const distributable = !totalWeight ? 0 : legacyOnly && countWeight
       ? REPORT_POOL_FLOOR : Math.max(REPORT_POOL_FLOOR, added + released);
-    const subsidy = Math.max(0, distributable - added - released);
     const awards = board.map(({ legacyReports, ...row }) => {
-      const weight = countWeight ? legacyReports : row.totalCredit;
+      const weight = weightOf({ totalCredit: row.totalCredit, legacyReports });
       const reward = legacyOnly && totalWeight
-        ? Math.floor(distributable * (weight / totalWeight)) : poolShare(distributable, weight, totalWeight);
+        ? Math.floor(distributable * (weight / totalWeight))
+        : poolConcaveShare(distributable, weight, totalWeight);
       return { ...row, reward };
     });
     const paid = awards.reduce((sum, row) => sum + row.reward, 0);
+    // 仅计入实际发出的保底补贴，避免单人封顶导致未发出的补贴滚入明日结转。
+    const subsidy = legacyOnly
+      ? Math.max(0, distributable - added - released)
+      : Math.max(0, paid - (added + released));
     const closing = opening + added + subsidy - paid;
     return { awards, distributable, basis, direct, totalCredit, summary: { opening, added, released, subsidy, paid, closing } };
   }
@@ -57,12 +63,15 @@ export function createCommunity(services: Pick<GameServices,
     settleReportRewards(time);
     const pool = previewPool(beijingDayStartMs(time));
     const mine = pool.awards.find(row => row.id === viewerId);
+    const myOldWeight = mine ? poolWeight(mine.totalCredit) : 0;
+    const baseTotalWeight = pool.awards.reduce((sum, row) => sum + poolWeight(row.totalCredit), 0);
     return (basis: number, credit: number) => {
-      const total = pool.totalCredit + credit;
-      if (!total) return 0;
+      const myNewWeight = poolWeight((mine?.totalCredit ?? 0) + credit);
+      const totalWeight = baseTotalWeight - myOldWeight + myNewWeight;
+      if (totalWeight <= 0) return 0;
       const added = poolCoins(pool.basis + basis) + pool.direct;
       const amount = Math.max(REPORT_POOL_FLOOR, added + Math.min(pool.summary.opening, added));
-      return poolShare(amount, (mine?.totalCredit ?? 0) + credit, total) - (mine?.reward ?? 0);
+      return poolConcaveShare(amount, myNewWeight, totalWeight) - (mine?.reward ?? 0);
     };
   }
 

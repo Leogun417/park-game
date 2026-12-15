@@ -3,6 +3,29 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const economy = require('../runtime/shared/economy');
+const reportPool = require('../runtime/shared/report-pool');
+
+test('激进车后置曲线：4h 零风险短循环不再反超稳健/均衡 8h 满产', () => {
+  // 25 万同价对照车：S=29600, B=31000, A=46500
+  const s8 = 29600, b8 = 31000, a8 = 46500;
+  assert.ok(economy.parkingIncomeAt(a8, 10000, 180, 'A') < economy.parkingIncomeAt(s8, 10000, 180, 'S'));
+  assert.ok(economy.parkingIncomeAt(a8, 10000, 240, 'A') < economy.parkingIncomeAt(b8, 10000, 240, 'B'));
+  assert.ok(economy.parkingIncomeAt(a8, 10000, 240, 'A') * 2 < s8);
+  assert.ok(economy.parkingIncomeAt(a8, 10000, 245, 'A') > economy.parkingIncomeAt(b8, 10000, 245, 'B'));
+  assert.equal(economy.parkingIncomeAt(a8, 10000, 480, 'A'), a8);
+});
+
+test('举报分红凹化权重与单人 50% 封顶', () => {
+  const pool = 20000;
+  // 单人独中封顶 50%
+  assert.equal(reportPool.poolConcaveShare(pool, reportPool.poolWeight(30000), reportPool.poolWeight(30000)), 10000);
+  // 3 人阶梯：首位封顶 50%，严格单调递增
+  const ws = [30000, 10000, 5000].map(reportPool.poolWeight);
+  const total = ws.reduce((s, w) => s + w, 0);
+  const shares = ws.map(w => reportPool.poolConcaveShare(pool, w, total));
+  assert.equal(shares[0], 10000);
+  assert.ok(shares[0] > shares[1] && shares[1] > shares[2] && shares[2] > 0);
+});
 
 test('停车预览与结算共用连续递增收益曲线、车位倍率和整数舍入', async () => {
   const browser = await import('../public/generated/shared/economy.js');
