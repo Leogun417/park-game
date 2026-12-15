@@ -78,8 +78,10 @@ export function createParkingUi({
     const totalLabelEl = $('#home-car-total-label');
     const totalValueEl = $('#home-car-total-value');
     const unparkBtn = $<HTMLButtonElement>('#unpark-all');
-    // 移动端场景悬浮按钮：拜访好友时"我的车"→"Ta的车"（面板内容本就随对象切换）
-    const hudCarsBtn = document.querySelector<HTMLButtonElement>('[data-sheet-source="#home-cars"]');
+    // 移动端场景悬浮按钮：拜访好友时"我的车"→"Ta的车"（面板内容本就随对象切换）。
+    // 必须圈定 .scene-hud——顶栏「在途收益」钮共用同一 data-sheet-source，
+    // 裸 querySelector 会先命中顶栏按钮，导致悬浮钮文案与标题永不更新
+    const hudCarsBtn = document.querySelector<HTMLButtonElement>('.scene-hud [data-sheet-source="#home-cars"]');
     if (hudCarsBtn) {
       const hudLabel = hudCarsBtn.querySelector('.hud-label');
       if (hudLabel) hudLabel.textContent = isMine ? '我的车' : 'Ta的车';
@@ -164,6 +166,9 @@ export function createParkingUi({
     const hostName = hostSlot?.ownerUsername || hostSlot?.ownerNickname || '好友';
     if (titleEl) titleEl.textContent = hostName + ' 的车辆';
     if (hudCarsBtn) hudCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
+    // 顶栏「在途收益」钮的车辆面板标题同步跟随当前车场（点开内容 = 对方车辆动态）
+    const stripCarsBtn = document.querySelector<HTMLButtonElement>('.player-strip [data-sheet-source="#home-cars"]');
+    if (stripCarsBtn) stripCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
     unparkBtn.classList.add('hidden');
 
     const now = Date.now();
