@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>抢车位 · 朋友局</title>
-<link rel="stylesheet" href="/style.css?v=pc-classic-1">
+<link rel="stylesheet" href="/style.css?v=m-refit-1">
 </head>
 <body>
 
@@ -168,6 +168,20 @@
       <button id="btn-announcement" class="link mute-btn" type="button" title="查看更新公告" aria-label="查看更新公告"><span class="pc-only">📢</span><svg class="icon m-only"><use href="#i-mega"/></svg></button>
       <button id="btn-mute" class="link mute-btn" type="button" aria-pressed="false" title="音效开关"><span class="pc-only">🔊</span><svg class="icon icon-on m-only"><use href="#i-vol"/></svg><svg class="icon icon-off m-only"><use href="#i-vol-x"/></svg></button>
       <button id="btn-logout" class="link mute-btn" type="button" title="退出登录" aria-label="退出登录"><span class="pc-only">退出</span><svg class="icon m-only"><use href="#i-exit"/></svg></button>
+      <!-- 移动端「更多」菜单：教学/音效/退出在移动端由 ui-shell 搬进这个下拉（PC 隐藏整个容器） -->
+      <div class="top-more m-only">
+        <button type="button" class="mute-btn" id="top-more-btn" aria-expanded="false" aria-label="更多操作"><svg class="icon"><use href="#i-more"/></svg></button>
+        <div class="top-more-menu hidden" id="top-more-menu"></div>
+      </div>
+    </div>
+    <!-- 移动端玩家身份条：头像 + 昵称 + 图鉴头衔 + 在途收益（点收益回车库）；PC 隐藏 -->
+    <div class="player-strip m-only">
+      <span class="strip-avatar" id="strip-avatar" aria-hidden="true"></span>
+      <span class="strip-id"><b id="strip-nick"></b><small class="strip-title" id="strip-title"></small></span>
+      <button type="button" class="strip-income" data-sheet-source="#home-cars" data-sheet-title="我的车辆" title="查看我的车辆与在途收益">
+        <svg class="icon" aria-hidden="true"><use href="#i-coin"/></svg>
+        <span>在途 <b id="strip-income">0</b></span>
+      </button>
     </div>
   </header>
 

@@ -4,7 +4,7 @@ import type { GameCar } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
 import type { CarModel } from './garage.js';
 import type { UiState } from './ui-state.js';
-import { CAP_MINUTES, MINUTE_MS } from './shared/economy.js';
+import { CAP_MINUTES, MINUTE_MS, pokedexProgress } from './shared/economy.js';
 import { styleCopy } from './garage.js';
 
 export function fmt(ts: number) {
@@ -65,6 +65,9 @@ export function createUiShell(
       btn.classList.toggle('is-muted', state.muted);
       btn.setAttribute('aria-pressed', String(state.muted));
       btn.title = state.muted ? '音效已静音，点击开启' : '音效已开启，点击静音';
+      // 「更多」菜单里的文字标签同步刷新
+      const menuLabel = btn.querySelector('.menu-label');
+      if (menuLabel) menuLabel.textContent = state.muted ? '开启音效' : '关闭音效';
     }
     const settingsBtn = $('#btn-toggle-mute');
     if (settingsBtn) settingsBtn.textContent = state.muted ? '开启音效' : '关闭音效';
@@ -93,8 +96,29 @@ export function createUiShell(
 
   function updateHeader() {
     if (!state.me) return;
-    $('#me-nick').textContent = state.me.username || state.me.nickname;
+    const nick = state.me.username || state.me.nickname;
+    $('#me-nick').textContent = nick;
     $('#me-coins').textContent = state.me.coins.toLocaleString('zh-CN');
+    // 移动端玩家身份条：头像首字 + 昵称 + 图鉴头衔（身份标识）+ 在途收益（真实挂账总额）
+    const stripNick = document.getElementById('strip-nick');
+    if (stripNick) stripNick.textContent = nick;
+    const stripAvatar = document.getElementById('strip-avatar');
+    if (stripAvatar) stripAvatar.textContent = [...nick][0] || '车';
+    const stripTitle = document.getElementById('strip-title');
+    if (stripTitle) {
+      const unlocked = new Set<string>(state.me.unlockedModels || []);
+      for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
+      const pdx = pokedexProgress(unlocked.size, state.models.length || 26, state.me.pokedexClaimed || []);
+      stripTitle.textContent = pdx.current?.title || '新玩家';
+    }
+    const stripIncome = document.getElementById('strip-income');
+    if (stripIncome) {
+      const income = state.cars.reduce((sum, c) => sum + (c.status === 'PARKED' ? c.accruedCoin : 0), 0);
+      stripIncome.textContent = income.toLocaleString('zh-CN');
+    }
+    // 未读提醒点：有新公告未读时，公告圆钮亮金点（关闭公告后由 closeModal 重算）
+    const bell = document.getElementById('btn-announcement');
+    if (bell) bell.classList.toggle('has-dot', Boolean(state.announcementState?.shouldShow));
     if (lastCoins !== null && state.me.coins !== lastCoins) spawnCoinFloat(state.me.coins - lastCoins);
     lastCoins = state.me.coins;
   }
@@ -241,6 +265,8 @@ function applyTab(name: string) {
     $<HTMLDialogElement>('#modal-box').close();
     $('#modal-content').replaceChildren();
     if (hook) hook();
+    // 弹窗关闭常伴随已读状态变化（公告/简报已看），顺手刷新顶栏提醒点
+    updateHeader();
   }
 
   function toggleMute() {
@@ -251,6 +277,41 @@ function applyTab(name: string) {
 
   function bindControls(sync: ReturnType<typeof createGameSync>, handleForegroundResume: () => void) {
     $('#btn-mute').onclick = toggleMute;
+    // 移动端「更多」菜单：教学/音效/退出三个圆钮搬进下拉（PC 保持顶排圆钮不动），
+    // 搬入时补一行文字标签（圆钮里 pc-only 的 emoji 文案在移动端隐藏）
+    if (isMobileUi()) {
+      const moreMenu = document.getElementById('top-more-menu');
+      const moreBtn = document.getElementById('top-more-btn');
+      const menuLabels: Record<string, string> = {
+        'btn-guide': '玩法教学',
+        'btn-mute': state.muted ? '开启音效' : '关闭音效',
+        'btn-logout': '退出登录'
+      };
+      for (const id of ['#btn-guide', '#btn-mute', '#btn-logout']) {
+        const btn = document.querySelector<HTMLElement>(id);
+        if (btn && moreMenu) {
+          const label = document.createElement('span');
+          label.className = 'menu-label';
+          label.textContent = menuLabels[btn.id] || '';
+          btn.appendChild(label);
+          moreMenu.appendChild(btn);
+        }
+      }
+      if (moreMenu && moreBtn) {
+        moreBtn.onclick = () => {
+          const open = moreMenu.classList.toggle('hidden');
+          moreBtn.setAttribute('aria-expanded', String(!open));
+        };
+        document.addEventListener('click', event => {
+          const target = event.target as Element | null;
+          if (target?.closest?.('.top-more')) return;
+          moreMenu.classList.add('hidden');
+          moreBtn.setAttribute('aria-expanded', 'false');
+        });
+      }
+      // 身份条/金币数字的低频自愈刷新：在途收益逐分钟自然增长，不需要事件驱动
+      window.setInterval(() => updateHeader(), 30000);
+    }
     // 顶部 tabs（PC）、底部导航与右侧悬浮钮（移动端）共用同一套切换逻辑；
     // 移动端切换 = 打开游戏弹窗面板，PC 端切换 = 切换页签
     $$('.tabs button[data-tab], .bottom-nav button[data-tab], .scene-hud button[data-tab]').forEach(button => button.onclick = () => {
