@@ -166,12 +166,23 @@ export function createLotsUi({
         (isMine ? '' : '<span class="lot-meta-chip lot-meta-chip-owner">👑 <span class="chip-text">' + esc(visited.name) + '</span></span>') +
         '<span class="lot-meta-chip"><i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length + '</span>' +
         (lockedCount ? '<span class="lot-meta-chip">🚧 ' + lockedCount + '</span>' : '');
-      // 顶栏身份条承载车场上下文（场景左上名牌已撤）：
-      // 拜访时头衔芯片切换为「拜访 · 车场名」并隐藏 P 芯片（好友托盘已有每家剩余空位金牌）；
-      // 自家显示图鉴头衔 + P 空位芯片
+      // 顶栏身份条整体随车场主切换（场景左上名牌已撤）：
+      // 拜访时头像/昵称整体换成对方（头像换橄榄环标记「在他家」），芯片标注车场主；
+      // 自家恢复我的头像昵称 + 图鉴头衔 + P 空位芯片。
+      // 收益芯片始终是我的在途收益（钱包信息不随场景切换）
+      const stripAvatar = document.getElementById('strip-avatar');
+      const stripNick = document.getElementById('strip-nick');
       const stripTitle = document.getElementById('strip-title');
       const stripP = document.getElementById('strip-p');
       if (isMine) {
+        if (state.me) {
+          const myName = state.me.username || state.me.nickname;
+          if (stripAvatar) {
+            stripAvatar.classList.remove('is-visiting');
+            stripAvatar.textContent = [...myName][0] || '车';
+          }
+          if (stripNick) stripNick.textContent = myName;
+        }
         if (stripTitle) {
           stripTitle.classList.remove('is-visiting');
           stripTitle.textContent = state.me ? pokedexTitleOf(state.me, state.models, state.cars) : '';
@@ -182,9 +193,16 @@ export function createLotsUi({
           stripP.classList.remove('hidden');
         }
       } else {
+        const lotName = visited.parkName || visited.name;
+        if (stripAvatar) {
+          stripAvatar.classList.add('is-visiting');
+          stripAvatar.textContent = visited.initial || [...visited.name][0] || '友';
+        }
+        if (stripNick) stripNick.textContent = lotName;
         if (stripTitle) {
           stripTitle.classList.add('is-visiting');
-          stripTitle.textContent = '拜访 ' + (visited.parkName || visited.name);
+          // 车场名未改（与车主同名）时芯片只标状态，避免重复
+          stripTitle.textContent = lotName === visited.name ? '拜访中' : '车场主 · ' + visited.name;
         }
         if (stripP) stripP.classList.add('hidden');
       }

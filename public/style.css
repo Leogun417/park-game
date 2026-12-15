@@ -2646,6 +2646,13 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   color: #6b4f2c;
   font-size: 15px;
   font-weight: 800;
+  transition: background var(--t-med), border-color var(--t-med), color var(--t-med);
+}
+/* 拜访中：头像换橄榄环，明确「此刻在他家」 */
+.strip-avatar.is-visiting {
+  border-color: rgba(151, 176, 96, .8);
+  background: linear-gradient(180deg, #f0f3da, #e9eecb);
+  color: #4d6119;
 }
 .strip-id { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 1 1 auto; }
 .strip-id b {
@@ -3352,12 +3359,13 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 }
 .hotspot-chip {
   position: relative;
-  padding: 8px 14px;
+  padding: 9px 15px;
   border-radius: 999px;
   border: 1px solid var(--gold);
   background: linear-gradient(180deg, #ffdf96, #f2c45c);
   color: #6b4a10;
   font-size: var(--fs-sm);
+  line-height: 1.7;
   font-weight: 800;
   text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
   transition: filter .12s, transform .08s;
@@ -3393,9 +3401,10 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   max-width: calc(100vw - 20px);
 }
 #hotspot-banner .hotspot-chip {
-  max-width: min(210px, 44vw);
-  padding: 5px 12px;
-  font-size: var(--fs-xs);
+  max-width: min(230px, 48vw);
+  padding: 8px 15px;
+  font-size: var(--fs-sm);
+  line-height: 1.7;
   border-width: 1.5px;
   background: linear-gradient(180deg, rgba(255, 227, 166, .95), rgba(245, 201, 94, .9));
   color: #8a5a10;

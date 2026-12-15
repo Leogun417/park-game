@@ -99,16 +99,20 @@ export function createUiShell(
     const nick = state.me.username || state.me.nickname;
     $('#me-nick').textContent = nick;
     $('#me-coins').textContent = state.me.coins.toLocaleString('zh-CN');
-    // 移动端玩家身份条：头像首字 + 昵称 + 图鉴头衔（身份标识）+ 在途收益（真实挂账总额）
+    // 移动端玩家身份条：头像首字 + 昵称 + 图鉴头衔（身份标识）+ 在途收益（真实挂账总额）。
+    // 拜访好友时身份条整体切换为对方（由 lots-ui.renderParkingLot 写入），这里不覆盖头像/昵称/芯片；
+    // 收益芯片始终是我的钱包信息，无论拜访与否都刷新
+    const visiting = Boolean(state.activeLotOwnerId && state.activeLotOwnerId !== state.me.id);
     const stripNick = document.getElementById('strip-nick');
-    if (stripNick) stripNick.textContent = nick;
     const stripAvatar = document.getElementById('strip-avatar');
-    if (stripAvatar) stripAvatar.textContent = [...nick][0] || '车';
     const stripTitle = document.getElementById('strip-title');
-    if (stripTitle) {
-      // 拜访好友时芯片显示拜访上下文（由 lots-ui.renderParkingLot 写入），此处不覆盖
-      const visiting = Boolean(state.activeLotOwnerId && state.activeLotOwnerId !== state.me.id);
-      if (!visiting) {
+    if (!visiting) {
+      if (stripNick) stripNick.textContent = nick;
+      if (stripAvatar) {
+        stripAvatar.classList.remove('is-visiting');
+        stripAvatar.textContent = [...nick][0] || '车';
+      }
+      if (stripTitle) {
         stripTitle.classList.remove('is-visiting');
         stripTitle.textContent = pokedexTitleOf(state.me, state.models, state.cars);
       }
