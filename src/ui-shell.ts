@@ -49,7 +49,7 @@ const TAB_TITLES: Record<string, string> = {
 // 弹窗面板的数据源（面板内容变化时自动同步到打开中的弹窗）
 const SHEET_SOURCES = [
   '#tab-friends', '#tab-garage', '#tab-market', '#tab-rank', '#tab-ledger', '#tab-settings',
-  '#home-cars', '#lot-messages', '#home-feed'
+  '#lot-cars-card', '#lot-messages', '#home-feed'
 ];
 
 export function createUiShell(

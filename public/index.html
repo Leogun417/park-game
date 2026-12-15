@@ -184,7 +184,7 @@
           <span class="strip-p hidden" id="strip-p" aria-label="空位情况"></span>
         </span>
       </span>
-      <button type="button" class="strip-income" data-sheet-source="#home-cars" data-sheet-title="我的车辆" title="查看我的车辆与在途收益">
+      <button type="button" class="strip-income" data-sheet-source="#lot-cars-card" data-sheet-title="我的车辆" title="查看我的车辆与在途收益">
         <svg class="icon" aria-hidden="true"><use href="#i-coin"/></svg>
         <span>在途 <b id="strip-income">0</b></span>
       </button>
@@ -224,7 +224,7 @@
             <!-- 移动端场景悬浮按钮（PC 隐藏）；"我的车/Ta的车"文案随拜访对象切换；
                  访客模式仅保留第一钮，其余 hud-own-only 由场景渲染逻辑显隐 -->
             <div class="scene-hud" aria-label="快捷入口">
-              <button type="button" class="hud-btn" data-sheet-source="#home-cars" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true"><svg class="icon is-car"><use href="#i-car"/></svg></span><span class="hud-label">我的车</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#lot-cars-card" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true"><svg class="icon is-car"><use href="#i-car"/></svg></span><span class="hud-label">我的车</span></button>
               <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-chat"/></svg></span><span class="hud-label">留言</span></button>
               <button type="button" class="hud-btn hud-own-only" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
               <button type="button" class="hud-btn hud-own-only" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-trophy"/></svg></span><span class="hud-label">排行</span></button>
@@ -237,10 +237,10 @@
           <div class="friend-carousel hidden" id="friend-carousel" role="group" aria-label="朋友车场缩略图"></div>
         </div>
         <aside class="lot-sidebar">
-          <div class="lot-side-card">
+          <div class="lot-side-card" id="lot-cars-card">
             <div class="lot-car-heading">
               <h2 id="home-cars-title">我的车辆</h2>
-              <button class="lot-link" type="button" id="unpark-all" disabled>一键回库</button>
+              <button class="lot-link" type="button" id="unpark-all" data-unpark-all disabled>一键回库</button>
             </div>
             <p class="lot-car-total"><span id="home-car-total-label">待结算总收益</span><span id="home-car-total-value"><svg class="icon coin-icon m-only" aria-hidden="true"><use href="#i-coin"/></svg><strong id="home-car-income">0</strong><span class="pc-only"> 金币</span></span></p>
             <div id="home-cars"></div>

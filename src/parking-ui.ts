@@ -64,9 +64,12 @@ export function createParkingUi({
 
   function updateUnparkAllButton() {
     const { cars } = view();
-    const button = $<HTMLButtonElement>('#unpark-all');
-    button.disabled = unparkingAll || !cars.some(car => car.status === 'PARKED');
-    button.textContent = unparkingAll ? '回库中…' : '一键回库';
+    const disabled = unparkingAll || !cars.some(car => car.status === 'PARKED');
+    const text = unparkingAll ? '回库中…' : '一键回库';
+    document.querySelectorAll<HTMLButtonElement>('[data-unpark-all]').forEach(button => {
+      button.disabled = disabled;
+      button.textContent = text;
+    });
   }
 
   function renderHomeCars() {
@@ -81,7 +84,8 @@ export function createParkingUi({
     // 移动端场景悬浮按钮：拜访好友时"我的车"→"Ta的车"（面板内容本就随对象切换）。
     // 必须圈定 .scene-hud——顶栏「在途收益」钮共用同一 data-sheet-source，
     // 裸 querySelector 会先命中顶栏按钮，导致悬浮钮文案与标题永不更新
-    const hudCarsBtn = document.querySelector<HTMLButtonElement>('.scene-hud [data-sheet-source="#home-cars"]');
+    const hudCarsBtn = document.querySelector<HTMLButtonElement>('.scene-hud [data-sheet-source="#lot-cars-card"]');
+    const stripCarsBtn = document.querySelector<HTMLButtonElement>('.player-strip [data-sheet-source="#lot-cars-card"]');
     if (hudCarsBtn) {
       const hudLabel = hudCarsBtn.querySelector('.hud-label');
       if (hudLabel) hudLabel.textContent = isMine ? '我的车' : 'Ta的车';
@@ -90,6 +94,7 @@ export function createParkingUi({
 
     if (isMine) {
       if (titleEl) titleEl.textContent = '我的车辆';
+      if (stripCarsBtn) stripCarsBtn.dataset.sheetTitle = '我的车辆';
       unparkBtn.classList.remove('hidden');
       const income = cars.reduce((sum, car) => sum + car.accruedCoin, 0);
       if (totalLabelEl) totalLabelEl.textContent = '待结算总收益';
@@ -167,7 +172,6 @@ export function createParkingUi({
     if (titleEl) titleEl.textContent = hostName + ' 的车辆';
     if (hudCarsBtn) hudCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
     // 顶栏「在途收益」钮的车辆面板标题同步跟随当前车场（点开内容 = 对方车辆动态）
-    const stripCarsBtn = document.querySelector<HTMLButtonElement>('.player-strip [data-sheet-source="#home-cars"]');
     if (stripCarsBtn) stripCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
     unparkBtn.classList.add('hidden');
 
@@ -1065,11 +1069,11 @@ export function createParkingUi({
   }
 
   function bindControls() {
-    $<HTMLButtonElement>('#unpark-all').onclick = unparkAll;
     startPreviewTicker();
   }
 
   const clicks = [
+    { selector: '[data-unpark-all]', run: () => { unparkAll(); } },
     { selector: '[data-phrase]', run: (phraseBtn: HTMLButtonElement) => {
         const input = $<HTMLInputElement>(phraseBtn.dataset.phraseTarget!);
         if (input) {

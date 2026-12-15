@@ -4002,6 +4002,11 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 #sheet-body .settings-pin-form { margin-top: 6px; }
 #sheet-body .fleet-quota-card { margin-bottom: 10px; }
 #sheet-body .card .actions .btn { flex: initial; }
+/* 移动端「我的车辆」抽屉内隐藏重复主标题，保留一键回库与待结算总收益 */
+#sheet-body .lot-car-heading { justify-content: flex-end; margin-bottom: 6px; }
+#sheet-body .lot-car-heading h2 { display: none; }
+#sheet-body .lot-car-heading:has(.hidden) { display: none; }
+#sheet-body #home-cars { max-height: none; overflow: visible; }
 
 /* 面板内吸顶工具栏：商店（页签+筛选+规则行）与朋友列表（计数+筛选）固定在顶部 */
 #sheet-body .shop-header,
