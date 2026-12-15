@@ -429,9 +429,10 @@ export function createLotsUi({
           ? '<small>' + (q.isBigFish ? '🐟 大肥鱼' : '早举报') + ' · 成功 ' + Math.round(q.successRate * 100) +
             '% · 赏金 +' + q.instantReward + '</small>'
           : '';
-        return '<span class="friend-slot ' + (s.car ? 'is-occupied' : '') + (canReport ? ' is-reportable' : '') + '">' +
+        const slotState = s.car ? 'is-occupied' : s.cone ? 'is-locked' : 'is-vacant';
+        return '<span class="friend-slot ' + slotState + (canReport ? ' is-reportable' : '') + '">' +
           '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? '' : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
-          '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '空位') + '</strong>' + details + '</span>';
+          '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '可停空位') + '</strong>' + details + '</span>';
       }).join('');
       return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
         '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +

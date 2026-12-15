@@ -4620,25 +4620,39 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 .friend-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 11px; }
 .friend-slot {
   display: grid;
-  gap: 1px;
-  padding: 6px 8px;
-  border: 1px solid #d2bf8f;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1.5px dashed #749438;
   border-radius: var(--radius-s);
-  background: transparent;
+  background: linear-gradient(180deg, #f3f9e5, #e7f2cf);
 }
-.friend-slot small { color: var(--faint); font-size: var(--fs-micro); }
+.friend-slot small { color: #4d6b1b; font-size: var(--fs-micro); font-weight: 700; }
 .friend-slot strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-xs);
-  color: #a89a76;
-  font-weight: 650;
+  color: #314f0d;
+  font-weight: 850;
 }
-.friend-slot.is-occupied { border: 1px solid #e5d8b4; background: #faf1d9; }
-.friend-slot.is-occupied strong { color: var(--ink); font-weight: 750; }
-.friend-slot.is-reportable { border-color: #e3b39c; background: var(--red-tint); }
-.friend-slot.is-reportable small { color: var(--red); font-weight: 750; }
+.friend-slot.is-occupied {
+  border: 1px solid #d5c6a3;
+  background: #ece2c8;
+}
+.friend-slot.is-occupied small { color: #8c7b5c; font-weight: 600; }
+.friend-slot.is-occupied strong { color: #5b4930; font-weight: 750; }
+.friend-slot.is-locked {
+  border: 1px solid #dfb05c;
+  background: #fbf0d2;
+}
+.friend-slot.is-locked small { color: #9a6510; }
+.friend-slot.is-locked strong { color: #784b06; }
+.friend-slot.is-reportable {
+  border: 1.5px solid #dc7658;
+  background: #fdebe4;
+}
+.friend-slot.is-reportable small { color: var(--red); font-weight: 800; }
+.friend-slot.is-reportable strong { color: #8f2d18; }
 .park-sub-owner {
   display: inline-block;
   margin-left: 6px;
