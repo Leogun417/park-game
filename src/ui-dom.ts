@@ -1,5 +1,19 @@
+import { pokedexProgress } from './shared/economy.js';
+
 export function $<Node extends HTMLElement = HTMLElement>(selector: string): Node {
   return document.querySelector<Node>(selector)!;
+}
+
+/** 图鉴头衔（身份条 / 车库页共用）：按已解锁车型数取当前阶段名，无解锁时给「新玩家」。 */
+export function pokedexTitleOf(
+  me: { unlockedModels?: readonly string[]; pokedexClaimed?: readonly number[] },
+  models: readonly { id: string }[],
+  cars: readonly { modelId: string; expiresAt: number }[]
+): string {
+  const unlocked = new Set<string>(me.unlockedModels || []);
+  for (const c of cars) if (!c.expiresAt) unlocked.add(c.modelId);
+  const pdx = pokedexProgress(unlocked.size, models.length || 26, me.pokedexClaimed || []);
+  return pdx.current?.title || '新玩家';
 }
 
 export function $$<Node extends HTMLElement = HTMLElement>(selector: string): Node[] {

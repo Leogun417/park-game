@@ -2649,6 +2649,8 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
 }
 .strip-id { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 1 1 auto; }
 .strip-id b {
+  flex: 0 1 auto;
+  min-width: 4em;   /* 拜访芯片较长时昵称至少保 4 字宽，不允许被压没 */
   max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2658,7 +2660,11 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   color: var(--ink);
 }
 .strip-title {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid rgba(223, 166, 62, .55);
@@ -2668,6 +2674,43 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   font-weight: 700;
   line-height: 1.6;
   white-space: nowrap;
+  transition: background var(--t-med), color var(--t-med), border-color var(--t-med);
+}
+/* 拜访上下文：头衔芯片切换为「拜访 · 车场名（商圈倍率）」时的橄榄徽记 */
+.strip-title.is-visiting {
+  border-color: rgba(151, 176, 96, .6);
+  background: linear-gradient(180deg, #f0f3da, #e9eecb);
+  color: #4d6119;
+}
+/* 空位 P 芯片：当前车场空闲车位（自己家/拜访时都是「这家」的空位） */
+.strip-p {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(151, 176, 96, .55);
+  background: linear-gradient(180deg, #f2f5dd, #e9eecb);
+  color: #4d6119;
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.strip-p .chip-p {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid var(--brand-dark);
+  background: linear-gradient(180deg, #6d8034, var(--brand-dark));
+  color: #fef8e7;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
 }
 /* 在途收益 chip：点按打开「我的车辆」面板 */
 .strip-income {
@@ -3281,141 +3324,10 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 /* 右上角"下一家/拜访车场/返回"在手机端取消（轮播 + 回家钮替代） */
 #app .lot-actions { display: none !important; }
 
-/* ---------- 左上角车场名牌（毛玻璃木牌） ---------- */
+/* ---------- 场景左上角名牌已撤：身份/车场上下文并入顶栏玩家身份条 ----------
+   （拜访对象、商圈倍率、空位 P 芯片都由身份条承载，见 .player-strip） */
 
-.lot-heading {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  right: 10px;
-  z-index: 5;
-  margin: 0;
-  align-items: flex-start;
-  pointer-events: none;
-}
-.lot-heading h1, .lot-heading p, .lot-actions { pointer-events: auto; }
-.lot-heading > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 6px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-#tab-home .lot-heading > div:first-child {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas: 'avatar name' 'avatar meta';
-  align-items: center;
-  column-gap: 9px;
-  row-gap: 4px;
-  flex: 0 1 auto;
-  max-width: 100%;
-  padding: 8px 14px 9px 8px;
-  border: 1px solid rgba(214, 178, 102, .95);
-  border-radius: 15px;
-  background: linear-gradient(180deg, rgba(253, 246, 224, .78), rgba(246, 233, 200, .66));
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, .8),
-    0 4px 16px rgba(50, 34, 12, .3);
-  overflow: hidden;
-}
-/* 金色光泽每 6 秒扫过一次（克制：低透明度） */
-#tab-home .lot-heading > div:first-child::after {
-  content: '';
-  position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: -35%;
-  width: 30%;
-  background: linear-gradient(105deg, transparent, rgba(255, 255, 255, .18), transparent);
-  transform: skewX(-18deg);
-  animation: board-sheen 6s ease-in-out infinite;
-  pointer-events: none;
-}
-@keyframes board-sheen {
-  0%, 72% { left: -35%; }
-  100% { left: 135%; }
-}
-#tab-home .lot-avatar {
-  display: inline-grid;
-  grid-area: avatar;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #fdf4dd, #f2e7cb);
-  border: 2px solid #decfa8;
-  box-shadow: inset 0 0 0 2px #fef8e7, 0 1px 4px rgba(56, 33, 14, .3);
-  color: #6b4f2c;
-  font-size: 18px;
-  font-weight: 800;
-}
-#tab-home .lot-heading h1 {
-  grid-area: name;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 220px;
-  font-size: 16.5px;
-  font-weight: 800;
-  letter-spacing: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  text-shadow: none;
-  box-shadow: none;
-}
-.lot-heading h1::after { display: none; }
-.lot-name-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lot-hot-tag { flex: none; }
-#tab-home .lot-heading p {
-  grid-area: meta;
-  margin: 0;
-  display: inline-flex;
-  flex-wrap: nowrap;
-  gap: 4px;
-  width: 220px;
-  overflow: hidden;
-}
-/* 数据牌：金箔胶囊（对应 QQ 农场金币牌） */
-#tab-home .lot-meta-chip {
-  background: linear-gradient(180deg, #ffdf96, #f2c45c);
-  border-color: rgba(223, 166, 62, .9);
-  box-shadow: inset 0 1px 0 rgba(255, 250, 230, .8), 0 1px 3px rgba(120, 78, 20, .3);
-  color: #6b4a10;
-  text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
-  font-size: var(--fs-xs);
-  padding: 2px 10px;
-  min-width: 0;
-  flex: none;
-}
-.lot-meta-chip-owner { flex: 0 1 auto; }
-.lot-meta-chip .chip-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#tab-home .lot-meta-chip .chip-p {
-  width: 15px;
-  height: 15px;
-  font-size: 9.5px;
-  border-color: #b7791f;
-  background: linear-gradient(180deg, #ffdf96, #f0b429);
-  color: #5b3a0d;
-  text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
-}
-.lot-actions { margin-left: auto; }
-.lot-actions .lot-link { background: rgba(255, 252, 244, .92); box-shadow: 0 2px 8px rgba(64, 48, 20, .15); }
+#tab-home .lot-heading { display: none; }
 
 /* ---------- 黄金商圈悬浮组 ---------- */
 
@@ -3469,7 +3381,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 }
 #hotspot-banner {
   position: absolute;
-  top: 86px;
+  top: 14px;
   left: 10px;
   right: auto;
   z-index: 6;
@@ -3500,7 +3412,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   display: grid;
   position: absolute;
   right: calc(8px + env(safe-area-inset-right, 0px));
-  top: 122px;
+  top: 22px;
   z-index: 5;
   gap: 14px;
 }
@@ -3683,7 +3595,6 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 /* ---------- 底部导航：奶油 dock 条 ---------- */
 
 .bottom-nav { display: none; }
-.scene-hud { top: 122px; }
 .home-btn { display: none; }
 .bottom-nav {
   position: fixed;
@@ -4911,7 +4822,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 
 @media (prefers-reduced-motion: reduce) {
   .coin-float, .parking-bay.vacant, .hotspot-chip, #hotspot-banner .hotspot-chip,
-  #tab-home .lot-heading > div:first-child::after, .scene-hud.is-entering .hud-btn,
+  .scene-hud.is-entering .hud-btn,
   .tempt-card::after, .tempt-gain, .fleet-tempt-strip::after, .lot-car-tempt,
   .mute-btn.has-dot::after { animation: none !important; }
   * { transition-duration: .01ms !important; }

@@ -1,5 +1,5 @@
 import { escapeMarkup as esc } from './parking-scene.js';
-import { $, $$, isMobileUi, setTabBadge } from './ui-dom.js';
+import { $, $$, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
@@ -166,6 +166,28 @@ export function createLotsUi({
         (isMine ? '' : '<span class="lot-meta-chip lot-meta-chip-owner">👑 <span class="chip-text">' + esc(visited.name) + '</span></span>') +
         '<span class="lot-meta-chip"><i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length + '</span>' +
         (lockedCount ? '<span class="lot-meta-chip">🚧 ' + lockedCount + '</span>' : '');
+      // 顶栏身份条承载车场上下文（场景左上名牌已撤）：
+      // 拜访时头衔芯片切换为「拜访 · 车场名」并隐藏 P 芯片（好友托盘已有每家剩余空位金牌）；
+      // 自家显示图鉴头衔 + P 空位芯片
+      const stripTitle = document.getElementById('strip-title');
+      const stripP = document.getElementById('strip-p');
+      if (isMine) {
+        if (stripTitle) {
+          stripTitle.classList.remove('is-visiting');
+          stripTitle.textContent = state.me ? pokedexTitleOf(state.me, state.models, state.cars) : '';
+        }
+        if (stripP) {
+          stripP.innerHTML = '<i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length +
+            (lockedCount ? ' 🚧' + lockedCount : '');
+          stripP.classList.remove('hidden');
+        }
+      } else {
+        if (stripTitle) {
+          stripTitle.classList.add('is-visiting');
+          stripTitle.textContent = '拜访 ' + (visited.parkName || visited.name);
+        }
+        if (stripP) stripP.classList.add('hidden');
+      }
     } else {
       // PC：沿用 main 的标题与统计文案
       $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) +

@@ -1,10 +1,10 @@
-import { $, $$, isMobileUi } from './ui-dom.js';
+import { $, $$, isMobileUi, pokedexTitleOf } from './ui-dom.js';
 import { escapeMarkup as esc, type ParkingScene } from './parking-scene.js';
 import type { GameCar } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
 import type { CarModel } from './garage.js';
 import type { UiState } from './ui-state.js';
-import { CAP_MINUTES, MINUTE_MS, pokedexProgress } from './shared/economy.js';
+import { CAP_MINUTES, MINUTE_MS } from './shared/economy.js';
 import { styleCopy } from './garage.js';
 
 export function fmt(ts: number) {
@@ -106,10 +106,12 @@ export function createUiShell(
     if (stripAvatar) stripAvatar.textContent = [...nick][0] || '车';
     const stripTitle = document.getElementById('strip-title');
     if (stripTitle) {
-      const unlocked = new Set<string>(state.me.unlockedModels || []);
-      for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
-      const pdx = pokedexProgress(unlocked.size, state.models.length || 26, state.me.pokedexClaimed || []);
-      stripTitle.textContent = pdx.current?.title || '新玩家';
+      // 拜访好友时芯片显示拜访上下文（由 lots-ui.renderParkingLot 写入），此处不覆盖
+      const visiting = Boolean(state.activeLotOwnerId && state.activeLotOwnerId !== state.me.id);
+      if (!visiting) {
+        stripTitle.classList.remove('is-visiting');
+        stripTitle.textContent = pokedexTitleOf(state.me, state.models, state.cars);
+      }
     }
     const stripIncome = document.getElementById('strip-income');
     if (stripIncome) {
