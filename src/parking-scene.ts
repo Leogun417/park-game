@@ -64,9 +64,9 @@ interface SlotLayout {
 // 车场背景池：往这里加新图（同画风的手绘场景，3:2 比例）即可生效——
 // 每位车场主按 ID 哈希稳定分配一张，拜访不同朋友能看到不同院子。
 const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
-// 竖屏（手机全屏）专用背景池：bg1.webp（1:2 手绘俯视停车场，车位/豁口位置与 slotLayoutsPortrait 对应），
-// 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 白色描边），避免 cover 裁切错位。
-const PORTRAIT_BACKGROUNDS = ['/art/bg1.webp'] as const;
+// 竖屏（手机全屏）专用背景池：bg1-courtyard.jpg（1:2 手绘俯视庭院与质感沥青场地），
+// 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 道路漆面标线），避免 cover 裁切错位。
+const PORTRAIT_BACKGROUNDS = ['/art/bg1-courtyard.jpg'] as const;
 
 function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
   const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
@@ -341,7 +341,7 @@ export class ParkingScene {
         style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
         <span class="parking-bay-number">${isPrime ? '👑' : ''}${number}</span>
-        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !car && !cone ? `<span class="bay-status is-prime" aria-hidden="true">${primeLabel}</span>` : '')}
+        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !cone ? `<span class="bay-status is-prime" aria-hidden="true">${primeLabel}</span>` : '')}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
           `<span class="bay-owner" aria-hidden="true">${escapeMarkup(car.ownerNickname)}</span>`
           : cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`

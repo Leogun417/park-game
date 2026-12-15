@@ -177,8 +177,13 @@
     <!-- 移动端玩家身份条：头像 + 昵称 + 图鉴头衔 + 在途收益（点收益回车库）；PC 隐藏 -->
     <div class="player-strip m-only">
       <span class="strip-avatar" id="strip-avatar" aria-hidden="true"></span>
-      <span class="strip-id"><b id="strip-nick"></b><small class="strip-title" id="strip-title"></small></span>
-      <span class="strip-p hidden" id="strip-p" aria-label="空位情况"></span>
+      <span class="strip-id">
+        <b id="strip-nick"></b>
+        <span class="strip-meta">
+          <small class="strip-title" id="strip-title"></small>
+          <span class="strip-p hidden" id="strip-p" aria-label="空位情况"></span>
+        </span>
+      </span>
       <button type="button" class="strip-income" data-sheet-source="#home-cars" data-sheet-title="我的车辆" title="查看我的车辆与在途收益">
         <svg class="icon" aria-hidden="true"><use href="#i-coin"/></svg>
         <span>在途 <b id="strip-income">0</b></span>

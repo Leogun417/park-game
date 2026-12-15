@@ -77,6 +77,7 @@ export function createLotsUi({
   }
 
   function openParkingLot(ownerId: string) {
+    document.querySelector('#hotspot-banner details.hotspot-fold')?.removeAttribute('open');
     const animateThumbnail = state.currentTab === 'home' && !$('#friend-carousel').classList.contains('hidden') &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches;
     state.activeLotOwnerId = ownerId;
@@ -87,34 +88,60 @@ export function createLotsUi({
   }
 
   function renderHotspotBanners() {
-    // 移动端：轻量悬浮组，车场 chip 一个一行，金光特效自带「黄金商圈」语义；
-    // 说明收进第一个框角上的「?」（问号是 chip 的兄弟节点，点它不会触发拜访）
+    // 移动端主场景：左上角紧凑折叠胶囊，点击展开两家完整名称直达；朋友抽屉内默认展开两行完整展示
     const hintBody = '<span class="hint-body">今日黄金商圈（每日 08:00 刷新）：在这两家车场停车收益 <b>' +
       HOTSPOT_MULTIPLIER + '×</b>，位子先到先得！</span>';
-    const html = !state.hotspots.length
+    const mobileListHtml = state.hotspots.map(h => {
+      const isMe = state.me && h.id === state.me.id;
+      const label = h.displayParkName + (isMe ? '（我家）' : '');
+      return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' +
+        '<span class="hotspot-chip-name">' + esc(label) + '</span>' +
+        '<span class="hotspot-chip-go" aria-hidden="true">›</span></button>';
+    }).join('');
+    const pcHtml = !state.hotspots.length
+      ? ''
+      : '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× · 每日 08:00 刷新）</strong>' +
+        state.hotspots.map(h => {
+          const isMe = state.me && h.id === state.me.id;
+          const label = h.displayParkName + (isMe ? '（我家）' : '');
+          return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
+        }).join('');
+    const sceneHtml = !state.hotspots.length
       ? ''
       : isMobileUi()
-        ? state.hotspots.map((h, i) => {
-        const isMe = state.me && h.id === state.me.id;
-        const label = h.displayParkName + (isMe ? '（我家）' : '');
-        const q = i === 0
-          ? '<button type="button" class="hint-toggle hotspot-q" aria-expanded="false" aria-label="黄金商圈说明">?</button>' + hintBody
-          : '';
-        return '<span class="hotspot-item' + (i === 0 ? ' hint-fold' : '') + '">' + q +
-          '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button></span>';
-        }).join('')
-        // PC：沿用 main 的「标题 + chips」横幅
-        : '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× · 每日 08:00 刷新）</strong>' +
-          state.hotspots.map(h => {
-            const isMe = state.me && h.id === state.me.id;
-            const label = h.displayParkName + (isMe ? '（我家）' : '');
-            return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
-          }).join('');
-    for (const id of ['#hotspot-banner', '#friends-hotspot-banner']) {
+        ? '<details class="hotspot-fold">' +
+            '<summary class="hotspot-fold-trigger">' +
+              '<span>🔥 黄金商圈</span>' +
+              '<span class="hotspot-dock-mult">' + HOTSPOT_MULTIPLIER + '×</span>' +
+              '<span class="hotspot-fold-arrow" aria-hidden="true">▾</span>' +
+            '</summary>' +
+            '<div class="hotspot-fold-panel">' +
+              '<div class="hotspot-fold-sub">每日 08:00 刷新 · 点击直达车场</div>' +
+              '<div class="hotspot-dock-list">' + mobileListHtml + '</div>' +
+            '</div>' +
+          '</details>'
+        : pcHtml;
+    const drawerHtml = !state.hotspots.length
+      ? ''
+      : isMobileUi()
+        ? '<div class="hotspot-dock">' +
+            '<div class="hotspot-dock-head">' +
+              '<span class="hotspot-dock-title">🔥 今日黄金商圈</span>' +
+              '<span class="hotspot-dock-mult">' + HOTSPOT_MULTIPLIER + '× 收益</span>' +
+              '<span class="hint-fold hotspot-dock-q"><button type="button" class="hint-toggle hotspot-q" aria-expanded="false" aria-label="黄金商圈说明">?</button>' + hintBody + '</span>' +
+            '</div>' +
+            '<div class="hotspot-dock-list">' + mobileListHtml + '</div>' +
+          '</div>'
+        : pcHtml;
+    const targets: Array<[string, string]> = [
+      ['#hotspot-banner', sceneHtml],
+      ['#friends-hotspot-banner', drawerHtml]
+    ];
+    for (const [id, content] of targets) {
       const el = $(id);
       if (!el) continue;
-      el.innerHTML = html;
-      el.classList.toggle('hidden', !html);
+      el.innerHTML = content;
+      el.classList.toggle('hidden', !content);
     }
   }
 

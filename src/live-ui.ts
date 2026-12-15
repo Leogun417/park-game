@@ -56,7 +56,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
       }
       if (d.lotOwnerId !== state.me.id && d.carOwnerId !== state.me.id) return;
     } else if (d.type === 'income') {
-      toast('停车收益挂账 +' + d.amount + ' 金币（回车库时结算）');
+      // 定时挂账收益静默刷新数据即可，不再弹出底部提示气泡
     } else if (d.type === 'report-reward') {
       const myUser = state.me.username || state.me.nickname;
       (d.list || []).forEach(w => {
