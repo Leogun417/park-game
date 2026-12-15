@@ -72,9 +72,9 @@ test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
   const s1 = await request('shop', a.token);
   assert.equal(s1.economyIndex, 16000);
   const insure1 = s1.items.find(i => i.id === 'insure');
-  assert.equal(insure1.price, 4000); // 16000 * 0.25
+  assert.equal(insure1.price, 2200); // 16000 * 0.14
   const shield1 = s1.items.find(i => i.id === 'shield');
-  assert.equal(shield1.price, 12000); // 16000 * 0.75
+  assert.equal(shield1.price, 6700); // 16000 * 0.42
 
   // 买 1 辆 m20：当日基准锁定不变，次日零点后才重算提升 E_fleet
   await request('cars/buy', a.token, { modelId: 'm20' });
@@ -385,15 +385,15 @@ test('相同价格的稳健、均衡和激进车共享商店报价、实付价�
     assert.equal(shop.economyIndex, 36100);
     assert.equal(shop.coneUnlockFee, 1800);
     assert.deepEqual(Object.fromEntries(shop.items.map(i => [i.id, i.price])),
-      { insure: 9000, shield: 27100, bounty: 3600, cone: 5400 });
+      { insure: 5100, shield: 15200, bounty: 2900, cone: 2900 });
   }
   const balance = (await request('me', a.token)).player.coins;
   const purchase = await request('shop/buy', a.token, { itemId: 'bounty' });
-  assert.equal(purchase.price, 3600);
-  assert.equal((await request('me', a.token)).player.coins, balance - 3600);
+  assert.equal(purchase.price, 2900);
+  assert.equal((await request('me', a.token)).player.coins, balance - 2900);
   assert.equal((await request('shop', a.token)).items.find(i => i.id === 'bounty').qty, 1);
   const ledger = (await request('ledger', a.token)).list;
-  assert.equal(ledger.find(row => row.type === 'BUY_ITEM').amount, -3600);
+  assert.equal(ledger.find(row => row.type === 'BUY_ITEM').amount, -2900);
 });
 
 test('购买道具在扣款时按已扩容的名额选取最高基础满产，卖车后按实际辆数报价', async t => {
@@ -408,8 +408,8 @@ test('购买道具在扣款时按已扩容的名额选取最高基础满产，�
     request('me/expand-fleet', a.token, {})
   ]);
   assert.equal((await request('shop', a.token)).economyIndex, 36700);
-  assert.equal(purchase.price, 9200);
-  assert.equal(purchase.coins, expanded.coins - 9200);
+  assert.equal(purchase.price, 5100);
+  assert.equal(purchase.coins, expanded.coins - 5100);
   // 跨日后按扩容后的 3 车名额重算基准
   db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   assert.equal((await request('shop', a.token)).economyIndex, 29800);
@@ -419,7 +419,7 @@ test('购买道具在扣款时按已扩容的名额选取最高基础满产，�
   // 再次跨日后按实际剩余辆数重算基准
   db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   assert.equal((await request('shop', a.token)).economyIndex, 26000);
-  assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 6500);
+  assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 3600);
 });
 
 test('拆锥按最新名额核价，并保留另一终端已经支付的扩容费', async t => {
@@ -473,13 +473,13 @@ test('随手拍先买先用，补购不改旧单购价', async t => {
   const bag = async () => (await request('shop', c.token)).items.find(i => i.id === 'bounty');
   for (const p of [a, c]) await request('admin/players/' + p.player.id + '/adjust', adminToken, { amount: 3000000 });
   await request('cars/buy', c.token, { modelId: 'm16' });
-  assert.equal((await request('shop/buy', c.token, { itemId: 'bounty' })).price, 2000);
+  assert.equal((await request('shop/buy', c.token, { itemId: 'bounty' })).price, 1600);
   db.run("UPDATE shop_purchases SET periodKey = 'D:2020-01-01'");
   for (const modelId of ['m03', 'm22']) await request('cars/buy', c.token, { modelId });
   db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", c.player.id);
-  assert.equal((await request('shop/buy', c.token, { itemId: 'bounty' })).price, 4000);
+  assert.equal((await request('shop/buy', c.token, { itemId: 'bounty' })).price, 3200);
   assert.equal((await bag()).qty, 2);
-  assert.equal((await bag()).nextPaidPrice, 2000);
+  assert.equal((await bag()).nextPaidPrice, 1600);
 
   await request('cars/buy', a.token, { modelId: 'm26' });
   const car = (await request('cars', a.token)).cars.find(c => c.modelId === 'm26');
@@ -487,14 +487,14 @@ test('随手拍先买先用，补购不改旧单购价', async t => {
   const use = { itemId: 'bounty', targetId: slot.id };
   const wallet = async () => (await request('me', c.token)).player.coins;
   const before = await wallet();
-  for (const fee of [6000, 12000]) {
+  for (const fee of [4800, 9600]) {
     db.run('DELETE FROM lot_cooldowns');
     await request('park', a.token, { carId: car.id, slotId: slot.id });
     const quote = async () => (await request('slots', c.token)).slots.find(s => s.id === slot.id).car.ticketPenalty;
     const early = Date.now() - 419 * 60000;
     db.run('UPDATE cars SET parkedAt=?, lastSettleAt=? WHERE id=?', early, early, car.id);
     const preview = await quote();
-    assert.equal(preview.bounty.feeCap, fee === 6000 ? 2400 : 4800);
+    assert.equal(preview.bounty.feeCap, fee === 4800 ? 1920 : 3840);
     assert.equal(preview.bounty.informantFee, preview.bounty.feeCap);
     assert.equal(preview.bounty.poolCredit, 0);
     const start = Date.now() - 420 * 60000;
@@ -504,27 +504,27 @@ test('随手拍先买先用，补购不改旧单购价', async t => {
     const big = await quote();
     assert.equal(big.bounty.feeCap, fee);
     assert.ok(big.bounty.poolCredit > 0);
-    if (fee === 6000) {
+    if (fee === 4800) {
       await request('items/use', c.token, { ...use, parkingId: 'stale' }, 409);
       db.run("CREATE TRIGGER abort_report BEFORE INSERT ON reports BEGIN SELECT RAISE(ABORT, 'test'); END");
       await request('items/use', c.token, use, 500);
       db.run('DROP TRIGGER abort_report');
       assert.equal(await wallet(), before);
       assert.equal((await bag()).qty, 2);
-      assert.equal((await bag()).nextPaidPrice, 2000);
+      assert.equal((await bag()).nextPaidPrice, 1600);
     }
     const res = await request('items/use', c.token, use);
     assert.equal(res.informantFee, fee);
     assert.equal(res.poolCredit, big.bounty.poolCredit);
     assert.equal(res.poolBasis, big.bounty.poolBasis);
-    assert.equal((await bag()).nextPaidPrice, fee === 6000 ? 4000 : 0);
+    assert.equal((await bag()).nextPaidPrice, fee === 4800 ? 3200 : 0);
   }
   assert.equal((await bag()).qty, 0);
-  assert.equal(await wallet(), before + 18000);
+  assert.equal(await wallet(), before + 14400);
   const rank = await request('leaderboard', c.token);
   assert.ok(rank.todayPool > 0);
   vm.runInContext('settleReportRewards(Date.now() + 86400000)', ctx);
-  assert.equal(await wallet(), before + 18000 + Math.floor(rank.todayPool / 2));
+  assert.equal(await wallet(), before + 14400 + Math.floor(rank.todayPool / 2));
 });
 
 test('旧随手拍升级，重启补购后先消耗旧单，暗盾仍扣单', async t => {
@@ -553,17 +553,17 @@ test('旧随手拍升级，重启补购后先消耗旧单，暗盾仍扣单', as
   assert.ok(result.consolation > 0);
   await request('items/use', c.token, use, 409);
   assert.equal((await bag()).qty, 1);
-  assert.equal((await bag()).nextPaidPrice, 1600);
+  assert.equal((await bag()).nextPaidPrice, 1300);
 });
 
-test('低调位稳健车停 373 分钟仍为早报，晨间实扣 11532，线人费 4036，无分红', async t => {
+test('低调位稳健车停 373 分钟仍为早报，晨间实扣 11532，线人费按 1.2× 购价封顶，无分红', async t => {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-11T08:25:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   db.run("UPDATE cars SET modelId='m04' WHERE playerId=?", c.player.id);
   db.run("UPDATE cars SET modelId='m23' WHERE playerId=?", a.player.id);
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 50000 });
   const buy = await request('shop/buy', c.token, { itemId: 'bounty' });
-  assert.equal(buy.price, 3600);
+  assert.equal(buy.price, 2900);
   const car = (await request('cars', a.token)).cars[0];
   const slot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 1);
   await request('park', a.token, { carId: car.id, slotId: slot.id });
@@ -571,12 +571,12 @@ test('低调位稳健车停 373 分钟仍为早报，晨间实扣 11532，线人
   db.run('UPDATE cars SET parkedAt=?, lastSettleAt=?, factor=10000 WHERE id=?', start, start, car.id);
   const result = await request('items/use', c.token, { itemId: 'bounty', targetId: slot.id });
   assert.equal(result.fine, 11532);
-  assert.equal(result.informantFee, 4036);
+  assert.equal(result.informantFee, 3480);
   assert.equal(result.isBigFish, false);
   assert.equal(result.poolCredit, 0);
-  assert.equal((await request('me', c.token)).player.coins, buy.coins + 4036);
+  assert.equal((await request('me', c.token)).player.coins, buy.coins + 3480);
   const rank = await request('leaderboard', c.token);
-  assert.equal(rank.todayPoolSummary.added, 4035);
+  assert.equal(rank.todayPoolSummary.added, 4592);
   assert.equal(rank.todayReports[0].reward, 0);
 });
 
