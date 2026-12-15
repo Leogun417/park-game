@@ -1,4 +1,4 @@
-import { $, $$, errorMessage, formField } from './ui-dom.js';
+import { $, $$, errorMessage, formField, isMobileUi } from './ui-dom.js';
 import { escapeMarkup as esc } from './parking-scene.js';
 import type { UiServices } from './ui-services.js';
 
@@ -97,6 +97,66 @@ export function createAccountUi({
     const uname = state.me.username || state.me.nickname;
     const wxNotifyOff = state.me.wxNotifyOff || [];
     const canRename = state.me.canChangeUsername ?? !(state.me.usernameChanged >= 1);
+    if (!isMobileUi()) {
+      // PC：沿用 main 的堆叠卡片设置页（控件 id 与事件绑定保持不变）
+      const pcRenameBlock = canRename
+        ? '<div class="sub">当前登录用户名：<b>' + esc(uname) + '</b>（新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变）</div>' +
+          '<div class="actions"><input id="new-username" class="inline-input wide" maxlength="12" placeholder="输入新用户名（1–12字）" value="' + esc(uname) + '">' +
+          '<button class="btn primary" id="btn-change-username">修改用户名 (仅1次)</button></div>'
+        : '<div class="sub">登录用户名（已使用改名机会，如需再改请联系管理员）：<b>' + esc(uname) + '</b></div>';
+      const pcNotifyChecks = WX_NOTIFY_TYPES.map(t =>
+        '<label style="display:inline-flex;align-items:center;gap:4px;margin:4px 10px 4px 0;white-space:nowrap">' +
+        '<input type="checkbox" class="wx-type-check" data-wxtype="' + t.key + '"' +
+        (wxNotifyOff.includes(t.key) ? '' : ' checked') + '>' + t.label + '</label>').join('');
+      $('#tab-settings').innerHTML =
+        '<h2>设置</h2><div class="card" style="max-width:460px">' +
+        '<div class="title">登录用户名（身份标识）</div>' +
+        pcRenameBlock +
+        '</div>' +
+        '<div class="card" style="max-width:460px;margin-top:12px">' +
+        '<div class="title">停车场名称</div>' +
+        '<div class="sub">可随时修改（最多 16 字，留空恢复默认“' + esc(uname) + '的停车场”）</div>' +
+        '<div class="actions"><input id="new-park-name" class="inline-input wide" maxlength="16" placeholder="' + esc(uname) + '的停车场" value="' + esc(state.me.parkName || '') + '">' +
+        '<button class="btn primary" id="btn-park-name">保存</button></div>' +
+        '</div>' +
+        '<div class="card" style="max-width:460px;margin-top:12px">' +
+        '<div class="title">修改登录 PIN</div>' +
+        '<div class="sub">输入当前 4 位 PIN 并设置新 PIN</div>' +
+        '<form id="form-change-pin" class="settings-pin-form">' +
+        '<input name="oldPin" type="password" inputmode="numeric" maxlength="4" placeholder="当前 PIN" required>' +
+        '<input name="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="新 4 位 PIN" required>' +
+        '<input name="confirmPin" type="password" inputmode="numeric" maxlength="4" placeholder="确认新 PIN" required>' +
+        '<button class="btn primary" type="submit">更新 PIN</button></form></div>' +
+        '<div class="card" style="max-width:460px;margin-top:12px">' +
+        '<div class="title">微信通知 <span class="badge ' + (state.me.wxBound ? 'idle">已绑定 ✓' : 'warn">未绑定') + '</span></div>' +
+        '<div class="sub" id="settings-wx-state">' +
+        (state.me.wxBound
+          ? '当前：<b>已绑定</b>微信。被贴条、被举报、空位被锁、举报分红会通过公众号私信提醒。'
+          : '绑定后，被贴条、被举报、空位被锁、举报分红会通过公众号（房主的测试号）私信提醒到微信。') + '</div>' +
+        '<div class="sub" style="margin-top:10px">提醒类型（勾选 = 接收）</div>' +
+        '<div>' + pcNotifyChecks + '</div>' +
+        '<div class="actions">' +
+        '<button type="button" class="btn primary" id="btn-wechat-bind">' + (state.me.wxBound ? '重新绑定' : '绑定微信') + '</button>' +
+        (state.me.wxBound ? '<button type="button" class="btn" id="btn-wechat-unbind">解绑</button>' : '') +
+        '<button type="button" class="btn" id="btn-wechat-prefs">保存提醒偏好</button>' +
+        '</div></div>' +
+        '<div class="card" style="max-width:460px;margin-top:12px">' +
+        '<div class="title">音效设置</div>' +
+        '<div class="sub" id="settings-mute-state">' +
+        (state.muted ? '当前：已静音（点击开启进出场提示音）' : '当前：已开启（停车与离场播放提示音）') + '</div>' +
+        '<div class="actions"><button type="button" class="btn" id="btn-toggle-mute">' +
+        (state.muted ? '开启音效' : '关闭音效') + '</button></div></div>' +
+        '<div class="card" style="max-width:460px;margin-top:12px">' +
+        '<div class="title">玩法教学与更新公告</div>' +
+        '<div class="sub">' + (state.announcementState?.latest ? '当前版本 v' + esc(state.announcementState.latest.version) + ' · ' + esc(state.announcementState.latest.date) + ' · 随时重温新手教程与版本变动' : '随时查看新手玩法教学与最新更新内容') + '</div>' +
+        '<div class="actions"><button type="button" class="btn primary" id="btn-view-guide">📖 玩法教学</button>' +
+        '<button type="button" class="btn" id="btn-view-announcement">📜 更新公告</button></div></div>' +
+        (state.adminToken ? '<div class="card" style="max-width:460px;margin-top:12px"><div class="title">管理台</div>' +
+          '<div class="sub">生成邀请码、批量管理、赠送车辆</div>' +
+          '<div class="actions"><button class="btn" id="btn-open-admin">进入管理台</button></div></div>' : '');
+      return;
+    }
+    // 移动端：分类页签 + 面板，一次只看一类，避免全部堆一屏
     const renameBlock = canRename
       ? '<div class="sub">新版开放 <b>1 次</b>自助改名机会，修改后登录用新用户名，原 4 位 PIN 不变。</div>' +
         '<div class="actions"><input id="new-username" class="inline-input wide" maxlength="12" placeholder="输入新用户名（1–12字）" value="' + esc(uname) + '">' +

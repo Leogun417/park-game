@@ -1,4 +1,4 @@
-import { $, $$ } from './ui-dom.js';
+import { $, $$, isMobileUi } from './ui-dom.js';
 import { escapeMarkup as esc, type ParkingScene } from './parking-scene.js';
 import type { GameCar } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
@@ -39,9 +39,6 @@ export function fmtDuration(ms: number) {
   const m = totalMin % 60;
   return h ? (h + ' 小时 ' + (m ? m + ' 分钟' : '')) : (m + ' 分钟');
 }
-
-// 移动端（≤700px）：场景即主页，其他页面以游戏弹窗面板展示（QQ 农场式）
-const isMobileUi = () => matchMedia('(max-width: 700px)').matches;
 
 const TAB_TITLES: Record<string, string> = {
   friends: '朋友列表', garage: '我的车库', market: '商店',
@@ -143,10 +140,11 @@ export function createUiShell(
     SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
   }
 
-  // 长提示折叠：.hint / .sub 超过一定长度就收进一个「?」圆钮，点击弹出说明
+  // 长提示折叠：.hint / .sub 超过一定长度就收进一个「?」圆钮，点击弹出说明。
+  // 仅移动端启用——PC 沿用 main 的完整展开提示
   const HINT_MIN_CHARS = 26;
   function enhanceHints(root: ParentNode) {
-    if (!root || !root.querySelectorAll) return;
+    if (!isMobileUi() || !root || !root.querySelectorAll) return;
     root.querySelectorAll('.hint, .sub').forEach(el => {
       const holder = el as HTMLElement;
       if (holder.dataset.hintReady || holder.closest('button, th')) return;

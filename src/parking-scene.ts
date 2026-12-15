@@ -1,4 +1,5 @@
 import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds, safeParkMinutes, slotMultiplier } from './shared/economy.js';
+import { isMobileUi } from './ui-dom.js';
 
 export interface VehicleModel {
   name: string;
@@ -209,6 +210,7 @@ export class ParkingScene {
           <span class="ground-arrow">‹</span>
         </div>
         <div class="parking-bays"></div>
+        <span class="parking-gate" aria-hidden="true">出入口</span>
       </div>
       <div class="parking-details"></div>`;
     this.stage = root.querySelector<HTMLElement>('.parking-stage')!;
@@ -233,11 +235,13 @@ export class ParkingScene {
     }
   }
 
-  // 竖屏时车位窄高比切换（车位坐标见 slotLayoutsPortrait）
+  // 方向跟随视口断点（与样式断点一致）：移动端竖屏布局，PC 沿用 main 的横屏 3:2 场景；
+  // 出入口牌位置（--gate-y）随布局切换（车位坐标见 slotLayouts / slotLayoutsPortrait）
   private applyOrientation(): void {
-    const orient = this.stage.clientHeight > this.stage.clientWidth ? 'portrait' : 'landscape';
+    const orient = isMobileUi() ? 'portrait' : 'landscape';
     this.orient = orient;
     this.stage.dataset.orient = orient;
+    this.stage.style.setProperty('--gate-y', (orient === 'portrait' ? gatePortrait[1] : gateLandscape[1]) + '%');
   }
 
   private layouts() {
@@ -357,6 +361,19 @@ export class ParkingScene {
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
           : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
       const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
+      if (!isMobileUi()) {
+        // PC：沿用 main 的文字行详情（序号 + 状态徽标 + 名称 + 信息 + 动作）
+        const tag = slotTag(slot);
+        const slotBadge = isPrime
+          ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>`
+          : '<span class="slot-tag is-quiet">🌿低调位</span>';
+        return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
+        <span class="detail-index">${slot.index + 1}号位 ${slotBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
+        <span class="detail-name">${subject}</span><small>${info}</small>
+        <span class="detail-action">${action} <span aria-hidden="true">↗</span></span>
+      </button>`;
+      }
+      // 移动端：缩略图卡片式详情
       const art = car
         ? vehicleImage(car.model, 'detail-car-art', true)
         : `<span class="detail-art-mark" aria-hidden="true">${cone ? '🚧' : isPrime ? '👑' : 'P'}</span>`;

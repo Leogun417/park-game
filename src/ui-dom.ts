@@ -6,6 +6,10 @@ export function $$<Node extends HTMLElement = HTMLElement>(selector: string): No
   return Array.from(document.querySelectorAll<Node>(selector));
 }
 
+// 移动端（≤700px）：场景即主页，其他页面以游戏弹窗面板展示（QQ 农场式）。
+// 与 style.css 的视口断点保持一致：PC（>700px）沿用 main 分支的经典布局与样式。
+export const isMobileUi = () => matchMedia('(max-width: 700px)').matches;
+
 // Tab 角标：顶部 tabs 与移动端底部导航上的同名徽标一起更新
 export function setTabBadge(tab: string, count: number) {
   document.querySelectorAll<HTMLElement>('[data-tab-badge="' + tab + '"]').forEach(el => {

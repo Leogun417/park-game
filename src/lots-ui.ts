@@ -1,5 +1,5 @@
 import { escapeMarkup as esc } from './parking-scene.js';
-import { $, $$, setTabBadge } from './ui-dom.js';
+import { $, $$, isMobileUi, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
@@ -69,6 +69,13 @@ export function createLotsUi({
     return state.slots.filter(s => s.ownerId === ownerId).sort((a, b) => a.index - b.index);
   }
 
+  // PC（main 布局）的车位统计文案；移动端名牌用 chip 呈现同一数据
+  function lotCount(list: GameSlot[]) {
+    const locked = list.filter(s => !s.car && s.cone).length;
+    const free = list.filter(s => !s.car && !s.cone).length;
+    return free + ' 个空位 / ' + list.length + ' 个车位' + (locked ? '（' + locked + ' 个施工锁）' : '');
+  }
+
   function openParkingLot(ownerId: string) {
     const animateThumbnail = state.currentTab === 'home' && !$('#friend-carousel').classList.contains('hidden') &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -80,12 +87,14 @@ export function createLotsUi({
   }
 
   function renderHotspotBanners() {
-    // 轻量悬浮组：车场 chip 一个一行，金光特效自带「黄金商圈」语义；
+    // 移动端：轻量悬浮组，车场 chip 一个一行，金光特效自带「黄金商圈」语义；
     // 说明收进第一个框角上的「?」（问号是 chip 的兄弟节点，点它不会触发拜访）
     const hintBody = '<span class="hint-body">今日黄金商圈（每日 08:00 刷新）：在这两家车场停车收益 <b>' +
       HOTSPOT_MULTIPLIER + '×</b>，位子先到先得！</span>';
-    const html = state.hotspots.length
-      ? state.hotspots.map((h, i) => {
+    const html = !state.hotspots.length
+      ? ''
+      : isMobileUi()
+        ? state.hotspots.map((h, i) => {
         const isMe = state.me && h.id === state.me.id;
         const label = h.displayParkName + (isMe ? '（我家）' : '');
         const q = i === 0
@@ -93,8 +102,14 @@ export function createLotsUi({
           : '';
         return '<span class="hotspot-item' + (i === 0 ? ' hint-fold' : '') + '">' + q +
           '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button></span>';
-      }).join('')
-      : '';
+        }).join('')
+        // PC：沿用 main 的「标题 + chips」横幅
+        : '<strong>🔥 今日黄金商圈（' + HOTSPOT_MULTIPLIER + '× · 每日 08:00 刷新）</strong>' +
+          state.hotspots.map(h => {
+            const isMe = state.me && h.id === state.me.id;
+            const label = h.displayParkName + (isMe ? '（我家）' : '');
+            return '<button type="button" class="hotspot-chip" data-visit-player="' + esc(h.id) + '">' + esc(label) + '</button>';
+          }).join('');
     for (const id of ['#hotspot-banner', '#friends-hotspot-banner']) {
       const el = $(id);
       if (!el) continue;
@@ -138,18 +153,25 @@ export function createLotsUi({
     const avatarEl = document.getElementById('lot-avatar');
     if (avatarEl) avatarEl.textContent = [...(visited ? visited.name : me.username)][0] || '';
     const isLotHot = state.hotspots.some(h => h.id === state.activeLotOwnerId);
-    // 名牌标题：不自动拼「的停车场」后缀（有停车库名用停车库名，否则直接显示名字）；
-    // 名字固定宽度，超长省略号截断，商圈倍率独立小标不参与截断
-    const titleText = isMine ? myTitle : (visited.parkName || visited.name);
-    $('#lot-title').innerHTML = '<span class="lot-name-text">' + esc(titleText) + '</span>' +
-      (isLotHot ? '<span class="lot-hot-tag">🔥' + HOTSPOT_MULTIPLIER + '×</span>' : '');
-    // 信息 chip 化：图标 + 数字，少文字
-    const lockedCount = shown.filter(s => !s.car && s.cone).length;
-    const freeCount = shown.filter(s => !s.car && !s.cone).length;
-    $('#lot-count').innerHTML =
-      (isMine ? '' : '<span class="lot-meta-chip lot-meta-chip-owner">👑 <span class="chip-text">' + esc(visited.name) + '</span></span>') +
-      '<span class="lot-meta-chip"><i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length + '</span>' +
-      (lockedCount ? '<span class="lot-meta-chip">🚧 ' + lockedCount + '</span>' : '');
+    if (isMobileUi()) {
+      // 移动端名牌：不自动拼「的停车场」后缀（有停车库名用停车库名，否则直接显示名字）；
+      // 名字固定宽度，超长省略号截断，商圈倍率独立小标不参与截断
+      const titleText = isMine ? myTitle : (visited.parkName || visited.name);
+      $('#lot-title').innerHTML = '<span class="lot-name-text">' + esc(titleText) + '</span>' +
+        (isLotHot ? '<span class="lot-hot-tag">🔥' + HOTSPOT_MULTIPLIER + '×</span>' : '');
+      // 信息 chip 化：图标 + 数字，少文字
+      const lockedCount = shown.filter(s => !s.car && s.cone).length;
+      const freeCount = shown.filter(s => !s.car && !s.cone).length;
+      $('#lot-count').innerHTML =
+        (isMine ? '' : '<span class="lot-meta-chip lot-meta-chip-owner">👑 <span class="chip-text">' + esc(visited.name) + '</span></span>') +
+        '<span class="lot-meta-chip"><i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length + '</span>' +
+        (lockedCount ? '<span class="lot-meta-chip">🚧 ' + lockedCount + '</span>' : '');
+    } else {
+      // PC：沿用 main 的标题与统计文案
+      $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) +
+        (isLotHot ? ' 🔥' + HOTSPOT_MULTIPLIER + '×' : '');
+      $('#lot-count').textContent = (isMine ? '' : '车场主：' + visited.name + ' · ') + lotCount(shown);
+    }
     $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
     $<HTMLButtonElement>('#lot-next-smart').disabled = !friends.length;
     const backBtn = $('#lot-back');
@@ -193,8 +215,17 @@ export function createLotsUi({
   function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {
     const carousel = $('#friend-carousel');
     const visiting = activeIndex >= 0;
+    // 场景左右箭头：PC 拜访好友时的切换控件（移动端由样式隐藏，改用底部好友托盘）
+    $('#lot-scene-arrows').classList.toggle('hidden', !visiting);
     carousel.classList.toggle('hidden', !visiting);
     if (!visiting) return;
+
+    const previous = $<HTMLButtonElement>('#lot-previous');
+    const next = $<HTMLButtonElement>('#lot-next');
+    previous.dataset.friendId = friends[activeIndex - 1]?.id ?? '';
+    next.dataset.friendId = friends[activeIndex + 1]?.id ?? '';
+    previous.disabled = !previous.dataset.friendId;
+    next.disabled = !next.dataset.friendId;
 
     const orderChanged = carousel.childElementCount !== friends.length ||
       friends.some((friend, index) => (carousel.children[index] as HTMLElement).dataset.friendId !== friend.id);

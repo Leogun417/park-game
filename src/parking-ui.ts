@@ -1,5 +1,6 @@
 import { VALET_HOURS, VALET_LIMIT, valetClock, valetTime, valetFee } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
+import { isMobileUi } from './ui-dom.js';
 import { tempCarBadge, type CarModel } from './garage.js';
 import type { createGameApi, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
@@ -780,7 +781,7 @@ export function createParkingUi({
     openModal('🚧 车位施工锁定中',
       '<p class="parking-target">' + esc(slotLabel(slot)) + '</p>' +
       '<p style="margin:12px 0 4px"><strong>' + nickAction(cone.ownerId, cone.byUsername) + '</strong> 留下施工牌匾：</p>' +
-      '<div class="card" style="background:#fdf3dc;border-color:#dfa63e"><b>「' + esc(cone.message) + '」</b></div>' +
+      '<div class="card" style="background:' + (isMobileUi() ? '#fdf3dc;border-color:#dfa63e' : '#fff7e6;border-color:#f59e0b') + '"><b>「' + esc(cone.message) + '」</b></div>' +
       '<p class="vehicle-status-note" style="margin-top:10px">距自动解除还剩约 ' + fmtDuration(leftMs) + '</p>' +
       (isHost
         ? '<footer class="parking-dialog-footer">' +
