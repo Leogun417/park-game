@@ -242,7 +242,8 @@ export function createLotsUi({
     $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
     $<HTMLButtonElement>('#lot-next-smart').disabled = !friends.length;
     const backBtn = $('#lot-back');
-    if (backBtn) {
+    const mobileBackBtn = document.getElementById('lot-back-mobile');
+    if (backBtn || mobileBackBtn) {
       while (state.lotBackStack.length) {
         const top = state.lotBackStack[state.lotBackStack.length - 1];
         const valid = top !== state.activeLotOwnerId && (top === me.id || friends.some(f => f.id === top));
@@ -254,10 +255,12 @@ export function createLotsUi({
         const prevFriend = friends.find(f => f.id === prevId);
         const rawName = prevId === me.id ? '我家' : (prevFriend?.name || '上一家');
         const shortName = rawName.length > 6 ? rawName.slice(0, 6) + '…' : rawName;
-        backBtn.textContent = '← 返回 ' + shortName;
-        backBtn.classList.remove('hidden');
+        const label = '← 返回 ' + shortName;
+        if (backBtn) { backBtn.textContent = label; backBtn.classList.remove('hidden'); }
+        if (mobileBackBtn) { mobileBackBtn.textContent = label; mobileBackBtn.classList.remove('hidden'); }
       } else {
-        backBtn.classList.add('hidden');
+        backBtn?.classList.add('hidden');
+        mobileBackBtn?.classList.add('hidden');
       }
     }
     $('#lot-messages').classList.toggle('hidden', !isMine);
@@ -468,8 +471,15 @@ export function createLotsUi({
   }
 
   const clicks = [
+    { selector: '#lot-back-mobile', run: () => {
+        const prevId = state.lotBackStack.pop();
+        if (!prevId) return;
+        openParkingLot(prevId);
+        scheduleRefresh();
+    } },
     { selector: '#go-home-btn', run: () => {
         if (!state.me) return;
+        state.lotBackStack = [];
         openParkingLot(state.me.id);
         scheduleRefresh();
 
