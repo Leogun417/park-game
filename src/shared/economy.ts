@@ -17,7 +17,7 @@ export const TICKET_EXTRA_SHARE = 0.15;
 export const STYLE_INCOME_CURVES = {
   S: { linear: 0.88, quadratic: 0.12 },
   B: { linear: 0.88, quadratic: 0.12 },
-  A: { linear: 0.45, quadratic: 0.55 }
+  A: { linear: 0.25, quadratic: 0.75 }
 } as const;
 export const FINE_CURVE = { linear: 0.18, accelerated: 0.82, exponent: 2.4, overtime: 0.35 } as const;
 export const REPORT_MIN_MINUTES = 180;

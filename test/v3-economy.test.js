@@ -299,11 +299,11 @@ test('3 小时养鱼举报（现场赏金 12%→45%、30m冷却、严格总返�
     beforeMap.set(p.player.id, (await request('me', p.token)).player.coins);
   }
   vm.runInContext('settleReportRewards(Date.now())', ctx);
-  // 总权重 = 30000 + 5*10000 = 80000，奖池 42000 → 第 1 名得 15750，第 2–6 名（含第 6 名！）每人各得 5250
-  assert.equal((await request('me', allReporters[0].token)).player.coins - beforeMap.get(allReporters[0].player.id), 15750);
+  // 按 credit^0.7 凹化权重分配（单人 50% 封顶），奖池 42000 → 第 1 名 12660，第 2–6 名（含第 6 名！）每人各得 5867
+  assert.equal((await request('me', allReporters[0].token)).player.coins - beforeMap.get(allReporters[0].player.id), 12660);
   for (let i = 1; i < allReporters.length; i++) {
     const p = allReporters[i];
-    assert.equal((await request('me', p.token)).player.coins - beforeMap.get(p.player.id), 5250);
+    assert.equal((await request('me', p.token)).player.coins - beforeMap.get(p.player.id), 5867);
   }
 });
 
@@ -390,7 +390,7 @@ test('普通失败奇数罚款分账，流水和今日榜可核对，随手拍�
   const today = await request('leaderboard', d.token);
   assert.ok(today.todayReports.every(r => r.id !== c.player.id || r.totalCredit === 0));
   vm.runInContext('settleReportRewards(' + (Date.now() + 86400000) + ')', ctx);
-  assert.equal((await request('me', d.token)).player.coins, ok6h.instantReward + today.todayPool);
+  assert.equal((await request('me', d.token)).player.coins, ok6h.instantReward + Math.floor(today.todayPool / 2));
 });
 
 test('8h 生存制衡：稳健车 4.5h 门槛、2/3 号低调位 +1h 门槛与 /api/bootstrap 聚合接口', async t => {
@@ -460,11 +460,12 @@ test('早报只增加奖池，大肥鱼按正贡献预分红和次日到账', as
   report(b.player, 11704, 14045);
   const rank = await request('leaderboard', b.token);
   assert.equal(rank.todayPool, 12289);
-  assert.deepEqual(rank.todayReports.map(r => [r.totalCredit, r.reward]), [[14045, 12289], [0, 0]]);
+  assert.deepEqual(rank.todayReports.map(r => [r.totalCredit, r.reward]), [[14045, 6144], [0, 0]]);
+  assert.equal(rank.todayPoolSummary.closing, 6145);
   const wallets = () => Promise.all([a, b].map(async p => (await request('me', p.token)).player.coins));
   const before = await wallets();
   vm.runInContext('settleReportRewards(Date.now() + 86400000)', ctx);
-  assert.deepEqual(await wallets(), [before[0], before[1] + 12289]);
+  assert.deepEqual(await wallets(), [before[0], before[1] + 6144]);
 });
 
 test('北京日界补结，失败款直接入池，无正贡献不补贴，次日仅释放新增等额结转', async t => {
@@ -479,10 +480,10 @@ test('北京日界补结，失败款直接入池，无正贡献不补贴，次�
   db.run("INSERT INTO reports VALUES ('ok', ?, 'owner','host',NULL,?,10000,1)", a.player.id, today - 1);
   const before = (await request('me', a.token)).player.coins;
   const rank = await request('leaderboard', a.token);
-  assert.equal((await request('me', a.token)).player.coins - before, 40000);
-  assert.deepEqual(rank.yesterdayPoolSummary, { opening: 80000, added: 20000, released: 20000, subsidy: 0, paid: 40000, closing: 60000 });
-  assert.equal(rank.reports[0].reward, 40000);
-  assert.equal((await request('leaderboard', b.token)).todayPoolSummary.opening, 60000);
+  assert.equal((await request('me', a.token)).player.coins - before, 20000);
+  assert.deepEqual(rank.yesterdayPoolSummary, { opening: 80000, added: 20000, released: 20000, subsidy: 0, paid: 20000, closing: 80000 });
+  assert.equal(rank.reports[0].reward, 20000);
+  assert.equal((await request('leaderboard', b.token)).todayPoolSummary.opening, 80000);
   assert.equal((await request('ledger', a.token)).list.filter(r => r.type === 'REPORT_REWARD').length, 1);
 });
 
@@ -857,8 +858,8 @@ test('午夜首个首页请求结算分红后返回到账的钱包', async t => 
   db.run("INSERT INTO reports VALUES ('paid-at-midnight',?,'o','h',NULL,?,1000,1000)", reporter.player.id, Date.now());
   t.mock.timers.tick(60000);
   const boot = await request('bootstrap?scope=core', reporter.token);
-  assert.equal(boot.account.player.coins, 3000);
-  assert.equal((await request('me', reporter.token)).player.coins, 3000);
+  assert.equal(boot.account.player.coins, 1500);
+  assert.equal((await request('me', reporter.token)).player.coins, 1500);
 });
 
 test('夜班入夜和清晨逐分钟仅影响路人，旺位 A 车 08:29 至 08:30 成功率平滑升至 75%', async t => {

@@ -514,7 +514,7 @@ test('随手拍先买先用，补购不改旧单购价', async t => {
   const rank = await request('leaderboard', c.token);
   assert.ok(rank.todayPool > 0);
   vm.runInContext('settleReportRewards(Date.now() + 86400000)', ctx);
-  assert.equal(await wallet(), before + 18000 + rank.todayPool);
+  assert.equal(await wallet(), before + 18000 + Math.floor(rank.todayPool / 2));
 });
 
 test('旧随手拍升级，重启补购后先消耗旧单，暗盾仍扣单', async t => {
