@@ -64,9 +64,9 @@ interface SlotLayout {
 // 车场背景池：往这里加新图（同画风的手绘场景，3:2 比例）即可生效——
 // 每位车场主按 ID 哈希稳定分配一张，拜访不同朋友能看到不同院子。
 const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
-// 竖屏（手机全屏）专用背景池：bg1.png（1:2 手绘俯视停车场，车位/豁口位置与 slotLayoutsPortrait 对应），
+// 竖屏（手机全屏）专用背景池：bg1.webp（1:2 手绘俯视停车场，车位/豁口位置与 slotLayoutsPortrait 对应），
 // 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 白色描边），避免 cover 裁切错位。
-const PORTRAIT_BACKGROUNDS = ['/art/bg1.png'] as const;
+const PORTRAIT_BACKGROUNDS = ['/art/bg1.webp'] as const;
 
 function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
   const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;

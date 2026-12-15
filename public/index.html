@@ -8,7 +8,8 @@
 </head>
 <body>
 
-<!-- 内联 SVG 图标库：贴纸风游戏图标（填充 + 墨线描边 + 金色点缀，与 bg1 手绘同语言；游戏内容里的 emoji 保留不动） -->
+<!-- 内联 SVG 图标库：截图风线条图标（暖褐墨线 / 奶油圆牌 / 金色点缀；默认继承 currentColor 描边，
+     金色元件单独指定渐变；游戏内容里的 emoji 保留不动） -->
 <svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
   <!-- 图标公用渐变：金 / 奶油纸 / 陶土 / 叶绿 -->
   <linearGradient id="g-gold" x1="0" y1="0" x2="0" y2="1">
@@ -24,27 +25,26 @@
     <stop offset="0" stop-color="#8aa53e"/><stop offset="1" stop-color="#5d6e2a"/>
   </linearGradient>
   <symbol id="i-car" viewBox="0 0 24 24">
-    <path d="M3.4 16.2c0-.9.5-1.7 1.3-2l1.1-.4 1.5-3.3a2.4 2.4 0 0 1 2.2-1.4h5a2.4 2.4 0 0 1 2.2 1.4l1.5 3.3 1.1.4c.8.3 1.3 1.1 1.3 2v.4c0 .6-.5 1.1-1.1 1.1H4.5c-.6 0-1.1-.5-1.1-1.1z" fill="url(#g-car)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M8.6 10.3l1-2.2c.2-.4.6-.7 1.1-.7h2.6c.5 0 .9.3 1.1.7l1 2.2z" fill="#ffefd2" stroke="#5c431a" stroke-width="1.1" stroke-linejoin="round"/>
-    <circle cx="7.4" cy="17" r="2.5" fill="#5c431a" stroke="none"/>
-    <circle cx="16.6" cy="17" r="2.5" fill="#5c431a" stroke="none"/>
-    <circle cx="7.4" cy="17" r="1.1" fill="url(#g-gold)" stroke="none"/>
-    <circle cx="16.6" cy="17" r="1.1" fill="url(#g-gold)" stroke="none"/>
+    <!-- 实心剪影小车（车窗镂空 + 实心轮）：激活金钮/招牌上即截图深褐车 -->
+    <path fill-rule="evenodd" d="M8 6.9a2.6 2.6 0 0 1 2.4-1.6h3.2a2.6 2.6 0 0 1 2.4 1.6l1.5 3.4h.7c1.1 0 1.9.9 1.9 1.9v3.1c0 1-.8 1.8-1.8 1.8h-.4a2.1 2.1 0 0 0-4.2 0h-1.4a2.1 2.1 0 0 0-4.2 0h-.4c-1 0-1.8-.8-1.8-1.8v-3.1c0-1 .8-1.9 1.9-1.9h.6Zm.7 2.9h6.6l-1.2-2.7a.9.9 0 0 0-.8-.5h-2.6a.9.9 0 0 0-.8.5Z" fill="currentColor" stroke="none"/>
+    <circle cx="7.9" cy="17.2" r="2" fill="currentColor" stroke="none"/>
+    <circle cx="16.1" cy="17.2" r="2" fill="currentColor" stroke="none"/>
   </symbol>
   <symbol id="i-parking" viewBox="0 0 24 24">
     <rect x="3.6" y="3.6" width="16.8" height="16.8" rx="4" fill="url(#g-leaf)" stroke="#45521c" stroke-width="1.4"/>
     <path d="M9.6 17.2V7.6h3a2.9 2.9 0 0 1 0 5.8h-3" fill="none" stroke="#fff6dd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
   <symbol id="i-users" viewBox="0 0 24 24">
-    <circle cx="16.6" cy="8.8" r="3" fill="url(#g-gold)" stroke="#5c431a" stroke-width="1.4"/>
-    <path d="M12.8 19.4c.5-2.9 2.6-4.8 5.3-4.8 1.5 0 2.8.5 3.7 1.5-.6 2.1-2.5 3.3-4.8 3.3z" fill="url(#g-gold)" stroke="#5c431a" stroke-width="1.4" stroke-linejoin="round"/>
-    <circle cx="8.6" cy="8.4" r="3.6" fill="url(#g-cream)" stroke="#5c431a" stroke-width="1.5"/>
-    <path d="M2.4 19.6c.7-3.4 3.2-5.5 6.2-5.5s5.5 2.1 6.2 5.5c-1.8 1-3.9 1.5-6.2 1.5s-4.4-.5-6.2-1.5z" fill="url(#g-cream)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
+    <!-- 双人线条（好友） -->
+    <circle cx="9.2" cy="8.4" r="3.5"/>
+    <path d="M2.9 19.3c.6-3.3 3.1-5.4 6.3-5.4s5.7 2.1 6.3 5.4"/>
+    <path d="M15.3 5.3a3.4 3.4 0 0 1 0 6.3"/>
+    <path d="M17.6 14.2c1.9.7 3.2 2.3 3.6 4.5"/>
   </symbol>
   <symbol id="i-bag" viewBox="0 0 24 24">
-    <path d="M5.6 8.2h12.8l-1.2 11.2c-.1 1-.9 1.7-1.9 1.7H8.7c-1 0-1.8-.7-1.9-1.7z" fill="url(#g-cream)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M9 10.6V7.2a3 3 0 0 1 6 0v3.4" fill="none" stroke="#5c431a" stroke-width="1.8" stroke-linecap="round"/>
-    <circle cx="12" cy="13.6" r="1.7" fill="url(#g-gold)" stroke="#5c431a" stroke-width="1.2"/>
+    <!-- 购物袋线条（商店） -->
+    <path d="M5.9 8.3h12.2l-1.1 10.3a1.9 1.9 0 0 1-1.9 1.7H8.9a1.9 1.9 0 0 1-1.9-1.7Z"/>
+    <path d="M9.1 10.7V7.2a2.9 2.9 0 0 1 5.8 0v3.5"/>
   </symbol>
   <symbol id="i-more" viewBox="0 0 24 24">
     <circle cx="5.5" cy="12" r="1.9" fill="#5c431a" stroke="none"/>
@@ -58,45 +58,73 @@
     <path d="M6.4 9a6.6 6.6 0 0 1 2.8-3.5" fill="none" stroke="#ffe9ae" stroke-width="1.6" stroke-linecap="round"/>
   </symbol>
   <symbol id="i-book" viewBox="0 0 24 24">
-    <path d="M6.4 3.6h11.2a1.6 1.6 0 0 1 1.6 1.6v13.2a1.6 1.6 0 0 1-1.6 1.6H6.4A2.4 2.4 0 0 1 4 17.6V6a2.4 2.4 0 0 1 2.4-2.4z" fill="url(#g-car)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M4 17.6a2.4 2.4 0 0 1 2.4-2.4h12.8" fill="none" stroke="#5c431a" stroke-width="1.5" stroke-linecap="round"/>
-    <path d="M8.2 3.8v11.2" fill="none" stroke="#8a4d20" stroke-width="1.3" stroke-linecap="round"/>
-    <path d="M13.4 3.8h4v6.2l-2-1.5-2 1.5z" fill="url(#g-gold)" stroke="#b8811f" stroke-width="1.1" stroke-linejoin="round"/>
+    <!-- 摊开书线条（玩法教学） -->
+    <path d="M12 6.6C10.3 5.2 8.1 4.6 5.3 4.6c-.7 0-1.4 0-2.1.1v13c.7-.1 1.4-.1 2.1-.1 2.8 0 5 .6 6.7 2 1.7-1.4 3.9-2 6.7-2 .7 0 1.4 0 2.1.1v-13c-.7-.1-1.4-.1-2.1-.1-2.8 0-5 .6-6.7 2Z"/>
+    <path d="M12 6.6v13"/>
   </symbol>
   <symbol id="i-mega" viewBox="0 0 24 24">
-    <path d="M3.4 10.4 19.6 5.2c.9-.3 1.8.4 1.8 1.3v9.8c0 .9-.9 1.6-1.8 1.3L3.4 13.6z" fill="url(#g-gold)" stroke="#b8811f" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M3.4 10.4v3.2" fill="none" stroke="#b8811f" stroke-width="1.5" stroke-linecap="round"/>
-    <path d="M8.2 15.2v2.6a2 2 0 0 0 2 2h.8" fill="none" stroke="#5c431a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M9.4 8.4 18 5.7v11.4l-8.6-2.7z" fill="#ffe9ae" opacity=".45" stroke="none"/>
+    <!-- 喇叭线条（更新公告） -->
+    <path d="M4.2 9.4 17.9 5c1-.3 2 .4 2 1.5v8.9c0 1.1-1 1.8-2 1.5L4.2 12.5a1.6 1.6 0 0 1-1.1-1.5v-.1c0-.7.5-1.3 1.1-1.5Z"/>
+    <path d="M6.4 13.2v2.2a2.2 2.2 0 0 0 2.2 2.2h.3"/>
+    <path d="M21.9 9.7a3.6 3.6 0 0 1 0 2.6"/>
   </symbol>
   <symbol id="i-vol" viewBox="0 0 24 24">
-    <path d="M4 9.6v4.8h2.9L11.4 18V6L6.9 9.6z" fill="url(#g-cream)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M14.6 9.4a4 4 0 0 1 0 5.2M17.2 7a8 8 0 0 1 0 10" fill="none" stroke="#e9b23e" stroke-width="2" stroke-linecap="round"/>
+    <!-- 喇叭线条（音效开） -->
+    <path d="M4.2 9.7v4.6h2.7l4.4 3.5V6.2L6.9 9.7Z"/>
+    <path d="M14.5 9.7a3.7 3.7 0 0 1 0 4.6M17 7.5a7.3 7.3 0 0 1 0 9"/>
   </symbol>
   <symbol id="i-vol-x" viewBox="0 0 24 24">
-    <path d="M4 9.6v4.8h2.9L11.4 18V6L6.9 9.6z" fill="url(#g-cream)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="m15.2 9.8 5 4.4M20.2 9.8l-5 4.4" fill="none" stroke="#b24a2c" stroke-width="2" stroke-linecap="round"/>
+    <!-- 喇叭线条（音效关） -->
+    <path d="M4.2 9.7v4.6h2.7l4.4 3.5V6.2L6.9 9.7Z"/>
+    <path d="m15.2 9.9 4.6 4.2M19.8 9.9l-4.6 4.2"/>
+  </symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24">
+    <!-- 对话气泡 + 三点（留言） -->
+    <path d="M4.2 7a2.7 2.7 0 0 1 2.7-2.7h10.2A2.7 2.7 0 0 1 19.8 7v5.8a2.7 2.7 0 0 1-2.7 2.7h-5.3l-4.1 3.2.4-3.2h-.2A2.7 2.7 0 0 1 4.2 12.8Z"/>
+    <circle cx="8.9" cy="9.9" r="1.05" fill="currentColor" stroke="none"/>
+    <circle cx="12" cy="9.9" r="1.05" fill="currentColor" stroke="none"/>
+    <circle cx="15.1" cy="9.9" r="1.05" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="i-feed" viewBox="0 0 24 24">
+    <!-- 记录卡片线条（朋友圈动态） -->
+    <rect x="3.9" y="5.2" width="16.2" height="13.6" rx="2.4"/>
+    <rect x="7" y="8.6" width="4.6" height="3.4" rx=".8"/>
+    <path d="M14.4 9.4h2.8M14.4 11.8h2.8M7 15.4h10.2"/>
+  </symbol>
+  <symbol id="i-home" viewBox="0 0 24 24">
+    <!-- 小屋线条（回家） -->
+    <path d="M4.8 10.9 12 4.6l7.2 6.3v6.9a1.7 1.7 0 0 1-1.7 1.7h-3.2v-4.9h-4.6v4.9H6.5a1.7 1.7 0 0 1-1.7-1.7Z"/>
+  </symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24">
+    <!-- 电源线条（退出登录） -->
+    <path d="M12 3.6v7.2"/>
+    <path d="M7.3 6.5a7.1 7.1 0 1 0 9.4 0"/>
+  </symbol>
+  <symbol id="i-x" viewBox="0 0 24 24">
+    <!-- 关闭交叉线条（弹窗关闭，SVG 画保证绝对居中） -->
+    <path d="M6.8 6.8 17.2 17.2M17.2 6.8 6.8 17.2"/>
   </symbol>
   <symbol id="i-tool" viewBox="0 0 24 24">
     <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" fill="none" stroke-width="2.4"/>
   </symbol>
   <symbol id="i-trophy" viewBox="0 0 24 24">
+    <!-- 金杯（排行）：截图同款金色实心 + 深金描边 -->
     <path d="M7.4 3.6h9.2v4a4.6 4.6 0 0 1-9.2 0z" fill="url(#g-gold)" stroke="#b8811f" stroke-width="1.4" stroke-linejoin="round"/>
     <path d="M7.4 5H4.8a2.8 2.8 0 0 0 3.3 2.9M16.6 5h2.6a2.8 2.8 0 0 1-3.3 2.9" fill="none" stroke="#b8811f" stroke-width="1.4" stroke-linecap="round"/>
     <path d="M12 12.2v2.6" fill="none" stroke="#b8811f" stroke-width="1.6" stroke-linecap="round"/>
-    <path d="M9.6 14.8h4.8l.8 4.6H8.8z" fill="url(#g-car)" stroke="#5c431a" stroke-width="1.4" stroke-linejoin="round"/>
-    <path d="M8.4 19.4h7.2" fill="none" stroke="#5c431a" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M9.6 14.8h4.8l.8 4.6H8.8z" fill="url(#g-gold)" stroke="#b8811f" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M8.4 19.4h7.2" fill="none" stroke="#b8811f" stroke-width="1.6" stroke-linecap="round"/>
   </symbol>
   <symbol id="i-list" viewBox="0 0 24 24">
-    <path d="M5.5 3.5h13v16.2l-2.2-1.5-2.1 1.5-2.2-1.5-2.1 1.5-2.2-1.5-2.2 1.5z" fill="url(#g-cream)" stroke="#5c431a" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M8.4 8.2h7.2M8.4 11.6h7.2M8.4 15h4.2" fill="none" stroke="#a3813f" stroke-width="1.6" stroke-linecap="round"/>
-    <circle cx="17" cy="6.6" r="3.4" fill="url(#g-gold)" stroke="#5c431a" stroke-width="1.4"/>
-    <rect x="15.7" y="5.3" width="2.6" height="2.6" rx=".7" fill="#fff6dd" stroke="#5c431a" stroke-width="1" />
+    <!-- 锯齿单据线条（流水） -->
+    <path d="M6.2 3.9h11.6v16.2l-1.9-1.3-2 1.3-1.9-1.3-1.9 1.3-2-1.3-1.9 1.3Z"/>
+    <path d="M9.1 8.1h5.8M9.1 11.4h5.8M9.1 14.7h3.4"/>
   </symbol>
   <symbol id="i-sliders" viewBox="0 0 24 24">
-    <path d="M4 8.2h9.2M17.8 8.2H20M4 15.8h3.4M12.2 15.8H20" fill="none" stroke="#5c431a" stroke-width="2.6" stroke-linecap="round"/>
-    <circle cx="15.4" cy="8.2" r="2.6" fill="url(#g-gold)" stroke="#5c431a" stroke-width="1.4"/>
-    <circle cx="9.8" cy="15.8" r="2.6" fill="url(#g-gold)" stroke="#5c431a" stroke-width="1.4"/>
+    <!-- 双轨滑杆线条（设置，截图同款） -->
+    <path d="M3.8 8.3h7.6M16.6 8.3h3.6M3.8 15.7h3.6M12.6 15.7h7.6"/>
+    <circle cx="14" cy="8.3" r="2.4"/>
+    <circle cx="9.4" cy="15.7" r="2.4"/>
   </symbol>
 </defs></svg>
 
@@ -139,7 +167,7 @@
       <button id="btn-guide" class="link mute-btn" type="button" title="玩法教学" aria-label="查看玩法教学"><span class="pc-only">📖</span><svg class="icon m-only"><use href="#i-book"/></svg></button>
       <button id="btn-announcement" class="link mute-btn" type="button" title="查看更新公告" aria-label="查看更新公告"><span class="pc-only">📢</span><svg class="icon m-only"><use href="#i-mega"/></svg></button>
       <button id="btn-mute" class="link mute-btn" type="button" aria-pressed="false" title="音效开关"><span class="pc-only">🔊</span><svg class="icon icon-on m-only"><use href="#i-vol"/></svg><svg class="icon icon-off m-only"><use href="#i-vol-x"/></svg></button>
-      <button id="btn-logout" class="link">退出</button>
+      <button id="btn-logout" class="link mute-btn" type="button" title="退出登录" aria-label="退出登录"><span class="pc-only">退出</span><svg class="icon m-only"><use href="#i-exit"/></svg></button>
     </div>
   </header>
 
@@ -176,13 +204,13 @@
             <!-- 移动端场景悬浮按钮（PC 隐藏）；"我的车/Ta的车"文案随拜访对象切换；
                  访客模式仅保留第一钮，其余 hud-own-only 由场景渲染逻辑显隐 -->
             <div class="scene-hud" aria-label="快捷入口">
-              <button type="button" class="hud-btn" data-sheet-source="#home-cars" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true">🚗</span><span class="hud-label">我的车</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true">💬</span><span class="hud-label">留言</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true">📰</span><span class="hud-label">动态</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true">🏆</span><span class="hud-label">排行</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#home-cars" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true"><svg class="icon is-car"><use href="#i-car"/></svg></span><span class="hud-label">我的车</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-chat"/></svg></span><span class="hud-label">留言</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-trophy"/></svg></span><span class="hud-label">排行</span></button>
             </div>
             <!-- 拜访好友车库时的"回家"圆钮（自己家时隐藏，PC 隐藏） -->
-            <button type="button" class="hud-btn home-btn hidden" id="go-home-btn" aria-label="回到自己的车库"><span class="hud-disc" aria-hidden="true">🏠</span><span class="hud-label">回家</span></button>
+            <button type="button" class="hud-btn home-btn hidden" id="go-home-btn" aria-label="回到自己的车库"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-home"/></svg></span><span class="hud-label">回家</span></button>
           </div>
           <div class="friend-carousel hidden" id="friend-carousel" role="group" aria-label="朋友车场缩略图"></div>
         </div>
@@ -273,7 +301,7 @@
   <dialog id="sheet-box" aria-labelledby="sheet-title">
     <header class="sheet-head">
       <h2 id="sheet-title"></h2>
-      <button type="button" class="dialog-close" id="sheet-close" aria-label="关闭">×</button>
+      <button type="button" class="dialog-close" id="sheet-close" aria-label="关闭"><span class="pc-only">×</span><svg class="icon m-only"><use href="#i-x"/></svg></button>
     </header>
     <div id="sheet-body"></div>
   </dialog>

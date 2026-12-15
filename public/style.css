@@ -1847,7 +1847,7 @@ td .btn { padding: 4px 9px; }
 :root {
   /*
    * 金色时刻主题（全局唯一 token 源，登录页 / 管理台 / 游戏内共用）
-   * 色板取自 public/art/bg1.png（手绘俯视停车场）：暖金阳光 + 橄榄植被 + 灰紫沥青 + 暖褐木栏
+   * 色板取自 public/art/bg1.webp（手绘俯视停车场）：暖金阳光 + 橄榄植被 + 灰紫沥青 + 暖褐木栏
    *   暖金光 #ffd392 / #e2ba79 / #c29c5c —— 点缀、高光、金箔牌
    *   橄榄绿 #6a643a / #4e5138 —— 主色（苔橄榄）、收益
    *   灰紫褐 #827a85 / #6b6774 —— 沥青质感、深色玻璃
@@ -2021,44 +2021,79 @@ button.primary:disabled { background: #cdbd97; box-shadow: 0 3px 0 #b4a276; curs
 
 .msg { min-height: 20px; margin-top: 10px; color: var(--red); font-size: 12px; }
 
-/* ---------- 主框架 ---------- */
+/* ---------- 主框架（截图风：奶油药丸招牌 + 圆形图标钮 + 金币药丸浮排） ---------- */
 
 .topbar {
-  height: 56px;
-  /* 毛玻璃横梁：暖羊皮纸半透 + 模糊，滚动内容从下面透出 */
-  background: rgba(253, 244, 221, .68);
-  backdrop-filter: blur(18px) saturate(1.35);
-  -webkit-backdrop-filter: blur(18px) saturate(1.35);
-  border-bottom: 1.5px solid rgba(214, 178, 102, .85);
+  height: auto;
+  /* 顶部融接：上端羊皮纸向下渐隐，元素如浮排贴在画布上（截图同款无横梁） */
+  background: linear-gradient(180deg, #f3e6c8 30%, rgba(243, 230, 200, 0));
   color: #4a3a26;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
+  gap: 8px;
+  padding: 10px 12px 6px;
   position: sticky;
   top: 0;
   z-index: 10;
 }
-.brand { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
-.brand-icon { width: 21px; height: 21px; }
+/* 左侧招牌药丸：车标 + 主名 + 副名（截图"龙刺停车场"药丸同语言） */
+.brand {
+  font-size: 15.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px 8px 11px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fff6dd, #f3e2b4);
+  border: 1.5px solid rgba(214, 178, 102, .95);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 235, .8), 0 2px 6px rgba(64, 48, 20, .18);
+  white-space: nowrap;
+  min-width: 0;
+}
+.brand-icon { width: 20px; height: 20px; color: #6b4a2b; }
 .brand span { font-size: 11px; color: #8a744d; font-weight: 400; margin-left: 2px; }
-.me { display: flex; align-items: center; gap: 14px; }
+.me { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#me-nick {
+  max-width: 4.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7d6a45;
+}
+/* 金币药丸：奶油底 + 金边 + 金币（截图右上 40,857 同款） */
 .me .coin {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: #fbe8ab;
+  background: linear-gradient(180deg, #fffdf2, #ffe9b3);
+  border: 1.5px solid rgba(223, 166, 62, .8);
   border-radius: 999px;
-  color: #5c4d22;
-  padding: 4px 12px;
+  color: #6b4a10;
+  padding: 5px 11px;
   white-space: nowrap;
-  font-weight: 700;
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 2px 5px rgba(64, 48, 20, .16);
 }
-.coin-icon { width: 15px; height: 15px; }
+.coin-icon { width: 16px; height: 16px; }
 .link { border: 0; background: none; color: var(--muted); padding: 0; }
-.topbar .link { color: #6b5636; }
+.topbar .link { color: #6b4a2b; }   /* 与 .mute-btn 图标同色（顶排奶油圆牌墨线） */
 .topbar .link:hover { color: #43331d; }
+/* 管理台文字钮：奶油小药丸（与顶排圆钮同语言）；退出登录在 #app 顶排是 .mute-btn 圆钮 */
+#admin-page .topbar .link {
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff6dd, #f3e2b4);
+  border: 1.5px solid rgba(214, 178, 102, .95);
+  color: #8a6a3a;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 235, .8), 0 2px 5px rgba(64, 48, 20, .16);
+}
 #app main, #admin-page main { padding-bottom: 60px; }
 
 /* 金币飘字 */
@@ -2297,21 +2332,27 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
   color: #fef9ec;
 }
 .parking-dialog-header .hint { color: #8a744d; }
+/* 关闭钮：奶油圆牌 + 居中墨线 ×（截图同语言；PC 仍是经典 × 文本圆钮） */
 .dialog-close {
   flex: none;
-  width: 34px;
-  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1.5px solid #b8811f;
+  border: 1.5px solid rgba(214, 178, 102, .95);
   border-radius: 50%;
-  background: linear-gradient(180deg, #f7d474, #e9b23e);
-  color: #5c431a;
+  background: linear-gradient(180deg, #fff6dd, #f3e2b4);
+  color: #6b4a2b;
   font-size: 22px;
   line-height: 1;
-  text-shadow: 0 1px 0 rgba(255, 246, 220, .6);
-  box-shadow: inset 0 1px 0 rgba(255, 252, 230, .8);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 235, .8), 0 2px 5px rgba(64, 48, 20, .16);
+  transition: transform .18s cubic-bezier(.34, 1.56, .64, 1);
 }
-.dialog-close:hover { background: linear-gradient(180deg, #f9dd8a, #efbd4e); }
+.dialog-close .icon { width: 20px; height: 20px; }
+.dialog-close:hover { background: linear-gradient(180deg, #fff9e8, #f7e6bd); }
+.dialog-close:active { transform: scale(.9); }
 .dialog-field { display: grid; gap: 5px; color: #6f5e40; font-size: 13px; }
 .dialog-field select, .dialog-field input {
   min-width: 0;
@@ -2770,10 +2811,28 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
 .code-list .code-box.used:hover { transform: none; background: #f9f1da; }
 
 @media (max-width: 560px) {
-  .topbar { padding: 0 12px; }
-  .me { gap: 8px; font-size: 12px; }
+  .topbar { padding: 8px 8px 4px; }
+  .me { gap: 5px; font-size: 12px; }
+  .brand { font-size: 14.5px; padding: 7px 11px 7px 9px; }
+  .brand span { display: none; }   /* 窄屏招牌只留主名（截图同款单名药丸） */
+  #me-nick { display: none; }      /* 窄屏收起昵称（设置页可见），保住金币与圆钮一排放下 */
+  .me .coin { padding: 4px 9px; }
+  .mute-btn { width: 36px; height: 36px; }
+  .mute-btn .icon { width: 18px; height: 18px; }
+  #admin-page .topbar .link { padding: 6px 10px; }
   main { padding: 14px 10px 50px; }
   .tabs button { padding: 10px 10px; }
+}
+@media (max-width: 430px) {
+  /* 小屏再收紧一档：保证招牌 + 金币 + 4 圆钮在 360-390px 一排放下 */
+  .topbar { gap: 6px; }
+  .me { gap: 4px; }
+  .brand { font-size: 14px; padding: 6px 10px 6px 8px; }
+  .brand-icon { width: 18px; height: 18px; }
+  .me .coin { padding: 4px 8px; }
+  .coin-icon { width: 15px; height: 15px; }
+  .mute-btn { width: 34px; height: 34px; }
+  .mute-btn .icon { width: 17px; height: 17px; }
 }
 
 /* ---------- 停车场 ---------- */
@@ -2781,8 +2840,8 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
 #app { min-height: 100dvh; }
 
 #app .topbar {
-  height: 62px;
-  padding-inline: max(20px, calc((100vw - 1180px) / 2));
+  height: auto;   /* 高度随奶油药丸浮排内容自适应（截图同款无横梁） */
+  padding-inline: 10px;
 }
 #app .tabs {
   top: 62px;
@@ -3446,7 +3505,24 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
 .car-market-price { font-size: 15px; font-weight: 800; color: #6b4f2c; }
 .car-market-side .btn { padding: 7px 16px; font-size: 13px; }
 .car-market-side .market-unavailable { font-size: 11px; }
-.mute-btn { font-size: 16px; line-height: 1; padding: 2px 4px; }
+/* 顶排圆形图标钮（教学/公告/音效）：奶油圆牌 + 暖褐墨线图标（截图同款） */
+.mute-btn {
+  font-size: 16px;
+  line-height: 1;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff6dd, #f3e2b4);
+  border: 1.5px solid rgba(214, 178, 102, .95);
+  color: #6b4a2b;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 235, .8), 0 2px 5px rgba(64, 48, 20, .16);
+  transition: transform .18s cubic-bezier(.34, 1.56, .64, 1);
+}
+.mute-btn:active { transform: scale(.9); }
 .tab-badge {
   display: inline-grid;
   place-items: center;
@@ -4184,7 +4260,7 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
 /* ---------- 顶栏图标按钮 ---------- */
 
 .mute-btn { display: inline-flex; align-items: center; }
-.mute-btn .icon { width: 17px; height: 17px; }
+.mute-btn .icon { width: 19px; height: 19px; }
 #btn-mute .icon-off { display: none; }
 #btn-mute.is-muted .icon-on { display: none; }
 #btn-mute.is-muted .icon-off { display: inline-block; }
@@ -4520,80 +4596,100 @@ tr.rank-1:hover td, tr.rank-2:hover td, tr.rank-3:hover td { background: #f3ecd2
     width: 56px;
     height: 56px;
     border-radius: 999px;
-    background: linear-gradient(180deg, rgba(255, 243, 217, .94), rgba(243, 226, 182, .86));
+    /* 奶油实心圆牌（截图同款）：受光高光 + 底缘内阴影 + 暖影 */
+    background: linear-gradient(180deg, #fff6dd, #f1dfae);
     border: 2px solid rgba(214, 178, 102, .95);
-    box-shadow: inset 0 1px 0 rgba(255, 252, 235, .7), 0 1px 3px rgba(63, 48, 22, .15), 0 3px 10px rgba(64, 48, 20, .14);
-    font-size: 27px;
-    transition: transform .08s, box-shadow .08s;
+    box-shadow: inset 0 2px 0 rgba(255, 252, 235, .75), inset 0 -4px 6px rgba(150, 100, 20, .16), 0 3px 10px rgba(64, 48, 20, .22);
+    transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .18s ease;
   }
-  .hud-btn .hud-disc { transition: transform .18s cubic-bezier(.34, 1.56, .64, 1), box-shadow .18s ease; }
+  /* 圆牌内墨线图标：暖褐（我的车 = 截图红车） */
+  .hud-btn .hud-disc .icon { width: 26px; height: 26px; color: #6b4a2b; }
+  .hud-btn .hud-disc .icon.is-car { color: #c03a2b; }
   /* 按下缩至 90%（5-10% 形变手感区间），松开弹性回弹 */
   .hud-btn:active .hud-disc { transform: scale(.9); box-shadow: 0 1px 2px rgba(63, 48, 22, .22); }
 
-  /* 底部圆钮：直接浮在场景画面上（QQ 农场式，无底板） */
+  /* 底部导航：奶油圆角 dock 条（截图同款），每项 = 圆牌图标 + 下方小字 */
   .bottom-nav {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    left: 8px;
+    right: 8px;
+    bottom: calc(6px + env(safe-area-inset-bottom));
     z-index: 30;
     display: flex;
     justify-content: space-around;
+    align-items: flex-end;
     gap: 2px;
-    padding: 6px 6px calc(8px + env(safe-area-inset-bottom));
-    pointer-events: none;
+    padding: 7px 4px 6px;
+    border-radius: 22px;
+    background: linear-gradient(180deg, #fef3d8, #f3e2b4);
+    border: 2px solid rgba(214, 178, 102, .95);
+    box-shadow: inset 0 2px 0 rgba(255, 252, 235, .8), 0 6px 18px rgba(50, 34, 12, .28);
   }
   .bottom-nav button {
-    pointer-events: auto;
     position: relative;
     display: grid;
     justify-items: center;
-    gap: 4px;
+    gap: 3px;
     border: 0;
     background: none;
-    padding: 0;
-    color: #fef8e7;
-    font-size: 14.5px;
+    padding: 0 2px;
+    color: #7d6440;
+    font-size: 12.5px;
     font-weight: 800;
-    text-shadow: 0 1px 3px rgba(45, 35, 15, .65), 0 0 8px rgba(45, 35, 15, .4);
+    text-shadow: none;
   }
-  /* 圆形玉牌按钮：凸起高光 + 底缘内阴影（3D 圆牌） */
+  /* 圆形图标牌：凸起高光 + 底缘内阴影（3D 圆牌） */
   .bottom-nav button .icon {
-    width: 33px;
-    height: 33px;
-    padding: 13px;
+    width: 24px;
+    height: 24px;
+    padding: 11px;
     box-sizing: content-box;
     border-radius: 999px;
-    background: linear-gradient(180deg, #fff6dd, #ecd9a6);
-    border: 2px solid #d6b266;
-    color: #6b5636;
+    background: linear-gradient(180deg, #fff6dd, #efdcab);
+    border: 2px solid rgba(214, 178, 102, .9);
+    color: #6b4a2b;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, .85),
-      inset 0 -4px 6px rgba(150, 100, 20, .22),
-      0 3px 8px rgba(50, 34, 12, .3);
-    transition: background .15s, border-color .15s, box-shadow .15s;
+      inset 0 2px 0 rgba(255, 252, 235, .8),
+      inset 0 -3px 5px rgba(150, 100, 20, .16),
+      0 2px 5px rgba(50, 34, 12, .18);
+    transition: background .15s, border-color .15s, box-shadow .15s, transform .18s cubic-bezier(.34, 1.56, .64, 1);
   }
-  /* 激活页签：金箔圆钮（金色时刻的"被点亮"） */
-  .bottom-nav button.active { color: #6b4f10; text-shadow: 0 1px 2px rgba(255, 240, 200, .55), 0 0 8px rgba(120, 80, 20, .25); }
+  /* 激活页签：金箔圆钮向上凸出 dock（截图"车库"同款）+ 底部小三角指向 */
+  .bottom-nav button.active { color: #6b4a10; }
   .bottom-nav button.active .icon {
-    background: linear-gradient(180deg, #f7d474, #e9b23e);
-    border-color: #b8811f;
+    background: linear-gradient(180deg, #f9da7c, #eab63a);
+    border-color: #c08c1e;
     color: #5c431a;
+    transform: translateY(-11px) scale(1.08);
     box-shadow:
       inset 0 2px 0 rgba(255, 252, 235, .85),
       inset 0 -4px 6px rgba(150, 90, 10, .3),
-      0 2px 0 #a06d1a,
-      0 5px 12px rgba(50, 34, 12, .35);
+      0 2px 0 #c9922e,
+      0 6px 14px rgba(50, 34, 12, .32);
+  }
+  .bottom-nav button.active::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -6px;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border: 6px solid transparent;
+    border-top: 0;
+    border-bottom: 7px solid #f3e2b4;   /* 与 dock 同色的上指小三角 */
   }
   .bottom-nav .tab-badge {
     position: absolute;
     top: -4px;
-    right: calc(50% - 31px);
+    right: calc(50% - 29px);
   }
+  /* 激活钮上凸时角标随圆牌一起抬升 */
+  .bottom-nav button.active .tab-badge { top: -15px; }
   /* 窄屏下详情卡省掉动作文字，整卡可点 */
   .detail-action { display: none; }
   #friends-list { max-height: none; }
-  #toast-area { bottom: 88px; }
+  #toast-area { bottom: 104px; }   /* 避开加高的奶油 dock 条 */
 }
 
 /* ---------- 移动端游戏弹窗面板（底部升起的游戏面板） ---------- */

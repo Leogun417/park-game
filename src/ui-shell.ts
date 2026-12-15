@@ -227,7 +227,7 @@ function applyTab(name: string) {
     state.modalCloseHook = null;
     const modal = $<HTMLDialogElement>('#modal-box');
     $('#modal-content').innerHTML = '<header class="parking-dialog-header"><h2 id="modal-title">' + esc(title) +
-      '</h2><button type="button" class="dialog-close" aria-label="关闭" id="modal-cancel">×</button></header>' +
+      '</h2><button type="button" class="dialog-close" aria-label="关闭" id="modal-cancel"><span class="pc-only">×</span><svg class="icon m-only"><use href="#i-x"/></svg></button></header>' +
       content;
     enhanceHints($('#modal-content'));
     $('#modal-cancel').onclick = closeModal;
