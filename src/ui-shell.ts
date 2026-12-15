@@ -1,3 +1,4 @@
+import { onAppUpdate } from './game-api.js';
 import { $, $$, isMobileUi, pokedexTitleOf } from './ui-dom.js';
 import { escapeMarkup as esc, type ParkingScene } from './parking-scene.js';
 import type { GameCar } from './game-api.js';
@@ -281,7 +282,22 @@ function applyTab(name: string) {
     toast(state.muted ? '已开启静音模式' : '已开启音效');
   }
 
+  function showUpdateBanner() {
+    if (document.getElementById('app-update-banner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'app-update-banner';
+    bar.className = 'update-banner';
+    bar.setAttribute('role', 'status');
+    bar.innerHTML = '<span>✨ 游戏已更新</span>' +
+      '<button type="button" class="update-banner-btn">立即刷新</button>' +
+      '<button type="button" class="update-banner-close" aria-label="稍后再说">×</button>';
+    bar.querySelector<HTMLButtonElement>('.update-banner-btn')!.onclick = () => location.reload();
+    bar.querySelector<HTMLButtonElement>('.update-banner-close')!.onclick = () => bar.remove();
+    document.body.appendChild(bar);
+  }
+
   function bindControls(sync: ReturnType<typeof createGameSync>, handleForegroundResume: () => void) {
+    onAppUpdate(showUpdateBanner);
     $('#btn-mute').onclick = toggleMute;
     // 移动端「更多」菜单：教学/音效/退出三个圆钮搬进下拉（PC 保持顶排圆钮不动），
     // 搬入时补一行文字标签（圆钮里 pc-only 的 emoji 文案在移动端隐藏）

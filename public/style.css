@@ -618,6 +618,57 @@ td .btn { padding: 4px 9px; }
   animation: slide .2s ease-out;
 }
 .toast.warn { background: var(--red); }
+
+/* 发现新版本顶部温和提示条（PC / 移动端通用，不打断操作） */
+.update-banner {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px 6px 13px;
+  border-radius: 999px;
+  border: 1.5px solid #e6b84c;
+  background: linear-gradient(180deg, rgba(64, 45, 22, .96), rgba(48, 32, 14, .96));
+  color: #fff2cf;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(24, 14, 4, .42), inset 0 1px 0 rgba(255, 240, 200, .25);
+  animation: update-drop .24s ease-out;
+}
+.update-banner-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: linear-gradient(180deg, #ffeaad, #f2be48);
+  color: #3f2304;
+  font-size: 12px;
+  font-weight: 850;
+  cursor: pointer;
+}
+.update-banner-btn:active { transform: scale(.96); }
+.update-banner-close {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 240, 200, .14);
+  color: #f5dfb0;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+@keyframes update-drop {
+  from { opacity: 0; transform: translate(-50%, -12px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 @keyframes slide { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 .inline-input { width: 80px; border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; }

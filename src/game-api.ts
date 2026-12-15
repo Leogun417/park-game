@@ -276,6 +276,15 @@ export interface GameSnapshot extends CoreSnapshot {
 
 interface RequestOptions { method?: string; body?: object }
 
+let initialBuild: string | null = null;
+let updateNotified = false;
+let updateHandler: (() => void) | null = null;
+
+export function onAppUpdate(handler: () => void): void {
+  updateHandler = handler;
+  if (updateNotified) handler();
+}
+
 export function createGameApi(
   getTokens: () => { token: string; adminToken: string },
   getExtraTabs?: () => { rank: boolean; ledger: boolean; history: boolean }
@@ -293,6 +302,14 @@ export function createGameApi(
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined
     });
+    const build = response.headers?.get?.('X-App-Build');
+    if (build) {
+      if (initialBuild === null) initialBuild = build;
+      else if (build !== initialBuild && !updateNotified) {
+        updateNotified = true;
+        updateHandler?.();
+      }
+    }
     let data: unknown = {};
     try { data = await response.json(); } catch { /* Some responses have no body. */ }
     if (!response.ok) {

@@ -19,6 +19,15 @@ const { createGameServices } = require('./runtime/server/game-services');
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+
+// 前端静态资源构建指纹：仅当前端文件实际变化后才变更，供在线页面感知新版本提示刷新
+const CLIENT_BUILD_HASH = (() => {
+  const hash = crypto.createHash('sha1');
+  for (const rel of ['public/index.html', 'public/style.css', 'public/generated/app.bundle.js']) {
+    try { hash.update(fs.readFileSync(path.join(__dirname, rel))); } catch {}
+  }
+  return hash.digest('hex').slice(0, 12);
+})();
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const db = openStore(DATA_DIR);
@@ -38,6 +47,7 @@ function json(res, status, obj) {
       'Content-Encoding': 'gzip',
       'Content-Length': gz.length,
       'Cache-Control': 'no-store',
+      'X-App-Build': CLIENT_BUILD_HASH,
       Vary: 'Accept-Encoding'
     });
     res.end(gz);
@@ -46,7 +56,8 @@ function json(res, status, obj) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': raw.length,
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'X-App-Build': CLIENT_BUILD_HASH
   });
   res.end(raw);
 }
