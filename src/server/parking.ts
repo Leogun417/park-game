@@ -25,6 +25,7 @@ interface ParkingInput {
   carId?: unknown;
   slotId?: unknown;
   message?: unknown;
+  moveFrom?: unknown;
 }
 
 type SqlValue = string | number | null;
@@ -131,19 +132,31 @@ export function createParkingActions({
   function park(player: PlayerRow, input: ParkingInput) {
     const time = Date.now();
     purgeExpiredCars(time);
+    // 挪车模式（带 moveFrom）：原车位自动结算收益并腾出，同事务内停入新车位。
+    // 车辆总数不变，不受同时出车名额限制；同车场内换位仍要求先回库（保持驶离冷却语义）。
+    const isMove = input.moveFrom !== undefined && input.moveFrom !== null && input.moveFrom !== '';
     const car = db.get<CarRow>('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(input.carId || ''), player.id);
     if (!car) reject(400, '没有这辆车（或活动体验车已到期回收）');
-    if (car.parkedSlotId) reject(409, '这辆车已经停着了');
     const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', String(input.slotId || ''));
     if (!slot) reject(400, '车位不存在');
+    let fromSlot: SlotRow | null = null;
+    if (isMove) {
+      if (!car.parkedSlotId || !car.parkingId || input.moveFrom !== car.parkingId) reject(409, '停放状态已变化，请刷新');
+      if (car.parkedSlotId === slot.id) reject(400, '车已停在这个车位上');
+      fromSlot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId) ?? null;
+      if (!fromSlot) reject(409, '停放状态已变化，请刷新');
+      if (fromSlot.playerId === slot.playerId) reject(400, '已在同一车场，请先开回车库再重新停车');
+    } else if (car.parkedSlotId) reject(409, '这辆车已经停着了');
     if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) reject(409, '车位已被占用');
     const cone = getActiveSlotCone(slot.id, time);
     if (cone) reject(409, '该车位已被路霸反光锥锁定：「' + cone.message + '」');
-    const activeCount = db.get<{ c: number }>('SELECT count(*) AS c FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id)?.c ?? 0;
     const maxActive = player.maxActiveCars || 2;
-    if (activeCount >= maxActive) {
-      const nextExp = nextFleetExpansion(maxActive);
-      reject(409, '同时最多派出 ' + maxActive + ' 辆车' + (nextExp ? '（可在车库解锁第 ' + nextExp.next + ' 辆出车名额）' : ''));
+    if (!isMove) {
+      const activeCount = db.get<{ c: number }>('SELECT count(*) AS c FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id)?.c ?? 0;
+      if (activeCount >= maxActive) {
+        const nextExp = nextFleetExpansion(maxActive);
+        reject(409, '同时最多派出 ' + maxActive + ' 辆车' + (nextExp ? '（可在车库解锁第 ' + nextExp.next + ' 辆出车名额）' : ''));
+      }
     }
     const self = slot.playerId === player.id;
     const today = localDayKey(time);
@@ -176,7 +189,14 @@ export function createParkingActions({
     const factor = self ? 0 : parkingBoostBps(slotMultiplier(isHotspot, isPrime), bonusPct);
     const parkingId = uid('park');
     const msg = String(input.message || '').trim().slice(0, 40);
-    db.transaction(() => {
+    const settled = db.transaction(() => {
+      let income = 0;
+      let outEvent: ReturnType<typeof unparkCar>['event'] | null = null;
+      if (isMove && fromSlot) {
+        const returned = unparkCar(car, time, player.username);
+        income = returned.income;
+        outEvent = returned.event;
+      }
       if (valetAt) {
         db.run('UPDATE players SET valetDay = ?, valetUsed = ? WHERE id = ?', today, VALET_LIMIT - left + 1, player.id);
       }
@@ -188,10 +208,13 @@ export function createParkingActions({
           uid('m'), player.id, slot.playerId, '【借停】' + msg, time);
         trimHistory('messages', limits.messagesMaxRows);
       }
+      if (income) trimHistory('ledger', limits.ledgerMaxRows);
+      return { income, outEvent };
     });
     const event = { ...movement(slot, { ...car, parkingId, valetAt }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
-    return { parkingId, valetAt, self, isHotspot, isPrime, factor, event };
+    if (settled.outEvent) sendSse(settled.outEvent);
+    return { parkingId, valetAt, self, isHotspot, isPrime, factor, income: settled.income, outEvent: settled.outEvent, event };
   }
 
   function unpark(player: PlayerRow, input: ParkingInput) {

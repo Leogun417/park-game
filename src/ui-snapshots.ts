@@ -8,6 +8,7 @@ interface SnapshotViews {
   lots: ReturnType<typeof createLotsUi>;
   updateParkingView(slots: GameSlot[], rule: TicketRule | null): void;
   updateHeader(): void;
+  updateFeedDot(): void;
   renderHomeCars(): void;
   renderFeed(): void;
   renderGarage(): void;
@@ -20,7 +21,7 @@ interface SnapshotViews {
 const ALL_TABS = ['home', 'friends', 'garage', 'market', 'rank', 'ledger', 'settings'] as const;
 
 export function createSnapshotRenderer(state: UiState, {
-  lots, updateParkingView, updateHeader, renderHomeCars, renderFeed, renderGarage,
+  lots, updateParkingView, updateHeader, updateFeedDot, renderHomeCars, renderFeed, renderGarage,
   renderMarket, renderRank, renderLedger, renderSettings
 }: SnapshotViews) {
   const { friendLots, renderParkingLot, renderFriends } = lots;
@@ -103,6 +104,9 @@ export function createSnapshotRenderer(state: UiState, {
     if (snapshot.shop) state.shopState = snapshot.shop;
     markAllDirty();
     renderTab(state.currentTab || 'home', true);
+    // updateHeader 在 applyCoreSnapshot 里跑，那时 feed 还是旧列表；
+    // 动态红点必须等新 feed 落地后再算一次，否则 SSE 推新动态时红点慢一拍
+    updateFeedDot();
   }
 
   return { renderCoreSnapshot, renderGameSnapshot, renderTab };

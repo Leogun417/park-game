@@ -14,3 +14,4 @@ Thumbs.db
 # 从 TypeScript 构建的运行产物
 /public/generated/
 /runtime/
+.tmp-ui-test/

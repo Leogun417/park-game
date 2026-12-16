@@ -169,6 +169,19 @@ export function createCommunity(services: Pick<GameServices,
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
     const asset = [...withAsset].sort((a, b) => b.asset - a.asset || a.createdAt - b.createdAt)
       .slice(0, 20).map((p, i) => ({ ...p, rank: i + 1 }));
+    // 受罚榜：今日（北京时间）被贴/被举报的罚单都记在受害者账下（负数），聚合出最惨车主。
+    // 排除贴条人/举报人自己的正数奖励行，只统计受害者一侧；每天 00:00 清零重算。
+    const victims = db.all<{ id: string; username: string; nickname: string; tickets: number; reportCount: number; totalFine: number }>(
+      `SELECT l.playerId AS id, p.username AS username, p.username AS nickname,
+        SUM(CASE WHEN l.type = 'TICKET_FINE' THEN 1 ELSE 0 END) AS tickets,
+        SUM(CASE WHEN l.type = 'REPORT_FINE' THEN 1 ELSE 0 END) AS reportCount,
+        SUM(-l.amount) AS totalFine
+      FROM ledger l JOIN players p ON p.id = l.playerId
+      WHERE l.type IN ('TICKET_FINE', 'REPORT_FINE') AND l.amount < 0 AND p.status = 'active'
+        AND l.createdAt >= ?
+      GROUP BY l.playerId ORDER BY totalFine DESC LIMIT 20`,
+      beijingDayStartMs(nowMs)
+    ).map((row, i) => ({ ...row, rank: i + 1 }));
     const yTime = nowMs - 24 * 60 * 60 * 1000;
     const yStart = beijingDayStartMs(yTime);
     const yKey = localDayKey(yTime);
@@ -190,7 +203,7 @@ export function createCommunity(services: Pick<GameServices,
     const myReportsToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
       player.id, todayStart).c;
     return ok(res, {
-      cash, asset, reports, todayReports, todayPool, todayPoolSummary, yesterdayPoolSummary,
+      cash, asset, reports, todayReports, victims, todayPool, todayPoolSummary, yesterdayPoolSummary,
       myReportsToday, reportDailyLimit: null
     });
   }

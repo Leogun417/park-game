@@ -23,8 +23,8 @@ const gameApi = createGameApi(
   () => ({
     rank: state.currentTab === 'rank',
     ledger: state.currentTab === 'ledger',
-    history: (state.currentTab === 'home' && state.homeNoteTab === 'history') ||
-      (state.currentTab === 'ledger' && state.ledgerTab === 'history')
+    history: state.currentTab === 'ledger' ||
+      (state.currentTab === 'home' && state.homeNoteTab === 'history')
   })
 );
 const api = gameApi.request;
@@ -70,7 +70,8 @@ const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails(),
   if (tab === 'rank') void ensureTabData('rank');
   if (tab === 'ledger') {
     void ensureTabData('ledger');
-    if (state.ledgerTab === 'history') void ensureTabData('history');
+    // 「停我家记录」页签的条数角标需要访客数据，进面板就预取，不必先点过去
+    void ensureTabData('history');
   }
 });
 const { openModal, closeModal, switchTab, syncMuteUi, updateHeader } = shell;
@@ -108,7 +109,7 @@ const parkingUi = createParkingUi({
 });
 const snapshots = createSnapshotRenderer(state, {
   lots: lotsUi, updateParkingView: parkingUi.updateParkingView,
-  updateHeader, renderHomeCars: parkingUi.renderHomeCars,
+  updateHeader, updateFeedDot: shell.updateFeedDot, renderHomeCars: parkingUi.renderHomeCars,
   ...communityUi, ...fleetUi, renderSettings: accountUi.renderSettings
 });
 
