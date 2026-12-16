@@ -85,84 +85,97 @@ export function createParkingUi({
     // 必须圈定 .scene-hud——顶栏「在途收益」钮共用同一 data-sheet-source，
     // 裸 querySelector 会先命中顶栏按钮，导致悬浮钮文案与标题永不更新
     const hudCarsBtn = document.querySelector<HTMLButtonElement>('.scene-hud [data-sheet-source="#lot-cars-card"]');
-    const stripCarsBtn = document.querySelector<HTMLButtonElement>('.player-strip [data-sheet-source="#lot-cars-card"]');
     if (hudCarsBtn) {
       const hudLabel = hudCarsBtn.querySelector('.hud-label');
       if (hudLabel) hudLabel.textContent = isMine ? '我的车' : 'Ta的车';
       hudCarsBtn.dataset.sheetTitle = isMine ? '我的车辆' : 'Ta的车辆';
     }
 
+    // 始终渲染一份「我的车辆」内容：自家时同时用于侧栏 #lot-cars-card 与移动端顶栏「在途收益」#my-cars-card；
+    // 拜访好友时 #my-cars-card 仍保留我的车辆与一键回库，点顶栏「在途收益」无需回家即可管理自己的车。
+    const myIncome = cars.reduce((sum, car) => sum + car.accruedCoin, 0);
+    const nowForMine = Date.now();
+    const carTips = new Map<string, ReturnType<typeof holdIncentiveQuote>>();
+    const earningMeta: { curMin: number; inc8h: number; boostBps: number; style?: string; waitMinutes: number }[] = [];
+    let fullEarningCount = 0;
+    for (const c of cars) {
+      if (c.status !== 'PARKED' || c.factor <= 0 || c.parkedAtOwnerId === me.id) continue;
+      const boostBps = c.boostBps ?? BOOST_BPS;
+      const carSlot = c.parkedSlotId ? slots.find(s => s.id === c.parkedSlotId) : null;
+      const isPrime = Boolean(carSlot?.isPrime ?? (c.slotIndex === PRIME_SLOT_INDEX));
+      const parkedMs = c.parkedAt ? Math.max(0, nowForMine - c.parkedAt) : (c.settledMinutes ?? 0) * MINUTE_MS;
+      const inc8h = c.model.inc8h || c.model.maxIncome;
+      const tip = holdIncentiveQuote({
+        role: 'owner', parkedMs, inc8h, fine8h: c.model.fine8h || 0, boostBps, style: c.model.style, isPrime
+      });
+      if (!tip) continue;
+      carTips.set(c.id, tip);
+      if (tip.urgent) {
+        fullEarningCount++;
+      } else {
+        earningMeta.push({ curMin: Math.floor(parkedMs / MINUTE_MS), inc8h, boostBps, style: c.model.style, waitMinutes: tip.waitMinutes });
+      }
+    }
+    let fleetTemptHtml = '';
+    if (earningMeta.length > 0) {
+      const minWait = Math.min(...earningMeta.map(m => m.waitMinutes));
+      const fleetDelta = earningMeta.reduce((sum, m) => {
+        const cur = parkingIncomeAt(m.inc8h, m.boostBps, m.curMin, m.style);
+        const next = parkingIncomeAt(m.inc8h, m.boostBps, Math.min(CAP_MINUTES, m.curMin + minWait), m.style);
+        return sum + Math.max(0, next - cur);
+      }, 0);
+      if (fleetDelta > 0) {
+        fleetTemptHtml = '<div class="fleet-tempt-strip">' +
+          '<span class="fleet-tempt-text">🔥 再撑 <b>' + minWait + ' 分钟</b>，' + (earningMeta.length > 1 ? '全队再赚' : '还能再赚') +
+          '</span><span class="tempt-inline-gain">+' + fleetDelta.toLocaleString('zh-CN') + '</span>' +
+          (fullEarningCount > 0 ? '<small class="fleet-tempt-note">（已有 ' + fullEarningCount + ' 辆满8h，可点单车回库）</small>' : '') +
+          '</div>';
+      }
+    } else if (fullEarningCount > 0) {
+      fleetTemptHtml = '<div class="fleet-tempt-strip is-urgent">' +
+        '<span class="fleet-tempt-text">🚨 全部在停车已满 8h 封顶，快点「一键回库」落袋！</span></div>';
+    }
+    const myCarsListHtml = fleetTemptHtml + (cars.map(c => {
+      const parked = c.status === 'PARKED';
+      const full = parked && isCarFull(c);
+      const tip = carTips.get(c.id);
+      const stateText = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + ((c.slotIndex ?? 0) + 1) + ' 号位' : '待出发';
+      const action = parked ? 'data-car-details' : 'data-park-car';
+      const temptChip = tip
+        ? (tip.urgent
+          ? '<span class="lot-car-tempt is-urgent">🚨 已满 8h · 建议回库</span>'
+          : '<span class="lot-car-tempt">' + (tip.badge.startsWith('🏁') ? '🏁' : '🔥') + ' 再等' + tip.waitMinutes + 'm <b>+' + tip.deltaCoins.toLocaleString('zh-CN') + '</b></span>')
+        : '';
+      return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
+        '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
+        (full && !tip ? ' <span class="badge warn">已满载·快回库</span>' : '') + '</b><small>' + stateText + '</small>' +
+        '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
+        (c.driftUntil && c.driftUntil > nowForMine ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - nowForMine) + '</small>' : '') +
+        (c.hiddenUntil && c.hiddenUntil > nowForMine ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - nowForMine) + '</small>' : '') +
+        (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
+        temptChip + '</div>' +
+        '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
+        (parked ? '详情' : '去停车') + '</button></div>';
+    }).join('') || '<p class="lot-empty">暂无车辆</p>');
+
+    const myCarsCard = document.getElementById('my-cars-card');
+    if (myCarsCard) {
+      myCarsCard.innerHTML =
+        '<div class="lot-car-heading"><h2>我的车辆</h2>' +
+        '<button class="lot-link" type="button" data-unpark-all>一键回库</button></div>' +
+        '<p class="lot-car-total"><span>待结算总收益</span><span>' +
+        '<svg class="icon coin-icon m-only" aria-hidden="true"><use href="#i-coin"/></svg>' +
+        '<strong>' + myIncome.toLocaleString('zh-CN') + '</strong></span></p>' +
+        '<div>' + myCarsListHtml + '</div>';
+    }
+
     if (isMine) {
       if (titleEl) titleEl.textContent = '我的车辆';
-      if (stripCarsBtn) stripCarsBtn.dataset.sheetTitle = '我的车辆';
       unparkBtn.classList.remove('hidden');
-      const income = cars.reduce((sum, car) => sum + car.accruedCoin, 0);
       if (totalLabelEl) totalLabelEl.textContent = '待结算总收益';
-      if (totalValueEl) totalValueEl.innerHTML = '<strong id="home-car-income">' + income.toLocaleString('zh-CN') + '</strong> 金币';
+      if (totalValueEl) totalValueEl.innerHTML = '<strong id="home-car-income">' + myIncome.toLocaleString('zh-CN') + '</strong> 金币';
+      $('#home-cars').innerHTML = myCarsListHtml;
       updateUnparkAllButton();
-      const now = Date.now();
-      const carTips = new Map<string, ReturnType<typeof holdIncentiveQuote>>();
-      const earningMeta: { curMin: number; inc8h: number; boostBps: number; style?: string; waitMinutes: number }[] = [];
-      let fullEarningCount = 0;
-      for (const c of cars) {
-        if (c.status !== 'PARKED' || c.factor <= 0 || c.parkedAtOwnerId === me.id) continue;
-        const boostBps = c.boostBps ?? BOOST_BPS;
-        const carSlot = c.parkedSlotId ? slots.find(s => s.id === c.parkedSlotId) : null;
-        const isPrime = Boolean(carSlot?.isPrime ?? (c.slotIndex === PRIME_SLOT_INDEX));
-        const parkedMs = c.parkedAt ? Math.max(0, now - c.parkedAt) : (c.settledMinutes ?? 0) * MINUTE_MS;
-        const inc8h = c.model.inc8h || c.model.maxIncome;
-        const tip = holdIncentiveQuote({
-          role: 'owner', parkedMs, inc8h, fine8h: c.model.fine8h || 0, boostBps, style: c.model.style, isPrime
-        });
-        if (!tip) continue;
-        carTips.set(c.id, tip);
-        if (tip.urgent) {
-          fullEarningCount++;
-        } else {
-          earningMeta.push({ curMin: Math.floor(parkedMs / MINUTE_MS), inc8h, boostBps, style: c.model.style, waitMinutes: tip.waitMinutes });
-        }
-      }
-      let fleetTemptHtml = '';
-      if (earningMeta.length > 0) {
-        const minWait = Math.min(...earningMeta.map(m => m.waitMinutes));
-        const fleetDelta = earningMeta.reduce((sum, m) => {
-          const cur = parkingIncomeAt(m.inc8h, m.boostBps, m.curMin, m.style);
-          const next = parkingIncomeAt(m.inc8h, m.boostBps, Math.min(CAP_MINUTES, m.curMin + minWait), m.style);
-          return sum + Math.max(0, next - cur);
-        }, 0);
-        if (fleetDelta > 0) {
-          fleetTemptHtml = '<div class="fleet-tempt-strip">' +
-            '<span class="fleet-tempt-text">🔥 再撑 <b>' + minWait + ' 分钟</b>，' + (earningMeta.length > 1 ? '全队再赚' : '还能再赚') +
-            '</span><span class="tempt-inline-gain">+' + fleetDelta.toLocaleString('zh-CN') + '</span>' +
-            (fullEarningCount > 0 ? '<small class="fleet-tempt-note">（已有 ' + fullEarningCount + ' 辆满8h，可点单车回库）</small>' : '') +
-            '</div>';
-        }
-      } else if (fullEarningCount > 0) {
-        fleetTemptHtml = '<div class="fleet-tempt-strip is-urgent">' +
-          '<span class="fleet-tempt-text">🚨 全部在停车已满 8h 封顶，快点「一键回库」落袋！</span></div>';
-      }
-      $('#home-cars').innerHTML = fleetTemptHtml + (cars.map(c => {
-        const parked = c.status === 'PARKED';
-        const full = parked && isCarFull(c);
-        const tip = carTips.get(c.id);
-        const stateText = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + ((c.slotIndex ?? 0) + 1) + ' 号位' : '待出发';
-        const action = parked ? 'data-car-details' : 'data-park-car';
-        const temptChip = tip
-          ? (tip.urgent
-            ? '<span class="lot-car-tempt is-urgent">🚨 已满 8h · 建议回库</span>'
-            : '<span class="lot-car-tempt">' + (tip.badge.startsWith('🏁') ? '🏁' : '🔥') + ' 再等' + tip.waitMinutes + 'm <b>+' + tip.deltaCoins.toLocaleString('zh-CN') + '</b></span>')
-          : '';
-        return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
-          '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
-          (full && !tip ? ' <span class="badge warn">已满载·快回库</span>' : '') + '</b><small>' + stateText + '</small>' +
-          '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
-          (c.driftUntil && c.driftUntil > Date.now() ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - Date.now()) + '</small>' : '') +
-          (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - Date.now()) + '</small>' : '') +
-          (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
-          temptChip + '</div>' +
-          '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
-          (parked ? '详情' : '去停车') + '</button></div>';
-      }).join('') || '<p class="lot-empty">暂无车辆</p>');
       return;
     }
 
@@ -171,9 +184,8 @@ export function createParkingUi({
     const hostName = hostSlot?.ownerUsername || hostSlot?.ownerNickname || '好友';
     if (titleEl) titleEl.textContent = hostName + ' 的车辆';
     if (hudCarsBtn) hudCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
-    // 顶栏「在途收益」钮的车辆面板标题同步跟随当前车场（点开内容 = 对方车辆动态）
-    if (stripCarsBtn) stripCarsBtn.dataset.sheetTitle = hostName + ' 的车辆';
     unparkBtn.classList.add('hidden');
+    updateUnparkAllButton();
 
     const now = Date.now();
     const reportMinMs = (ticketRule?.reportMinMinutes ?? 180) * MINUTE_MS;

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>抢车位 · 朋友局</title>
-<link rel="stylesheet" href="/style.css?v=m-refit-2">
+<link rel="stylesheet" href="/style.css?v=m-refit-14">
 </head>
 <body>
 
@@ -95,6 +95,11 @@
     <!-- 小屋线条（回家） -->
     <path d="M4.8 10.9 12 4.6l7.2 6.3v6.9a1.7 1.7 0 0 1-1.7 1.7h-3.2v-4.9h-4.6v4.9H6.5a1.7 1.7 0 0 1-1.7-1.7Z"/>
   </symbol>
+  <symbol id="i-hop" viewBox="0 0 24 24">
+    <!-- 快捷串门方向箭（下一家） -->
+    <path d="M5 12h13"/>
+    <path d="m13 6 6 6-6 6"/>
+  </symbol>
   <symbol id="i-exit" viewBox="0 0 24 24">
     <!-- 电源线条（退出登录） -->
     <path d="M12 3.6v7.2"/>
@@ -184,7 +189,7 @@
           <span class="strip-p hidden" id="strip-p" aria-label="空位情况"></span>
         </span>
       </span>
-      <button type="button" class="strip-income" data-sheet-source="#lot-cars-card" data-sheet-title="我的车辆" title="查看我的车辆与在途收益">
+      <button type="button" class="strip-income" data-sheet-source="#my-cars-card" data-sheet-title="我的车辆" title="查看我的车辆与在途收益">
         <svg class="icon" aria-hidden="true"><use href="#i-coin"/></svg>
         <span>在途 <b id="strip-income">0</b></span>
       </button>
@@ -222,20 +227,27 @@
               <button type="button" id="lot-next" aria-label="下一个朋友" disabled>›</button>
             </div>
             <!-- 移动端场景悬浮按钮（PC 隐藏）；"我的车/Ta的车"文案随拜访对象切换；
-                 访客模式仅保留第一钮，其余 hud-own-only 由场景渲染逻辑显隐 -->
+                 拜访好友时同样保留全部快捷入口，无需回家即可查看留言/动态/排行 -->
             <div class="scene-hud" aria-label="快捷入口">
               <button type="button" class="hud-btn" data-sheet-source="#lot-cars-card" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true"><svg class="icon is-car"><use href="#i-car"/></svg></span><span class="hud-label">我的车</span></button>
-              <button type="button" class="hud-btn hud-visit-only" data-tab="friends" title="打开好友列表" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-users"/></svg></span><span class="hud-label">好友</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-chat"/></svg></span><span class="hud-label">留言</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-feed-card" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-trophy"/></svg></span><span class="hud-label">排行</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-chat"/></svg></span><span class="hud-label">留言</span></button>
+              <button type="button" class="hud-btn" data-sheet-source="#lot-feed-card" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
+              <button type="button" class="hud-btn" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-trophy"/></svg></span><span class="hud-label">排行</span></button>
             </div>
             <!-- 移动端定位车辆跳转后的"返回上一家"浮钮（PC 隐藏，无返回栈时隐藏） -->
             <button type="button" class="lot-back-mobile m-only hidden" id="lot-back-mobile" aria-label="返回上一个车场">← 返回</button>
-            <!-- 拜访好友车库时的"回家"圆钮（自己家时隐藏，PC 隐藏） -->
+            <!-- 拜访好友车库时的"回家"备用钮（移动端已并入底部快捷串门条，此处保留兼容） -->
             <button type="button" class="hud-btn home-btn hidden" id="go-home-btn" aria-label="回到自己的车库"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-home"/></svg></span><span class="hud-label">回家</span></button>
           </div>
-          <div class="friend-carousel hidden" id="friend-carousel" role="group" aria-label="朋友车场缩略图"></div>
+          <!-- 快捷串门条：PC 拜访时显示在场景下方；移动端常驻在底部导航上方（悬浮磨砂胶囊，无厚重外框） -->
+          <div class="friend-dock hidden" id="friend-dock">
+            <button type="button" class="friend-dock-action m-only" id="friend-dock-action" aria-label="逛下一家">
+              <svg class="icon dock-icon-next" aria-hidden="true"><use href="#i-hop"/></svg>
+              <svg class="icon dock-icon-home" aria-hidden="true"><use href="#i-home"/></svg>
+              <span class="dock-action-label">逛一家</span>
+            </button>
+            <div class="friend-carousel hidden" id="friend-carousel" role="group" aria-label="朋友车场快捷跳转"></div>
+          </div>
         </div>
         <aside class="lot-sidebar">
           <div class="lot-side-card" id="lot-cars-card">
@@ -246,6 +258,8 @@
             <p class="lot-car-total"><span id="home-car-total-label">待结算总收益</span><span id="home-car-total-value"><svg class="icon coin-icon m-only" aria-hidden="true"><use href="#i-coin"/></svg><strong id="home-car-income">0</strong><span class="pc-only"> 金币</span></span></p>
             <div id="home-cars"></div>
           </div>
+          <!-- 移动端顶栏「在途收益」专用数据源：始终展示我的车辆与一键回库，拜访好友时也不被覆盖 -->
+          <div class="lot-side-card hidden" id="my-cars-card" aria-hidden="true"></div>
           <div class="lot-side-card" id="lot-messages">
             <div class="side-card-tabs" role="tablist" aria-label="车场记录">
               <button type="button" class="sub-tab active" data-home-note="messages" role="tab" aria-selected="true">最近留言</button>

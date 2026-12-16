@@ -93,7 +93,8 @@ export function createFleetUi({
     { selector: '[data-market-sub]', run: (marketSubBtn: HTMLButtonElement) => {
         state.marketSubTab = marketSubBtn.dataset.marketSub!;
         renderMarket();
-
+        const sheetBody = document.getElementById('sheet-body');
+        if (sheetBody) sheetBody.scrollTop = 0;
     } },
     { selector: '[data-claim-return]', run: async (button: HTMLButtonElement) => {
         button.disabled = true;

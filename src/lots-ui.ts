@@ -159,13 +159,13 @@ export function createLotsUi({
     setTabBadge('home', foreignCount);
     const myTitle = me.parkName ? me.parkName : '我的停车场';
     const isMineLot = state.activeLotOwnerId === me.id;
+    // 移动端：回家按钮已整合进底部快捷串门条（#friend-dock-action），不再悬浮压在场景上；
+    // 底部导航（朋友/车库/商店/流水/设置）与右侧 HUD（车/留言/动态/排行）在自家与拜访态始终常驻，
+    // 无需回家即可切换车库、商店、流水、设置、动态、排行与留言。
     const goHomeBtn = document.getElementById('go-home-btn');
-    if (goHomeBtn) goHomeBtn.classList.toggle('hidden', isMineLot);
-    // 底部导航仅在自己家显示；拜访好友时托盘贴底替代导航
+    if (goHomeBtn) goHomeBtn.classList.add('hidden');
     const bottomNav = document.querySelector('.bottom-nav');
-    if (bottomNav) bottomNav.classList.toggle('hidden', !isMineLot);
-    // 右侧悬浮钮模式：自家 = 全部按钮；访客 = 只留「他的车」。
-    // 模式切换时重放入场编排动效（dataset 记忆上次模式，普通刷新不重放）
+    if (bottomNav) bottomNav.classList.remove('hidden');
     const hud = document.querySelector('.scene-hud') as HTMLElement | null;
     if (hud) {
       const mode = isMineLot ? 'own' : 'visit';
@@ -173,7 +173,7 @@ export function createLotsUi({
       if (hud.dataset.hudMode !== mode) {
         hud.dataset.hudMode = mode;
         hud.classList.remove('is-entering');
-        void hud.offsetWidth;   // 强制回流，让动画可重新触发
+        void hud.offsetWidth;
         hud.classList.add('is-entering');
       }
     }
@@ -286,39 +286,71 @@ export function createLotsUi({
   }
 
   function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {
+    const dock = document.getElementById('friend-dock');
+    const dockAction = document.getElementById('friend-dock-action') as HTMLButtonElement | null;
     const carousel = $('#friend-carousel');
     const visiting = activeIndex >= 0;
-    // 场景左右箭头：PC 拜访好友时的切换控件（移动端由样式隐藏，改用底部好友托盘）
+    const mobile = isMobileUi();
+    // 场景左右箭头：PC 拜访好友时的切换控件（移动端由样式隐藏）
     $('#lot-scene-arrows').classList.toggle('hidden', !visiting);
-    carousel.classList.toggle('hidden', !visiting);
-    if (!visiting) return;
+    // 移动端：有好友时常驻 #friend-dock；在家只展示「逛一家」单钮，不铺其他玩家胶囊，
+    // 进别人家后左侧切为「回家」并展开横向好友胶囊流；PC 端沿用拜访时显示底部轮播条。
+    const showDock = mobile ? friends.length > 0 : visiting;
+    const showCarousel = visiting;
+    if (dock) {
+      dock.classList.toggle('hidden', !showDock);
+      dock.classList.toggle('is-visiting', visiting);
+    }
+    carousel.classList.toggle('hidden', !showCarousel);
+    if (dockAction) {
+      dockAction.dataset.dockMode = visiting ? 'home' : 'next';
+      dockAction.setAttribute('aria-label', visiting ? '回到自己的车库' : '一键逛下一家');
+      const labelEl = dockAction.querySelector('.dock-action-label');
+      if (labelEl) labelEl.textContent = visiting ? '回家' : '逛一家';
+    }
+    if (!showCarousel) return;
 
-    const previous = $<HTMLButtonElement>('#lot-previous');
-    const next = $<HTMLButtonElement>('#lot-next');
-    previous.dataset.friendId = friends[activeIndex - 1]?.id ?? '';
-    next.dataset.friendId = friends[activeIndex + 1]?.id ?? '';
-    previous.disabled = !previous.dataset.friendId;
-    next.disabled = !next.dataset.friendId;
+    if (visiting) {
+      const previous = $<HTMLButtonElement>('#lot-previous');
+      const next = $<HTMLButtonElement>('#lot-next');
+      previous.dataset.friendId = friends[activeIndex - 1]?.id ?? '';
+      next.dataset.friendId = friends[activeIndex + 1]?.id ?? '';
+      previous.disabled = !previous.dataset.friendId;
+      next.disabled = !next.dataset.friendId;
+    }
 
-    const orderChanged = carousel.childElementCount !== friends.length ||
-      friends.some((friend, index) => (carousel.children[index] as HTMLElement).dataset.friendId !== friend.id);
+    // 移动端快捷串门条按「黄金商圈 → 有空位 → 可举报 → 昵称」排序，自家出发一眼先看到最值得逛的好友
+    const orderedFriends = mobile
+      ? [...friends].sort((a, b) =>
+        Number(b.isHotspot) - Number(a.isHotspot) ||
+        Number(b.available > 0) - Number(a.available > 0) ||
+        b.available - a.available ||
+        b.reportable - a.reportable ||
+        a.name.localeCompare(b.name, 'zh'))
+      : friends;
+    const activeId = visiting ? friends[activeIndex]?.id : '';
+
+    const orderChanged = carousel.childElementCount !== orderedFriends.length ||
+      orderedFriends.some((friend, index) => (carousel.children[index] as HTMLElement).dataset.friendId !== friend.id);
     if (orderChanged) {
-      carousel.innerHTML = friends.map(({ id }) =>
+      carousel.innerHTML = orderedFriends.map(({ id }) =>
         '<button type="button" class="friend-thumbnail" data-friend-id="' + esc(id) + '">' +
-        '<span class="friend-avatar" aria-hidden="true"></span>' +
+        '<span class="friend-avatar-wrap"><span class="friend-avatar" aria-hidden="true"></span><span class="friend-hot-dot" aria-hidden="true">🔥</span></span>' +
         '<span class="friend-identity"><strong></strong><small></small></span></button>'
       ).join('');
     }
-    friends.forEach(({ name, initial, available, spots, isHotspot }, index) => {
+    orderedFriends.forEach(({ id, name, initial, available, spots, isHotspot }, index) => {
       const card = carousel.children[index];
-      card.setAttribute('aria-current', String(index === activeIndex));
+      card.setAttribute('aria-current', String(Boolean(activeId && id === activeId)));
       card.classList.toggle('is-hotspot', Boolean(isHotspot));
       card.classList.toggle('is-full', available === 0);
       card.querySelector('.friend-avatar')!.textContent = initial;
       card.querySelector('strong')!.textContent = name;
-      card.querySelector('small')!.textContent = '剩余 ' + available + ' / ' + spots.length;
+      card.querySelector('small')!.textContent = mobile
+        ? (available > 0 ? '空' + available : '满')
+        : '剩余 ' + available + ' / ' + spots.length;
     });
-    if (orderChanged) centerActiveFriendThumbnail();
+    if (orderChanged && visiting) centerActiveFriendThumbnail();
   }
 
   function centerActiveFriendThumbnail(behavior: ScrollBehavior = 'instant') {
@@ -419,7 +451,7 @@ export function createLotsUi({
     list.innerHTML = items.map(f => {
       const initial = [...f.name][0] || '';
       const tags = [];
-      if (f.isHotspot) tags.push('<span class="badge hot">🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×</span>');
+      if (f.isHotspot) tags.push('<span class="badge hot is-hotspot-badge">🔥 黄金商圈 ' + HOTSPOT_MULTIPLIER + '×</span>');
       if (f.primeVacant) tags.push('<span class="badge hot">👑 1号旺位空</span>');
       if (f.isTopRival) tags.push('<span class="badge rival">⚔️ 头号宿敌</span>');
       if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
@@ -434,9 +466,11 @@ export function createLotsUi({
             '% · 赏金 +' + q.instantReward + '</small>'
           : '';
         const slotState = s.car ? 'is-occupied' : s.cone ? 'is-locked' : 'is-vacant';
-        // 车位上有车时标出车主：自己的车显示「我停的」，别人的车显示车主名
+        // 车位上有车时标出车主：自己的车高亮显示「★ 我停的」，别人的车显示车主名
+        const isMineCar = Boolean(s.car && s.car.playerId === state.me?.id);
         const owner = s.car
-          ? '<small class="slot-owner">👤' + esc(s.car.playerId === state.me?.id ? '我停的' : s.car.ownerNickname) + '</small>'
+          ? '<small class="slot-owner' + (isMineCar ? ' is-mine-car' : '') + '">' +
+            (isMineCar ? '★ 我停的' : '👤 ' + esc(s.car.ownerNickname)) + '</small>'
           : '';
         // 不标 1/2/3 号位，也不按旺位/商圈特殊化车位格——商圈朋友整卡背景已是金调；
         // 空位显示可停，占用显示车型与车主
@@ -492,6 +526,16 @@ export function createLotsUi({
         if (!prevId) return;
         openParkingLot(prevId);
         scheduleRefresh();
+    } },
+    { selector: '#friend-dock-action', run: (btn: HTMLButtonElement) => {
+        if (btn.dataset.dockMode === 'home') {
+          if (!state.me) return;
+          state.lotBackStack = [];
+          openParkingLot(state.me.id);
+          scheduleRefresh();
+        } else {
+          visitNextFriend();
+        }
     } },
     { selector: '#go-home-btn', run: () => {
         if (!state.me) return;

@@ -38,13 +38,13 @@ export function renderItemShop(shop: ShopState, coins: number): { summary: strin
       '<span class="badge ' + (it.qty ? 'idle' : '') + '">背包 ' + it.qty + '/' + it.bagCap + '</span></div>' +
       '<p class="shop-item-desc">' + rich(it.summary) + '</p>' +
       (it.id === 'bounty' && it.qty ? '<p>先买先用 · 下一张购价 ' + it.nextPaidPrice.toLocaleString('zh-CN') + ' 金币</p>' : '') +
-      '<div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
+      '<div class="shop-item-footer"><div class="stat-line"><span>售价 <b>' + it.price.toLocaleString('zh-CN') + '</b></span>' +
       '<span>' + periodText + '<b>' + it.remainingLimit + '/' + it.limit + '</b></span></div>' +
+      '<button type="button" class="btn primary" data-buy-item="' + esc(it.id) + '"' +
+      (disabled ? ' disabled' : '') + '>' + reason + '</button></div>' +
       (it.pendingReturns?.length ? '<div class="actions"><button type="button" class="btn" data-claim-return="' +
         esc(it.pendingReturns[0]) + '"' + (fullBag ? ' disabled' : '') + '>领取回库补偿（剩 ' + it.pendingReturns.length +
-        ' 件）</button>' + (fullBag ? '请先腾出背包空间' : '') + '</div>' : '') +
-      '<div class="actions"><button type="button" class="btn primary" data-buy-item="' + esc(it.id) + '"' +
-      (disabled ? ' disabled' : '') + '>' + reason + '</button></div></div>';
+        ' 件）</button>' + (fullBag ? '请先腾出背包空间' : '') + '</div>' : '') + '</div>';
   }).join('') || '<p class="empty-state">暂无道具</p>';
   return { summary, cards };
 }

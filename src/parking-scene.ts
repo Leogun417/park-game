@@ -66,7 +66,7 @@ interface SlotLayout {
 const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
 // 竖屏（手机全屏）专用背景池：bg1-courtyard.jpg（1:2 手绘俯视庭院与质感沥青场地），
 // 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 道路漆面标线），避免 cover 裁切错位。
-const PORTRAIT_BACKGROUNDS = ['/art/bg1-courtyard.jpg'] as const;
+const PORTRAIT_BACKGROUNDS = ['/art/bg1-courtyard.jpg?v=2'] as const;
 
 function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
   const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
@@ -102,24 +102,24 @@ const slotLayouts: readonly SlotLayout[] = [
   }
 ];
 
-// 竖屏（手机全屏场景）布局：bg1 为庭院手绘图——顶部 0..37% 是房屋花木，下方 36.9%..72.4%
-// 是一整块深色石板场地（左缘 x≈17.6%，左上/左下圆角，向右直通屏幕右缘），底部是花圃小径。
-// 车位左列纵排（1上 2中 3下）贴着整个石板区上下均匀铺开（上缘 37.2 贴墙沿线、下缘 72.0 贴石板
-// 下沿，中段间隙尽量放大），右侧石板区留作行车道；车贴沿底部走廊（y=66）从右缘进场，
-// 左行到转弯点后倒车入库，出库时车头朝外前行、沿走廊驶出；回家钮/好友托盘落在下方花圃上。
-const gatePortrait: ScenePoint = [112, 66];
+// 竖屏（手机全屏场景）布局：重绘后的 bg1-courtyard.jpg 将石板场地整体上移居中——
+// 顶部 0..20% 为紧凑屋檐花墙，20%..60% 为宽敞深色石板车场（左缘 x≈17.5%，右通入口），
+// 下方 60%..100% 为宽阔花圃小径（自然承托底栏与「逛一家/回家」浮条）。
+// 3 个车位均匀分布于石板区左列（x=38%，宽 34% × 高 10.2%，与庭院家具/花木比例协调），
+// 车位纵向中心 28.2 / 41.8 / 55.4（给 1 号位顶部旺位/商圈徽标留出完整石板空间，相邻间距 3.4%）。
+const gatePortrait: ScenePoint = [112, 54];
 const slotLayoutsPortrait: readonly SlotLayout[] = [
   {
-    bay: [38, 42.8], turn: [64, 66], exitControls: [[50, 42.8], [46, 42.8]],
-    entry: { alignX: 48, controls: [[60, 58], [50, 46.3]] }
+    bay: [38, 28.2], turn: [68, 54], exitControls: [[50, 28.2], [46, 28.2]],
+    entry: { alignX: 48, controls: [[62, 46], [50, 32]] }
   },
   {
-    bay: [38, 55.1], turn: [64, 66], exitControls: [[50, 55.1], [46, 55.1]],
-    entry: { alignX: 48, controls: [[60, 60], [50, 52]] }
+    bay: [38, 41.8], turn: [68, 54], exitControls: [[50, 41.8], [46, 41.8]],
+    entry: { alignX: 48, controls: [[62, 48], [50, 40]] }
   },
   {
-    bay: [38, 67.4], turn: [64, 66], exitControls: [[50, 67.4], [46, 67.4]],
-    entry: { alignX: 48, controls: [[60, 66], [50, 66]] }
+    bay: [38, 55.4], turn: [68, 54], exitControls: [[50, 55.4], [46, 55.4]],
+    entry: { alignX: 48, controls: [[62, 54], [50, 54]] }
   }
 ];
 

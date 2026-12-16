@@ -307,8 +307,11 @@ export function createAccountUi({
         settingsCat = btn.dataset.settingsCat || 'account';
         renderSettings();
     } },
-    { selector: '#btn-change-username', run: async () => {
-        const nextName = ($<HTMLInputElement>('#new-username')?.value || '').trim().slice(0, 12);
+    { selector: '#btn-change-username', run: async (btn: HTMLButtonElement) => {
+        // 移动端抽屉克隆了 #tab-settings 到 #sheet-body，必须从当前点击按钮所在容器取值，
+        // 避免全局 querySelector 命中隐藏原节点里的旧用户名
+        const scope = btn.closest('#sheet-body, #tab-settings') || document;
+        const nextName = (scope.querySelector<HTMLInputElement>('#new-username')?.value || '').trim().slice(0, 12);
         const curName = state.me?.username || state.me?.nickname || '';
         if (!nextName) return toast('请输入新用户名（1–12 字）', true);
         if (nextName === curName) return toast('新用户名不能与当前用户名相同', true);
@@ -319,8 +322,8 @@ export function createAccountUi({
           '<button type="button" class="dialog-action" id="rename-confirm">确认修改</button></footer>');
         $('#rename-cancel').onclick = closeModal;
         $('#rename-confirm').onclick = async (ev) => {
-          const btn = ev.currentTarget as HTMLButtonElement;
-          btn.disabled = true;
+          const confirmBtn = ev.currentTarget as HTMLButtonElement;
+          confirmBtn.disabled = true;
           try {
             const d = await api('/api/me/username', { method: 'POST', body: { username: nextName } });
             state.me = d.player;
@@ -330,15 +333,17 @@ export function createAccountUi({
             toast('用户名已修改为「' + state.me.username + '」（原 PIN 保持不变）');
             scheduleRefresh();
           } catch (err) {
-            btn.disabled = false;
+            confirmBtn.disabled = false;
             toast(errorMessage(err), true);
           }
         };
 
     } },
-    { selector: '#btn-park-name', run: async () => {
+    { selector: '#btn-park-name', run: async (btn: HTMLButtonElement) => {
         try {
-          const d = await api('/api/me/park-name', { method: 'POST', body: { parkName: $<HTMLInputElement>('#new-park-name').value } });
+          const scope = btn.closest('#sheet-body, #tab-settings') || document;
+          const parkName = scope.querySelector<HTMLInputElement>('#new-park-name')?.value ?? '';
+          const d = await api('/api/me/park-name', { method: 'POST', body: { parkName } });
           state.me = d.player;
           updateHeader();
           renderSettings();

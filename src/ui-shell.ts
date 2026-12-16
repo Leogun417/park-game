@@ -65,7 +65,7 @@ const TAB_TITLES: Record<string, string> = {
 // 弹窗面板的数据源（面板内容变化时自动同步到打开中的弹窗）
 const SHEET_SOURCES = [
   '#tab-friends', '#tab-garage', '#tab-market', '#tab-rank', '#tab-ledger', '#tab-settings',
-  '#lot-cars-card', '#lot-messages', '#lot-feed-card'
+  '#lot-cars-card', '#my-cars-card', '#lot-messages', '#lot-feed-card'
 ];
 
 export function createUiShell(
@@ -188,9 +188,11 @@ export function createUiShell(
   }
 
   function openSheet(source: string, title: string) {
+    const switching = source !== sheetSource;
     sheetSource = source;
     const sheet = $<HTMLDialogElement>('#sheet-box');
     $('#sheet-title').textContent = title;
+    if (switching) $('#sheet-body').scrollTop = 0;
     renderSheetBody();
     if (!sheet.open) sheet.showModal();
     mountToastArea();
@@ -273,22 +275,33 @@ function playUiTick() {
   } catch { /* 音频设备不可用时静默 */ }
 }
 
-// 「?」提示气泡防横向溢出：默认左对齐锚定；超出视口右缘改为右对齐；
-// 两侧都放不下时贴视口左缘（气泡宽度已在 CSS 里按视口封顶）
+// 「?」提示气泡防横向溢出：优先以所在滚动容器（.modal-scroll / #sheet-body）为边界裁剪，
+// 避免气泡宽度超出弹窗内层而被 overflow 裁掉左右文字。
 function clampHintBubble(holder: HTMLElement) {
   const body = holder.querySelector<HTMLElement>('.hint-body');
   if (!body) return;
   body.style.left = '';
   body.style.right = '';
-  const margin = 12;
-  const vw = document.documentElement.clientWidth;
-  if (body.getBoundingClientRect().right <= vw - margin) return;
-  body.style.left = 'auto';
-  body.style.right = '0';
-  if (body.getBoundingClientRect().left < margin) {
+  body.style.maxWidth = '';
+  const container = holder.closest<HTMLElement>('.modal-scroll, #sheet-body');
+  const rect = container?.getBoundingClientRect();
+  const minLeft = rect ? rect.left + 4 : 12;
+  const maxRight = rect ? rect.right - 4 : document.documentElement.clientWidth - 12;
+  const availWidth = Math.max(160, Math.floor(maxRight - minLeft));
+  body.style.maxWidth = availWidth + 'px';
+  const bodyRect = body.getBoundingClientRect();
+  if (bodyRect.right > maxRight) {
+    const shift = bodyRect.right - maxRight;
+    const holderLeft = holder.getBoundingClientRect().left;
+    const targetLeft = Math.max(minLeft, bodyRect.left - shift);
+    body.style.right = 'auto';
+    body.style.left = Math.round(targetLeft - holderLeft) + 'px';
+  }
+  const afterRect = body.getBoundingClientRect();
+  if (afterRect.left < minLeft) {
     const holderLeft = holder.getBoundingClientRect().left;
     body.style.right = 'auto';
-    body.style.left = (margin - holderLeft) + 'px';
+    body.style.left = Math.round(minLeft - holderLeft) + 'px';
   }
 }
 
