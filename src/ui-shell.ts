@@ -49,7 +49,7 @@ const TAB_TITLES: Record<string, string> = {
 // 弹窗面板的数据源（面板内容变化时自动同步到打开中的弹窗）
 const SHEET_SOURCES = [
   '#tab-friends', '#tab-garage', '#tab-market', '#tab-rank', '#tab-ledger', '#tab-settings',
-  '#lot-cars-card', '#lot-messages', '#home-feed'
+  '#lot-cars-card', '#lot-messages', '#lot-feed-card'
 ];
 
 export function createUiShell(
@@ -95,22 +95,27 @@ export function createUiShell(
     setTimeout(() => el.remove(), 1800);
   }
 
-  // ---- 朋友圈动态未读红点：最新一条动态的 id 与「已读标记」不一致即亮点。
+  // ---- 朋友圈动态未读红点：「置顶小报 id + 最新普通动态 id」指纹与「已读标记」不一致即亮点。
+  // 只看 feed[0] 会被置顶的每周小报顶住（周一 00:00 起 48h 内新动态永远点不亮），所以两条都比对。
   // 标记按玩家 id 分开存（同机多账号互不干扰），点开「动态」面板即视为已读。
   function feedSeenKey(playerId: string) { return 'q_feed_seen_' + playerId; }
 
+  function feedFingerprint() {
+    const pinned = state.feed.find(f => f.pinned)?.id || '';
+    const newestEvent = state.feed.find(f => !f.pinned)?.id || '';
+    return pinned + '|' + newestEvent;
+  }
+
   function updateFeedDot() {
-    const buttons = document.querySelectorAll('[data-sheet-source="#home-feed"]');
+    const buttons = document.querySelectorAll('[data-sheet-source="#lot-feed-card"]');
     if (!buttons.length) return;
-    const newest = state.feed[0]?.id || '';
     const seen = state.me ? localStorage.getItem(feedSeenKey(state.me.id)) : null;
-    const show = Boolean(state.me && newest && newest !== seen);
+    const show = Boolean(state.me && state.feed.length && feedFingerprint() !== seen);
     buttons.forEach(button => button.classList.toggle('has-dot', show));
   }
 
   function markFeedSeen() {
-    const newest = state.feed[0]?.id;
-    if (state.me && newest) localStorage.setItem(feedSeenKey(state.me.id), newest);
+    if (state.me && state.feed.length) localStorage.setItem(feedSeenKey(state.me.id), feedFingerprint());
     updateFeedDot();
   }
 
@@ -388,7 +393,7 @@ function applyTab(name: string) {
     $$('[data-sheet-source]').forEach(button => button.onclick = () => {
       const source = button.dataset.sheetSource;
       if (source) openSheet(source, button.dataset.sheetTitle || '');
-      if (source === '#home-feed') markFeedSeen();
+      if (source === '#lot-feed-card') markFeedSeen();
     });
     const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
     if (sheet) {

@@ -226,7 +226,7 @@
             <div class="scene-hud" aria-label="快捷入口">
               <button type="button" class="hud-btn" data-sheet-source="#lot-cars-card" data-sheet-title="我的车辆" style="--stagger-i:0"><span class="hud-disc" aria-hidden="true"><svg class="icon is-car"><use href="#i-car"/></svg></span><span class="hud-label">我的车</span></button>
               <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-chat"/></svg></span><span class="hud-label">留言</span></button>
-              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#home-feed" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
+              <button type="button" class="hud-btn hud-own-only" data-sheet-source="#lot-feed-card" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
               <button type="button" class="hud-btn hud-own-only" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-trophy"/></svg></span><span class="hud-label">排行</span></button>
             </div>
             <!-- 移动端定位车辆跳转后的"返回上一家"浮钮（PC 隐藏，无返回栈时隐藏） -->
@@ -255,7 +255,8 @@
           </div>
           <div class="lot-side-card" id="lot-feed-card">
             <div id="rival-banner" class="rival-banner hidden"></div>
-            <h2>朋友圈动态</h2>
+            <!-- feed-card-title：弹窗面板里与面板标题重复，由样式在弹层内隐藏（PC 侧栏不受影响） -->
+            <h2 class="feed-card-title">朋友圈动态</h2>
             <div id="home-feed"></div>
           </div>
         </aside>

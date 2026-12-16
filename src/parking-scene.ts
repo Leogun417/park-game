@@ -282,17 +282,10 @@ export class ParkingScene {
     if (this.ownerId !== ownerId) {
       this.clearAnimations();
       this.ownerId = ownerId;
-    } else {
-      // If a slot became empty while an incoming animation was still registered, cancel it immediately.
-      for (const slot of slots) {
-        const active = this.movements.get(slot.id);
-        if (active && !slot.car && active.direction === 'in') {
-          active.animation.cancel();
-          active.sprite.remove();
-          this.movements.delete(slot.id);
-        }
-      }
     }
+    // 注意：同车主重渲染时不主动取消「入库中」动画——挪车场景下 SSE 离场事件会先于
+    // HTTP 响应落地，此刻新位在本地尚未有车，若在此取消会误杀刚启动的入库过场
+    //（动画播完由 onfinish 自清理，车位真变空时幻影不超过一个动画时长）。
 
     const now = Date.now();
     const slotTag = (slot: SceneSlot) => {

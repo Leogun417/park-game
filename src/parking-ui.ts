@@ -528,7 +528,8 @@ export function createParkingUi({
             : d.isHotspot ? '已停入今日黄金商圈（' + HOTSPOT_MULTIPLIER + '×）'
               : d.isPrime ? '已停入 1 号旺位（' + PRIME_SLOT_MULTIPLIER + '×）'
                 : '停车成功，开始赚金币');
-        finishMovement(d.event, { stay: !fixedSlot });
+        // 目标车位就在当前车场时留在原地（快停不跳页）；跨车场时切到目标车场播入库过场动画
+        finishMovement(d.event, { stay: slot.ownerId === view().activeLotOwnerId });
       } catch (error) {
         button.disabled = false;
         toast(errorMessage(error), true);

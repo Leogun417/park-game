@@ -1050,6 +1050,18 @@ td .btn { padding: 4px 9px; }
   padding: 15px;
 }
 .lot-side-card h2 { margin: 0 0 10px; font-size: 15px; }
+/* PC 侧栏「朋友圈动态」列表内滚：卡片不随条目数无限拉高；
+   移动端弹层里由 #sheet-body #home-feed（双 id 特异性）覆盖回满高整体滚动 */
+#home-feed {
+  max-height: 400px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cdb98a transparent;
+}
+#home-feed::-webkit-scrollbar { width: 6px; }
+#home-feed::-webkit-scrollbar-thumb { background: rgba(205, 185, 138, .8); border-radius: 999px; }
+#home-feed::-webkit-scrollbar-track { background: transparent; }
 .lot-car-heading {
   display: flex;
   justify-content: space-between;
@@ -5299,6 +5311,11 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 
 /* ---------- 朋友圈动态：图标卡片化（替代纯文本行） ---------- */
 #home-feed { display: flex; flex-direction: column; gap: 8px; }
+/* 移动端「动态」弹窗面板以整卡（#lot-feed-card）为数据源：
+   面板标题已由 sheet-head 承担，卡片内的同名标题在弹层里不重复显示；
+   侧栏给 #home-feed 的 320px 限高（内滚）在弹层里取消——面板整体滚动，列表恢复满高 */
+#sheet-body .feed-card-title { display: none; }
+#sheet-body #home-feed { max-height: none; overflow-y: visible; }
 .feed-item {
   display: flex;
   gap: 10px;
