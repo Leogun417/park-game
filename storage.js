@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 14) throw new Error('数据库版本比当前程序更新');
-      if (version === 14) return;
+      if (version < 0 || version > 15) throw new Error('数据库版本比当前程序更新');
+      if (version === 15) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -374,11 +374,55 @@ function openStore(dir) {
           connection.exec("ALTER TABLE players ADD COLUMN economyIndexDay TEXT NOT NULL DEFAULT ''");
         }
       }
+      // 累计榜统计：ledger 会滚动裁剪（只留最近 LEDGER_MAX_ROWS 条），累计口径不能直接查流水。
+      // player_stats 由触发器在罚单/分红入账时同步累加；被举报次数不入表，榜单实时取 reports 全量（该表从不清理）。
+      function upgradePlayerStats(v) {
+        if (v >= 15) return;
+        connection.exec(`
+          CREATE TABLE IF NOT EXISTS player_stats (
+            playerId TEXT PRIMARY KEY REFERENCES players(id),
+            ticketsReceived INTEGER NOT NULL DEFAULT 0,
+            fineTotal INTEGER NOT NULL DEFAULT 0,
+            reportRewards INTEGER NOT NULL DEFAULT 0
+          ) STRICT;
+        `);
+        // 触发器建在 ledger 上，极老的简表存档可能没有 ledger，先确认表存在再挂。
+        const hasLedger = db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ledger'").length > 0;
+        if (hasLedger) {
+          connection.exec(`
+            CREATE TRIGGER IF NOT EXISTS ledger_stats_fines AFTER INSERT ON ledger
+              WHEN new.type IN ('TICKET_FINE', 'REPORT_FINE') AND new.amount < 0 BEGIN
+              INSERT INTO player_stats (playerId, ticketsReceived, fineTotal, reportRewards)
+              VALUES (new.playerId, new.type = 'TICKET_FINE', -new.amount, 0)
+              ON CONFLICT(playerId) DO UPDATE SET
+                ticketsReceived = ticketsReceived + (new.type = 'TICKET_FINE'),
+                fineTotal = fineTotal - new.amount;
+            END;
+            CREATE TRIGGER IF NOT EXISTS ledger_stats_reward AFTER INSERT ON ledger
+              WHEN new.type = 'REPORT_REWARD' BEGIN
+              INSERT INTO player_stats (playerId, ticketsReceived, fineTotal, reportRewards)
+              VALUES (new.playerId, 0, 0, new.amount)
+              ON CONFLICT(playerId) DO UPDATE SET reportRewards = reportRewards + new.amount;
+            END;
+          `);
+          if (!db.get("SELECT 1 FROM meta WHERE key = 'playerStatsSeeded'")) {
+            // 存量一次性播种：被裁剪掉的早期流水无法追溯，能查到多少算多少；已播种过则跳过，避免重复累加。
+            db.run(`INSERT INTO player_stats (playerId, ticketsReceived, fineTotal, reportRewards)
+              SELECT playerId,
+                count(CASE WHEN type = 'TICKET_FINE' AND amount < 0 THEN 1 END),
+                coalesce(sum(CASE WHEN type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0 THEN -amount END), 0),
+                coalesce(sum(CASE WHEN type = 'REPORT_REWARD' THEN amount END), 0)
+              FROM ledger GROUP BY playerId`);
+            db.run("INSERT OR IGNORE INTO meta VALUES ('playerStatsSeeded', '1')");
+          }
+        }
+      }
       if (version >= 10) {
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
-        connection.exec('PRAGMA user_version = 14');
+        upgradePlayerStats(version);
+        connection.exec('PRAGMA user_version = 15');
         return;
       }
       if (version === 0) {
@@ -395,7 +439,8 @@ function openStore(dir) {
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
-        connection.exec('PRAGMA user_version = 14');
+        upgradePlayerStats(version);
+        connection.exec('PRAGMA user_version = 15');
         return;
       }
       if (version < 2) {
@@ -460,7 +505,8 @@ function openStore(dir) {
       upgradeParking();
       upgradeWechat(version);
       upgradeEconomyIndex(version);
-      connection.exec('PRAGMA user_version = 14');
+      upgradePlayerStats(version);
+      connection.exec('PRAGMA user_version = 15');
     });
     return db;
   } catch (error) {

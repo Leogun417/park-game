@@ -313,6 +313,7 @@ export function createLotsUi({
       const card = carousel.children[index];
       card.setAttribute('aria-current', String(index === activeIndex));
       card.classList.toggle('is-hotspot', Boolean(isHotspot));
+      card.classList.toggle('is-full', available === 0);
       card.querySelector('.friend-avatar')!.textContent = initial;
       card.querySelector('strong')!.textContent = name;
       card.querySelector('small')!.textContent = '剩余 ' + available + ' / ' + spots.length;
@@ -427,21 +428,31 @@ export function createLotsUi({
       if (f.isReportedMe) tags.push('<span class="badge warn">曾举报过我</span>');
       const statuses = f.spots.map(s => {
         const canReport = isSlotReportable(s);
-        const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
         const q = canReport ? s.car?.ticketPenalty?.report : undefined;
         const details = q
-          ? '<small>' + (q.isBigFish ? '🐟 大肥鱼' : '早举报') + ' · 成功 ' + Math.round(q.successRate * 100) +
+          ? '<small class="slot-report">' + (q.isBigFish ? '🐟 大肥鱼' : '早举报') + ' ' + Math.round(q.successRate * 100) +
             '% · 赏金 +' + q.instantReward + '</small>'
           : '';
         const slotState = s.car ? 'is-occupied' : s.cone ? 'is-locked' : 'is-vacant';
-        return '<span class="friend-slot ' + slotState + (canReport ? ' is-reportable' : '') + '">' +
-          '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? '' : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
-          '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '可停空位') + '</strong>' + details + '</span>';
+        // 车位上有车时标出车主：自己的车显示「我停的」，别人的车显示车主名
+        const owner = s.car
+          ? '<small class="slot-owner">👤' + esc(s.car.playerId === state.me?.id ? '我停的' : s.car.ownerNickname) + '</small>'
+          : '';
+        // 不标 1/2/3 号位，也不按旺位/商圈特殊化车位格——商圈朋友整卡背景已是金调；
+        // 空位显示可停，占用显示车型与车主
+        const body = s.car
+          ? '<strong>' + esc(s.car.model.name) + '</strong>' + owner
+          : s.cone
+            ? '<strong>🚧 施工中</strong>'
+            : '<strong>可停</strong>';
+        return '<span class="friend-slot ' + slotState +
+          (canReport ? ' is-reportable' : '') + '" data-no="' + (s.index + 1) + '">' + body + details + '</span>';
       }).join('');
       return '<button type="button" class="friend-card' + (f.isHotspot ? ' is-hotspot' : '') + '" data-friend-id="' + esc(f.id) + '">' +
         '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
-        '<span class="friend-identity"><strong>' + esc(f.parkName || f.name) +
-        (f.parkName ? '<span class="park-sub-owner">(' + esc(f.name) + ')</span>' : '') + '</strong>' +
+        // 停车库名与用户名分行各自省略：库名再长也不吞掉用户名
+        '<span class="friend-identity"><strong>' + esc(f.parkName || f.name) + '</strong>' +
+        (f.parkName && f.parkName !== f.name ? '<span class="park-sub-owner">' + esc(f.name) + '</span>' : '') +
         '<small>剩余 ' + f.available + ' / ' + f.spots.length + ' 个车位</small></span>' +
         '<span class="friend-visit">拜访 <span aria-hidden="true">↗</span></span></span>' +
         (tags.length ? '<span class="friend-tags">' + tags.join('') + '</span>' : '') +

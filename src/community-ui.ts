@@ -58,17 +58,24 @@ export function createCommunityUi({
     }).join('');
   }
 
+  // 排行榜二级页签：第一级三组（财富/举报/受罚），第二级每组两个口径；state.rankTab 始终存二级口径 id
+  const RANK_GROUPS = [
+    { id: 'wealth', label: '💰 财富榜', tabs: [{ id: 'asset', label: '总资产' }, { id: 'cash', label: '现金' }] },
+    { id: 'report', label: '📸 举报榜', tabs: [{ id: 'todayReports', label: '今日举报' }, { id: 'reportsAll', label: '累计举报' }] },
+    { id: 'victim', label: '🎫 受罚榜', tabs: [{ id: 'victims', label: '今日受罚' }, { id: 'victimsAll', label: '累计受罚' }] }
+  ];
+  const lastLeaf = new Map<string, string>(RANK_GROUPS.map(g => [g.id, g.tabs[0].id]));
+
   function renderRank() {
     if (!state.rank || !state.rank.cash) return $('#tab-rank').innerHTML = '<h2>排行榜</h2><div class="empty-state">还没有玩家</div>';
     const fmtNum = (n = 0) => n.toLocaleString('zh-CN');
-    const tabsHtml = '<div class="sub-tabs" role="tablist" aria-label="排行榜切换">' + [
-      { id: 'asset', label: '总资产' },
-      { id: 'cash', label: '现金' },
-      { id: 'todayReports', label: '今日举报' },
-      { id: 'reports', label: '昨日举报' },
-      { id: 'victims', label: '今日受罚' }
-    ].map(t => '<button type="button" class="sub-tab' + (state.rankTab === t.id ? ' active' : '') +
-      '" data-rank-tab="' + t.id + '" role="tab" aria-selected="' + String(state.rankTab === t.id) + '">' + t.label + '</button>').join('') + '</div>';
+    const activeGroup = RANK_GROUPS.find(g => g.tabs.some(t => t.id === state.rankTab)) || RANK_GROUPS[0];
+    const groupTabsHtml = '<div class="sub-tabs rank-group-tabs" role="tablist" aria-label="榜单分组">' +
+      RANK_GROUPS.map(g => '<button type="button" class="sub-tab' + (g === activeGroup ? ' active' : '') +
+        '" data-rank-group="' + g.id + '" role="tab" aria-selected="' + String(g === activeGroup) + '">' + g.label + '</button>').join('') + '</div>';
+    const leafTabsHtml = '<div class="sub-tabs rank-leaf-tabs" role="tablist" aria-label="榜单切换">' +
+      activeGroup.tabs.map(t => '<button type="button" class="sub-tab' + (state.rankTab === t.id ? ' active' : '') +
+        '" data-rank-tab="' + t.id + '" role="tab" aria-selected="' + String(state.rankTab === t.id) + '">' + t.label + '</button>').join('') + '</div>';
 
     const MEDALS = ['\u{1F947}', '\u{1F948}', '\u{1F949}'];
     const rankItem = <T extends { rank: number; id: string; username?: string; nickname?: string | null }>(r: T, main: string, value: string) => {
@@ -84,57 +91,75 @@ export function createCommunityUi({
         '<small>最好的车 · ' + esc(r.bestModel || '—') + '</small>', fmtNum(r[valueKey]))).join('');
       return '<h2>' + title + '</h2><ol class="rank-list">' + items + '</ol>';
     };
+    const oldServerMsg = (title: string) => '<h2>' + title + '</h2><div class="empty-state">服务端版本较旧，暂无该榜单数据；重启服务端后即可查看。</div>';
 
     let bodyHtml = '';
     if (state.rankTab === 'asset') {
       bodyHtml = board('总资产排行榜', state.rank.asset, 'asset');
     } else if (state.rankTab === 'cash') {
       bodyHtml = board('现金排行榜', state.rank.cash, 'coins');
-    } else if (state.rankTab === 'victims') {
-      const victims = Array.isArray(state.rank.victims) ? state.rank.victims : null;
+    } else if (state.rankTab === 'reportsAll') {
+      const reps = Array.isArray(state.rank.reportsAll) ? state.rank.reportsAll : null;
+      if (!reps) {
+        // 旧版服务端不带 reportsAll 字段（更新未重启/未部署时），别误显「无人举报」
+        bodyHtml = oldServerMsg('累计举报榜 · 荣誉堂');
+      } else {
+        const items = reps.map(r => rankItem(r,
+          '<small>累计贡献 ' + fmtNum(r.totalCredit) + ' · 累计举报 ' + r.reports + ' 次</small>',
+          fmtNum(r.reward))).join('');
+        bodyHtml = '<h2>累计举报榜 · 荣誉堂</h2><ol class="rank-list">' + items + '</ol>' +
+          (reps.length ? '' : '<div class="empty-state">还没有人成功举报过</div>');
+      }
+    } else if (state.rankTab === 'victims' || state.rankTab === 'victimsAll') {
+      const allTime = state.rankTab === 'victimsAll';
+      const victims = Array.isArray(allTime ? state.rank.victimsAll : state.rank.victims)
+        ? (allTime ? state.rank.victimsAll : state.rank.victims) : null;
+      const title = allTime ? '累计受罚排行榜 · 历史最惨车主' : '今日受罚排行榜 · 最惨车主';
       if (!victims) {
-        // 旧版服务端不带 victims 字段（更新未重启/未部署时），别误显「无人受罚」
-        bodyHtml = '<h2>今日受罚排行榜 · 最惨车主</h2><div class="empty-state">服务端版本较旧，暂无受罚榜数据；重启服务端后即可查看。</div>';
+        // 旧版服务端不带受罚榜字段（更新未重启/未部署时），别误显「无人受罚」
+        bodyHtml = oldServerMsg(title);
       } else {
         const items = victims.map(r => rankItem(r,
-          '<small>被贴 ' + r.tickets + ' 次 · 被举报 ' + r.reportCount + ' 次</small>',
+          '<small>' + (allTime ? '累计被贴 ' : '被贴 ') + r.tickets + ' 次 · ' + (allTime ? '累计被举报 ' : '被举报 ') + r.reportCount + ' 次</small>',
           fmtNum(r.totalFine))).join('');
-        bodyHtml = '<h2>今日受罚排行榜 · 最惨车主</h2><ol class="rank-list">' + items + '</ol>' +
-          (victims.length ? '' : '<div class="empty-state">今天还没人吃过罚单，和谐小区</div>');
+        bodyHtml = '<h2>' + title + '</h2><ol class="rank-list">' + items + '</ol>' +
+          (victims.length ? '' : '<div class="empty-state">' + (allTime ? '开服以来还没人吃过罚单，和谐小区' : '今天还没人吃过罚单，和谐小区') + '</div>');
       }
     } else {
-      const today = state.rankTab === 'todayReports';
-      const reps = today ? state.rank.todayReports : state.rank.reports;
-      const pool = today ? state.rank.todayPoolSummary : state.rank.yesterdayPoolSummary;
+      const reps = state.rank.todayReports;
+      const pool = state.rank.todayPoolSummary;
       const mine = reps.find(r => r.id === state.me?.id);
-      const rewardLabel = today ? '预计分红' : '实发分红';
-      bodyHtml = '<h2>' + (today ? '今日举报榜 · 奖池预告' : '昨日举报奖') + '</h2><div class="card">';
+      bodyHtml = '<h2>今日举报榜 · 奖池预告</h2><div class="card">';
       if (pool) {
         bodyHtml += '<div class="rank-pool"><p>昨天攒下 ' + fmtNum(pool.opening) + ' · 今天新进 <b>' + fmtNum(pool.added) +
           '</b> · 今天加发 ' + fmtNum(pool.released) + ' · 保底补足 ' + fmtNum(pool.subsidy) + '</p>' +
-          '<p>' + (today ? '现在池子里 ' + fmtNum(state.rank.todayPool) + ' · 预计发出 ' : '合计实发 ') +
+          '<p>现在池子里 ' + fmtNum(state.rank.todayPool) + ' · 预计发出 ' +
           fmtNum(pool.paid) + ' · 留给明天 ' + fmtNum(pool.closing) + '</p>' +
-          '<p>我的分红贡献 <b>' + fmtNum(mine?.totalCredit) + '</b> · ' + rewardLabel +
+          '<p>我的分红贡献 <b>' + fmtNum(mine?.totalCredit) + '</b> · 预计分红' +
           ' <b>' + fmtNum(mine?.reward) + '</b> 金币</p></div>';
       } else {
-        bodyHtml += '<div class="rank-pool"><p>我的分红贡献 <b>' + fmtNum(mine?.totalCredit) + '</b> · ' + rewardLabel +
+        bodyHtml += '<div class="rank-pool"><p>我的分红贡献 <b>' + fmtNum(mine?.totalCredit) + '</b> · 预计分红' +
           ' <b>' + fmtNum(mine?.reward) + '</b> 金币</p></div>';
       }
       if (!reps.length) {
-        bodyHtml += '<div class="empty-state">' + (today ? '今日' : '昨日') + '暂无成功举报</div>';
+        bodyHtml += '<div class="empty-state">今日暂无成功举报</div>';
       } else {
         bodyHtml += '<ol class="rank-list">' + reps.map(r => rankItem(r,
           '<small>贡献 ' + fmtNum(r.totalCredit) + ' · ' + r.reports + ' 次</small>', fmtNum(r.reward))).join('') + '</ol>';
       }
       bodyHtml += '</div>';
     }
-    const note = state.rankTab === 'todayReports' || state.rankTab === 'reports'
+    const note = state.rankTab === 'todayReports'
       ? '<p class="sub">每天 00:00（北京时间）结算，只有大肥鱼成功举报计入贡献。当日无人贡献则全额结转；有人贡献时等额释放昨日结转，合计不足 <b>3,000</b> 补足，按贡献温和分配且单人封顶 <b>50%</b>，超出与零头结转至明日。预告随当天举报实时变化。</p>'
-      : state.rankTab === 'victims'
-        ? '<p class="sub">只统计北京时间今天 00:00 以来的罚单（被好友贴条 + 被路人举报，含随手拍加急单），每天 00:00 清零重算。少贴别人、停车别太嚣张，就能远离这份榜单。</p>'
-        : '<p class="sub">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。</p>';
-    // 页签栏放固定区，榜单与说明放滚动区：面板内只有列表滚动（样式见 style.css 页签面板滚动收敛）
-    $('#tab-rank').innerHTML = '<div class="sheet-fixed">' + tabsHtml + '</div>' +
+      : state.rankTab === 'reportsAll'
+        ? '<p class="sub">累计统计开服以来所有成功举报：贡献为计入奖池的总额，分红为每日结算实发到账的总额。昨日结算结果可在金币流水中回看。</p>'
+        : state.rankTab === 'victims'
+          ? '<p class="sub">只统计北京时间今天 00:00 以来的罚单（被好友贴条 + 被路人举报，含随手拍加急单），每天 00:00 清零重算。少贴别人、停车别太嚣张，就能远离这份榜单。</p>'
+          : state.rankTab === 'victimsAll'
+            ? '<p class="sub">累计统计开服以来的全部罚单（被好友贴条 + 被路人举报，含随手拍加急单），不清零不重算。想看今天的战况请切「今日受罚」。</p>'
+            : '<p class="sub">总资产 = 现金 + 全部车辆估值 + 同时出车名额执照（第3辆12万 / 第4辆45万）。</p>';
+    // 二级页签栏放固定区，榜单与说明放滚动区：面板内只有列表滚动（样式见 style.css 页签面板滚动收敛）
+    $('#tab-rank').innerHTML = '<div class="sheet-fixed">' + groupTabsHtml + leafTabsHtml + '</div>' +
       '<div class="sheet-scroll">' + bodyHtml + note + '</div>';
   }
 
@@ -151,8 +176,17 @@ export function createCommunityUi({
   }
 
   const clicks = [
+    { selector: '[data-rank-group]', run: (groupBtn: HTMLButtonElement) => {
+        const group = RANK_GROUPS.find(g => g.id === groupBtn.dataset.rankGroup!);
+        if (!group || group.tabs.some(t => t.id === state.rankTab)) return;
+        // 切组时回到该组上次看过的口径，首次进入默认第一个
+        state.rankTab = lastLeaf.get(group.id)!;
+        renderRank();
+    } },
     { selector: '[data-rank-tab]', run: (rankTabBtn: HTMLButtonElement) => {
         state.rankTab = rankTabBtn.dataset.rankTab!;
+        const group = RANK_GROUPS.find(g => g.tabs.some(t => t.id === state.rankTab));
+        if (group) lastLeaf.set(group.id, state.rankTab);
         renderRank();
 
     } },

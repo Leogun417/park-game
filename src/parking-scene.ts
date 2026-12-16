@@ -104,21 +104,21 @@ const slotLayouts: readonly SlotLayout[] = [
 
 // 竖屏（手机全屏场景）布局：bg1 为庭院手绘图——顶部 0..37% 是房屋花木，下方 36.9%..72.4%
 // 是一整块深色石板场地（左缘 x≈17.6%，左上/左下圆角，向右直通屏幕右缘），底部是花圃小径。
-// 车位左列纵排（1上 2中 3下）收进石板区内（y 38..71.2%，避开门牌/商圈悬浮与圆角），
-// 右侧石板区留作行车道；车贴沿底部走廊（y=66）从右缘进场，左行到转弯点后倒车入库，
-// 出库时车头朝外前行、沿走廊驶出；回家钮/好友托盘落在下方花圃上。
+// 车位左列纵排（1上 2中 3下）贴着整个石板区上下均匀铺开（上缘 37.2 贴墙沿线、下缘 72.0 贴石板
+// 下沿，中段间隙尽量放大），右侧石板区留作行车道；车贴沿底部走廊（y=66）从右缘进场，
+// 左行到转弯点后倒车入库，出库时车头朝外前行、沿走廊驶出；回家钮/好友托盘落在下方花圃上。
 const gatePortrait: ScenePoint = [112, 66];
 const slotLayoutsPortrait: readonly SlotLayout[] = [
   {
-    bay: [38, 43.2], turn: [64, 66], exitControls: [[50, 43.2], [46, 43.2]],
-    entry: { alignX: 48, controls: [[60, 58], [50, 47]] }
+    bay: [38, 42.8], turn: [64, 66], exitControls: [[50, 42.8], [46, 42.8]],
+    entry: { alignX: 48, controls: [[60, 58], [50, 46.3]] }
   },
   {
-    bay: [38, 54.6], turn: [64, 66], exitControls: [[50, 54.6], [46, 54.6]],
+    bay: [38, 55.1], turn: [64, 66], exitControls: [[50, 55.1], [46, 55.1]],
     entry: { alignX: 48, controls: [[60, 60], [50, 52]] }
   },
   {
-    bay: [38, 66], turn: [64, 66], exitControls: [[50, 66], [46, 66]],
+    bay: [38, 67.4], turn: [64, 66], exitControls: [[50, 67.4], [46, 67.4]],
     entry: { alignX: 48, controls: [[60, 66], [50, 66]] }
   }
 ];
@@ -336,7 +336,8 @@ export class ParkingScene {
         <span class="parking-bay-number">${isPrime ? '👑' : ''}${number}</span>
         ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !cone ? `<span class="bay-status is-prime" aria-hidden="true">${primeLabel}</span>` : '')}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
-          `<span class="bay-owner" aria-hidden="true">${escapeMarkup(car.ownerNickname)}</span>`
+          // 车主名牌：自家车位上的自家车不重复报名字，显示「我的车」
+          `<span class="bay-owner" aria-hidden="true">${escapeMarkup(slot.ownerId === currentUserId && car.playerId === currentUserId ? '我的车' : car.ownerNickname)}</span>`
           : cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`
             : `<span class="parking-bay-empty" aria-hidden="true">${isPrime ? '👑' : 'P'}</span>`}
       </button>`;

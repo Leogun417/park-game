@@ -1152,6 +1152,21 @@ td .btn { padding: 4px 9px; }
   white-space: nowrap;
   font-size: 16px;
 }
+/* 停车库名下独立的用户名行：与库名各自省略，库名再长也不会吞掉用户名 */
+.park-sub-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.friend-slot .slot-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8c7b5c;
+  font-size: 11px;
+}
 .friend-identity small { color: var(--muted); }
 .friend-carousel {
   --friend-card-width: min(168px, 32%);
@@ -2476,36 +2491,49 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   font-size: var(--fs-sm);
 }
 
-/* ---------- Toast：底部居中木牌 ---------- */
+/* ---------- Toast：顶栏下方居中公告牌（大字号 + 亮金描边 + 金环投影，弹出改为顶部落下） ---------- */
 
 #toast-area {
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: auto;   /* 覆盖 PC 全局块的 bottom:18px，容器高随内容 */
   display: grid;
   gap: 8px;
   z-index: 60;
   justify-items: center;
+  align-items: start;
   pointer-events: none;
 }
 .toast {
   width: fit-content;
   max-width: 100%;
-  background: linear-gradient(180deg, rgba(64, 46, 26, .96), rgba(52, 36, 18, .96));
-  color: #f6ead0;
-  border: 1px solid rgba(214, 178, 102, .45);
+  background: linear-gradient(180deg, rgba(64, 46, 26, .97), rgba(48, 33, 15, .97));
+  color: #f9ecd2;
+  border: 1.5px solid rgba(240, 202, 118, .9);
   border-radius: var(--radius-m);
-  padding: 10px 16px;
-  font-size: var(--fs-sm);
+  padding: 12px 18px;
+  font-size: var(--fs-base);
+  font-weight: 600;
   line-height: 1.5;
   text-align: center;
   overflow-wrap: anywhere;
-  box-shadow: var(--shadow-3), inset 0 1px 0 rgba(255, 236, 200, .18);
+  box-shadow:
+    0 8px 26px rgba(20, 12, 2, .45),
+    0 0 0 4px rgba(240, 202, 118, .16),
+    inset 0 1px 0 rgba(255, 236, 200, .2);
   animation: toast-in var(--t-med) var(--ease-spring);
 }
-.toast.warn { background: linear-gradient(180deg, rgba(148, 62, 36, .97), rgba(122, 48, 26, .97)); border-color: rgba(240, 180, 140, .5); }
-@keyframes toast-in { from { transform: translateY(14px) scale(.96); opacity: 0; } }
+.toast.warn {
+  background: linear-gradient(180deg, rgba(158, 64, 36, .97), rgba(126, 46, 24, .97));
+  border-color: rgba(255, 196, 150, .9);
+  box-shadow:
+    0 8px 26px rgba(40, 10, 2, .45),
+    0 0 0 4px rgba(255, 178, 140, .18),
+    inset 0 1px 0 rgba(255, 224, 200, .2);
+}
+@keyframes toast-in { from { transform: translateY(-16px) scale(.94); opacity: 0; } }
 
 /* ---------- 主框架 ---------- */
 
@@ -3030,31 +3058,33 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   object-fit: contain;
   filter: drop-shadow(0 3px 4px rgba(14, 16, 18, .42));
 }
-/* 车主名牌：小木牌质感 */
+/* 车主名牌：小木牌质感，贴在车位格内右下角（悬在格上方会压到上一格/花坛墙沿） */
+/* 竖排 3 号位（lower-bay）同样贴格内右下：PC 层的「翻到格下方」规则只服务横屏布局 */
+.parking-stage[data-orient="portrait"] .lower-bay .bay-owner {
+  top: auto;
+  bottom: 2px;
+}
 .bay-owner {
   position: absolute;
   z-index: 1;
-  bottom: calc(100% + 3px);
-  left: 50%;
-  transform: translateX(-50%) rotate(-1deg);
+  bottom: 2px;
+  right: 3px;
+  left: auto;
+  transform: rotate(-1deg);
   inline-size: max-content;
-  max-inline-size: calc(100% + 8px);
-  padding: 2px 7px;
+  max-inline-size: calc(100% - 6px);
+  padding: 1px 6px;
   border: 1px solid #6d4126;
-  border-radius: 7px;
+  border-radius: 6px;
   background: linear-gradient(180deg, #a9714b, #8a5636);
   color: #fff3dc;
-  font-size: clamp(11px, 1.9vw, 15px);
+  font-size: clamp(10px, 1.7vw, 13px);
   font-weight: 750;
   line-height: 1.25;
   overflow-wrap: anywhere;
   text-shadow: 0 1px 0 rgba(61, 35, 18, .5);
   box-shadow: 0 2px 5px rgba(30, 20, 10, .35), inset 0 1px 0 rgba(255, 235, 200, .28);
   pointer-events: none;
-}
-.lower-bay .bay-owner {
-  top: calc(100% + 3px);
-  bottom: auto;
 }
 .bay-car.moving, .bay-car.moving + .bay-owner { visibility: hidden; }
 .moving-car {
@@ -3613,6 +3643,9 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   gap: 11px;
 }
 .scene-hud.hud-visit .hud-own-only { display: none; }
+/* 「好友」钮仅拜访模式出现：打开好友列表弹窗（替代已撤的底部好友托盘） */
+.scene-hud .hud-visit-only { display: none; }
+.scene-hud.hud-visit .hud-visit-only { display: grid; }
 /* 入场编排：右侧滑入 + 弹性缩放，逐钮错峰 70ms（仅 transform/opacity） */
 .scene-hud.is-entering .hud-btn {
   animation: hud-pop .34s cubic-bezier(.34, 1.56, .64, 1) both;
@@ -3747,13 +3780,72 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 }
 #app .lot-back-mobile:active { transform: scale(.96); }
 
-/* "回家"圆钮：右下角（贴底托盘上方），仅拜访好友时出现 */
+/* "回家"圆钮：右下角（贴底托盘上方），仅拜访好友时出现。
+   它是拜访态的关键出口，用金色强调版与普通奶油 HUD 钮拉开层级：
+   加大金盘 + 金字牌 + 奶油描圈（复杂花圃背景上钩边），出现时弹入，静置时间歇光环脉冲 */
 #app .home-btn {
   display: grid;
   position: absolute;
   top: auto;
   right: 10px;
   bottom: calc(134px + env(safe-area-inset-bottom, 0px));
+}
+#app .home-btn:not(.hidden) {
+  /* 横胶囊主控件：主题招牌金渐变（与排行榜分段激活段/金牌元件同源），
+     深褐圆章与深褐字在金底上反衬（金底配金字会糊），奶油外圈钩边 + 奶油脉冲环引导视线 */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 17px 8px 9px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f7d474, #e2a52e);
+  border: 1.5px solid #b8811f;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 230, .9), inset 0 -1px 0 rgba(151, 100, 18, .35),
+    0 3px 9px rgba(122, 84, 10, .45), 0 0 0 3px rgba(255, 248, 228, .5);
+  animation: hud-pop .34s cubic-bezier(.34, 1.56, .64, 1) both;
+}
+#app .home-btn:not(.hidden)::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 2.5px solid rgba(255, 250, 235, .95);
+  animation: home-pulse 2.2s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes home-pulse {
+  0% { transform: scale(.82); opacity: .75; }
+  50%, 100% { transform: scale(1.28); opacity: 0; }
+}
+#app .home-btn .hud-disc {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#app .home-btn .hud-disc .icon {
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #6b4f2c, #4a3519);
+  border: 1.5px solid #3a2a12;
+  box-shadow: inset 0 1px 0 rgba(255, 226, 180, .35), 0 1px 3px rgba(60, 38, 12, .45);
+  color: #f9dc8a;
+}
+#app .home-btn .hud-label {
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: #5b431f;
+  font-size: 17px;
+  letter-spacing: .08em;
+  text-shadow: 0 1px 0 rgba(255, 244, 214, .65);
 }
 
 /* ---------- 好友托盘：贴底羊皮纸 dock（拜访时替代底部导航） ---------- */
@@ -3811,64 +3903,80 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   bottom: 0;
   z-index: 6;
   margin: 0;
-  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px));
   scrollbar-width: none;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: linear-gradient(180deg, rgba(253, 244, 221, .95), rgba(244, 232, 202, .92));
+  background: linear-gradient(180deg, rgba(253, 244, 221, .94), rgba(242, 228, 195, .9));
   border-bottom: 0;
-  border-top: 1.5px solid rgba(223, 166, 62, .65);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), 0 -4px 14px rgba(64, 48, 20, .18);
-  align-items: center;
+  border-top: 1.5px solid rgba(223, 166, 62, .6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 -6px 18px rgba(64, 48, 20, .16);
+  align-items: stretch;
 }
 .friend-carousel::-webkit-scrollbar { display: none; }
+/* 紧凑头像卡：未选中整体退后（降透明度），选中卡浮起，视线聚焦当前车场 */
 .friend-carousel .friend-thumbnail {
-  background: rgba(255, 253, 246, .92);
-  border: 2px solid rgba(234, 223, 194, .95);
-  border-radius: 14px;
-  padding: 6px 5px;
-  gap: 3px;
-  box-shadow: 0 1px 3px rgba(63, 48, 22, .12);
+  position: relative;
+  background: rgba(255, 253, 246, .88);
+  border: 1.5px solid rgba(233, 219, 185, .85);
+  border-radius: 16px;
+  padding: 7px 6px 8px;
+  gap: 4px;
+  box-shadow: 0 1px 2px rgba(63, 48, 22, .08);
+  opacity: .72;
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.friend-carousel .friend-thumbnail:active { transform: scale(.96); }
+.friend-carousel .friend-thumbnail[aria-current="true"] {
+  border-color: var(--brand);
+  background: #fdfaec;
+  box-shadow: 0 3px 10px rgba(69, 82, 28, .22);
+  opacity: 1;
+  transform: translateY(-3px);
 }
 .friend-carousel .friend-thumbnail + .friend-thumbnail { margin-inline-start: 8px; }
 .friend-carousel .friend-thumbnail .friend-avatar {
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #fdf4dd, #f2e7cb);
-  border: 2px solid #decfa8;
-  box-shadow: inset 0 0 0 2px #fef8e7, 0 2px 5px rgba(63, 48, 22, .16);
+  background: linear-gradient(180deg, #fdf4dd, #f0e4c6);
+  border: 2px solid #e3d3ac;
+  box-shadow: inset 0 0 0 2px #fffbef;
   color: #6b4f2c;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
-}
-.friend-carousel .friend-thumbnail[aria-current="true"] {
-  border-color: var(--brand);
-  background: rgba(240, 238, 213, .92);
-  box-shadow: 0 0 0 1px var(--brand), 0 2px 8px rgba(69, 82, 28, .28);
 }
 .friend-carousel .friend-thumbnail[aria-current="true"] .friend-avatar {
   border-color: var(--brand);
-  background: linear-gradient(180deg, #f1eccf, #e9e2c2);
-  color: var(--brand-dark);
-  box-shadow: inset 0 0 0 2px #faf1d8, 0 2px 5px rgba(69, 82, 28, .2);
+  box-shadow: inset 0 0 0 2px #f6f2da, 0 0 0 3px rgba(139, 165, 16, .16);
 }
+/* 满位车场：头像去色、状态点转灰，一眼扫出没空位的 */
+.friend-carousel .friend-thumbnail.is-full .friend-avatar { filter: grayscale(.6); opacity: .85; }
+.friend-carousel .friend-thumbnail .friend-identity { display: grid; max-width: 100%; }
 .friend-carousel .friend-thumbnail .friend-identity strong {
   font-size: var(--fs-sm);
+  font-weight: 750;
   color: #5d4726;
   max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .friend-carousel .friend-thumbnail .friend-identity small {
-  display: inline-block;
-  padding: 2px 10px;
+  padding: 1px 8px;
   border-radius: 999px;
-  border: 1px solid #c78214;
-  background: linear-gradient(180deg, #ffe7a8, #f3be4e);
-  color: #3f2304;
-  font-size: var(--fs-xs);
-  font-weight: 850;
-  line-height: 1.5;
+  border: 0;
+  background: rgba(126, 150, 40, .16);
+  color: #4d6014;
+  font-size: var(--fs-micro);
+  font-weight: 750;
+  line-height: 1.7;
   white-space: nowrap;
   text-shadow: none;
+}
+.friend-carousel .friend-thumbnail.is-full .friend-identity small {
+  background: rgba(96, 80, 54, .13);
+  color: #7d6c4e;
 }
 .friend-visit {
   flex: none;
@@ -4730,6 +4838,25 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   font-weight: 800;
 }
 .friend-identity small { color: var(--muted); font-size: var(--fs-xs); }
+/* 停车库名下独立的用户名行：与库名各自省略，库名再长也不会吞掉用户名 */
+.park-sub-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8c7b5c;
+  font-size: var(--fs-xs);
+}
+.friend-slot .slot-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8c7b5c;
+  font-size: var(--fs-micro);
+  font-weight: 650;
+}
+/* 占用车位：车型换深褐（绿字留给「可停」语义），配暖羊皮纸底与车主行 */
+.friend-slot.is-occupied { border: 1px solid #d9c893; background: linear-gradient(180deg, #f7efdb, #eee1c1); }
+.friend-slot.is-occupied strong { color: #6b4f2c; }
 .friend-visit {
   flex: none;
   display: inline-flex;
@@ -4763,12 +4890,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   color: #314f0d;
   font-weight: 850;
 }
-.friend-slot.is-occupied {
-  border: 1px solid #d5c6a3;
-  background: #ece2c8;
-}
 .friend-slot.is-occupied small { color: #8c7b5c; font-weight: 600; }
-.friend-slot.is-occupied strong { color: #5b4930; font-weight: 750; }
 .friend-slot.is-locked {
   border: 1px solid #dfb05c;
   background: #fbf0d2;
@@ -5145,7 +5267,8 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   .coin-float, .parking-bay.vacant, .hotspot-chip, #hotspot-banner .hotspot-chip,
   .scene-hud.is-entering .hud-btn,
   .tempt-card::after, .tempt-gain, .fleet-tempt-strip::after, .lot-car-tempt,
-  .mute-btn.has-dot::after, .hud-btn.has-dot .hud-disc::after { animation: none !important; }
+  .mute-btn.has-dot::after, .hud-btn.has-dot .hud-disc::after,
+  #app .home-btn:not(.hidden), #app .home-btn:not(.hidden)::before { animation: none !important; }
   * { transition-duration: .01ms !important; }
 }
 
@@ -5421,3 +5544,146 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   color: #6b4f2c;
 }
 .park-field-title .hint-toggle { vertical-align: -3px; }
+
+/* ---------- 排行榜二级页签：第一级榜单分组（财富/举报/受罚），第二级口径切换 ---------- */
+/* 第一级是一体化分段条：纸槽底座 + 金色激活段（金色只给分组级，绿色留给全局选中语义）；
+   第二级是居中的轻量小胶囊，激活态继承全局 .sub-tab.active 叶绿渐变，两级视觉重量拉开 */
+#tab-rank .rank-group-tabs,
+#sheet-body .rank-group-tabs {
+  display: flex;
+  gap: 0;
+  padding: 3px;
+  margin-bottom: 8px;
+  background: var(--paper-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--inset-hi);
+}
+#tab-rank .rank-group-tabs .sub-tab,
+#sheet-body .rank-group-tabs .sub-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+#tab-rank .rank-group-tabs .sub-tab.active,
+#tab-rank .rank-group-tabs .sub-tab[aria-selected="true"],
+#sheet-body .rank-group-tabs .sub-tab.active,
+#sheet-body .rank-group-tabs .sub-tab[aria-selected="true"] {
+  background: linear-gradient(180deg, #f7d474, #e2a52e);
+  border: 0;
+  box-shadow: 0 1px 4px rgba(122, 84, 10, .4);
+  color: #5b431f;
+  text-shadow: none;
+}
+#sheet-body .rank-leaf-tabs {
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+/* PC 直渲染面板：分段条限宽并与下方内容左对齐（弹层窄容器不受影响，仍居中等分） */
+#tab-rank .rank-group-tabs {
+  max-width: 460px;
+}
+#tab-rank .rank-leaf-tabs {
+  justify-content: flex-start;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+#tab-rank .rank-leaf-tabs .sub-tab,
+#sheet-body .rank-leaf-tabs .sub-tab {
+  flex: 0 1 auto;
+  min-height: 27px;
+  padding: 3px 12px;
+  font-size: var(--fs-xs);
+}
+
+/* ---------- 朋友列表字号加大 + 内容不省略：放开换行，行高与内边距适当加高 ---------- */
+@media (max-width: 700px) {
+  .friend-identity { gap: 3px; }
+  .friend-identity strong {
+    font-size: 15.5px;
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4;
+  }
+  .park-sub-owner {
+    font-size: 12.5px;
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4;
+  }
+  .friend-identity small { font-size: 12.5px; }
+  .friend-card-header { align-items: center; }
+  .friend-slot { padding: 7px 8px; gap: 2px; }
+  .friend-slot small {
+    font-size: 12.5px;
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3;
+  }
+  .friend-slot strong {
+    font-size: 14px;
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3;
+  }
+  .friend-slot .slot-owner {
+    font-size: 12.5px;
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3;
+  }
+  .friend-slot .slot-report { font-size: 11.5px; }
+  .friend-visit { font-size: 12.5px; padding: 5px 13px; }
+}
+
+/* ---------- 朋友卡片车位格：不标号位，样式区分空位/占用/旺位(👑)/黄金商圈(🔥) ---------- */
+.friend-slot .slot-free { opacity: .85; }
+
+/* 车位序号：以背景水印数字画在格内右上（不再占用文字行） */
+.friend-slot { position: relative; isolation: isolate; }
+.friend-slot::after {
+  content: attr(data-no);
+  position: absolute;
+  top: 0;
+  right: 5px;
+  z-index: -1;
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 800;
+  color: rgba(93, 64, 20, .1);
+  pointer-events: none;
+}
+
+/* 可停/已停对比强化：空位格绿色加深（底色、边框、文字），占用格保持暖纸色 */
+.friend-slot.is-vacant {
+  border-color: #5f8a2a;
+  background: linear-gradient(180deg, #eaf5d0, #d6ebaa);
+}
+.friend-slot.is-vacant strong,
+.friend-slot.is-vacant .slot-free { color: #2c4a0e; }
+.friend-slot.is-vacant .slot-free { opacity: 1; font-weight: 800; }
+.friend-slot.is-vacant.is-prime {
+  border-color: #b98f1e;
+  background: linear-gradient(180deg, #fbeebc, #f2dc94);
+}
+.friend-slot.is-vacant.is-prime strong { color: #7d5606; }
+.friend-slot.is-vacant.is-hot {
+  border-color: #c9711e;
+  background: linear-gradient(180deg, #fce3b8, #f6cf92);
+}
+.friend-slot.is-vacant.is-hot strong { color: #8f420a; }
+.friend-slot.is-vacant.is-prime.is-hot {
+  border-color: #bd6218;
+  background: linear-gradient(180deg, #fbe0ae, #f2c97e);
+}
+.friend-slot.is-vacant.is-prime.is-hot strong { color: #7d3c08; }
+
+/* 黄金商圈朋友卡片：整卡暖金底（与普通奶油卡拉开），格内车位维持各自状态色 */
+.friend-card.is-hotspot {
+  border-color: rgba(223, 158, 40, .9);
+  background: linear-gradient(180deg, #fff1c0, #ffe6a6);
+  box-shadow: inset 0 0 0 1px rgba(223, 158, 40, .35), var(--shadow-1);
+}
+.friend-card.is-hotspot .friend-avatar {
+  border-color: #e0b34e;
+  background: linear-gradient(180deg, #f9dc8a, #eebc47);
+}

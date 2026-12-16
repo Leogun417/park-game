@@ -182,28 +182,36 @@ export function createCommunity(services: Pick<GameServices,
       GROUP BY l.playerId ORDER BY totalFine DESC LIMIT 20`,
       beijingDayStartMs(nowMs)
     ).map((row, i) => ({ ...row, rank: i + 1 }));
-    const yTime = nowMs - 24 * 60 * 60 * 1000;
-    const yStart = beijingDayStartMs(yTime);
-    const yKey = localDayKey(yTime);
-    const settled = db.get('SELECT opening, added, released, subsidy, paid, closing, awards FROM report_pool_days WHERE day = ?', yKey);
-    let yesterdayPoolSummary = null;
-    let reports;
-    if (settled) {
-      const { awards, ...summary } = settled;
-      yesterdayPoolSummary = summary;
-      reports = JSON.parse(awards);
-    } else {
-      // 切换前已发放的旧分红沿用原流水，不虚构历史结转。
-      const rows = db.all("SELECT playerId, amount FROM ledger WHERE type = 'REPORT_REWARD' AND ref = ?", 'daily-' + yKey);
-      const rewards = new Map(rows.map(row => [row.playerId, row.amount]));
-      reports = reportBoard(yStart).map(({ legacyReports, ...row }) => ({ ...row, reward: rewards.get(row.id) || 0 }));
-    }
+    // 累计受罚榜：流水会滚动裁剪，不能直接查 ledger；被贴次数与累计罚金取 player_stats（触发器随入账累加），
+    // 被举报次数取 reports 全量（该表从不清理）。永不清零，排序口径与今日榜一致（按罚金）。
+    const victimsAll = db.all<{ id: string; username: string; nickname: string; tickets: number; reportCount: number; totalFine: number }>(
+      `SELECT p.id, p.username, p.username AS nickname,
+        coalesce(s.ticketsReceived, 0) AS tickets,
+        coalesce(rc.reportCount, 0) AS reportCount,
+        coalesce(s.fineTotal, 0) AS totalFine
+      FROM players p
+      LEFT JOIN player_stats s ON s.playerId = p.id
+      LEFT JOIN (SELECT carOwnerId, count(*) AS reportCount FROM reports GROUP BY carOwnerId) rc ON rc.carOwnerId = p.id
+      WHERE p.status = 'active' AND coalesce(s.ticketsReceived, 0) + coalesce(rc.reportCount, 0) > 0
+      ORDER BY totalFine DESC, tickets + reportCount DESC, p.id LIMIT 20`
+    ).map((row, i) => ({ ...row, rank: i + 1 }));
+    // 累计举报榜：次数/贡献从 reports 全量聚合（排序口径与今日榜一致：按贡献），累计分红取 player_stats 实发总额。
+    const rewards = new Map(db.all<{ playerId: string; total: number }>(
+      'SELECT playerId, reportRewards AS total FROM player_stats').map(row => [row.playerId, row.total]));
+    const reportsAll = db.all<{ id: string; username: string; reports: number; totalFine: number; totalCredit: number }>(
+      `SELECT p.id, p.username, count(*) AS reports, sum(r.fineAmount) AS totalFine,
+        sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit WHEN r.createdAt < ? THEN r.fineAmount ELSE 0 END) AS totalCredit
+      FROM reports r JOIN players p ON p.id = r.reporterId
+      WHERE p.status = 'active' GROUP BY p.id
+      ORDER BY totalCredit DESC, totalFine DESC, reports DESC, p.id`, cutoverAt)
+      .map(row => ({ ...row, nickname: row.username, reward: rewards.get(row.id) ?? 0 }))
+      .slice(0, 20).map((row, i) => ({ ...row, rank: i + 1 }));
     const todayStart = beijingDayStartMs(nowMs);
     const { awards: todayReports, distributable: todayPool, summary: todayPoolSummary } = previewPool(todayStart);
     const myReportsToday = db.get('SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ?',
       player.id, todayStart).c;
     return ok(res, {
-      cash, asset, reports, todayReports, victims, todayPool, todayPoolSummary, yesterdayPoolSummary,
+      cash, asset, todayReports, reportsAll, victims, victimsAll, todayPool, todayPoolSummary,
       myReportsToday, reportDailyLimit: null
     });
   }

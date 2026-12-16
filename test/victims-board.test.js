@@ -93,14 +93,28 @@ test('受罚榜：被贴的罚单聚合到车主名下，按罚金排序', async
   assert.equal(mine2.tickets, 2);
   assert.ok(mine2.totalFine > mine1.totalFine, '两次受罚累计罚金更高');
 
+  // 累计受罚榜与今日口径同步累加
+  const mineAll = board.victimsAll.find(v => v.id === victim.player.id);
+  assert.ok(mineAll, '累计受罚榜应包含受害者');
+  assert.equal(mineAll.tickets, 2, '累计被贴次数与今日口径一致');
+  assert.equal(mineAll.totalFine, mine2.totalFine, '累计罚金与流水一致');
+  assert.equal(mineAll.rank, 1, '唯一受害者居累计榜首');
+
   // 贴条人自己的正数奖励不应混进受罚榜
   const hostRow = board.victims.find(v => v.id === hostA.player.id);
   assert.equal(hostRow, undefined, '贴条执行者不应因奖励上榜');
+  assert.equal(board.victimsAll.find(v => v.id === hostA.player.id), undefined, '贴条执行者不应因奖励进累计受罚榜');
 
   // 跨过北京时间零点：今日口径清零，昨天的罚单不再上榜
   now += 12 * 60 * minute;
   board = await request('leaderboard', victim.token);
   assert.equal(board.victims.find(v => v.id === victim.player.id), undefined, '跨日后昨日罚单不再计入');
+
+  // 累计口径永不清零：跨日后历史罚单仍在累计受罚榜
+  const allAfterMidnight = board.victimsAll.find(v => v.id === victim.player.id);
+  assert.ok(allAfterMidnight, '累计受罚榜跨日不清零');
+  assert.equal(allAfterMidnight.tickets, 2, '累计被贴次数跨日保留');
+  assert.equal(allAfterMidnight.totalFine, mine2.totalFine, '累计罚金跨日保留');
 });
 
 test('受罚榜：随手拍加急单的罚单同样计入受害者', async t => {
@@ -132,4 +146,14 @@ test('受罚榜：随手拍加急单的罚单同样计入受害者', async t => 
   assert.ok(mine, '加急拍受害者应上榜');
   assert.ok(mine.reportCount >= 1, '随手拍计入被举报次数');
   assert.ok(mine.totalFine > 0, '随手拍罚金计入总罚金');
+
+  // 累计口径：被举报次数取 reports 全量，拍客进累计举报榜
+  const mineAll = board.victimsAll.find(v => v.id === victim.player.id);
+  assert.ok(mineAll, '累计受罚榜应包含随手拍受害者');
+  assert.ok(mineAll.reportCount >= 1, '累计被举报次数计入随手拍');
+  const snapperAll = board.reportsAll.find(r => r.id === snapper.player.id);
+  assert.ok(snapperAll, '累计举报榜应包含拍客');
+  assert.equal(snapperAll.reports, 1, '累计举报次数入榜');
+  assert.ok(snapperAll.totalFine > 0, '随手拍入池金额计入累计');
+  assert.equal(snapperAll.rank, 1, '唯一举报人居累计榜首');
 });

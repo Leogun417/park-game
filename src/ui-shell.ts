@@ -13,11 +13,27 @@ export function fmt(ts: number) {
   return new Date(ts).toLocaleString('zh-CN', { hour12: false });
 }
 
+// Toast 挂载点：showModal 打开的 <dialog> 处于浏览器顶层（top layer），普通 fixed 元素
+// 无论 z-index 多高都会被压在弹窗与遮罩之下——移动端面板/弹窗里操作时提示会整条不可见。
+// 因此弹窗打开期间把 #toast-area 搬进顶层 dialog（fixed 定位在顶层内仍按视口定位），
+// 全部关闭后搬回 body；modal 总是后开在上层，两弹窗同开时优先挂 modal。
+function mountToastArea() {
+  const box = document.getElementById('toast-area');
+  if (!box) return;
+  const modal = document.querySelector<HTMLDialogElement>('#modal-box');
+  const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
+  const host = modal?.open ? modal : sheet?.open ? sheet : document.body;
+  if (box.parentElement !== host) host.appendChild(box);
+}
+
 export function toast(msg: string, warn?: boolean, duration = 3600) {
+  mountToastArea();
   const box = $('#toast-area');
   const el = document.createElement('div');
   el.className = 'toast' + (warn ? ' warn' : '');
-  el.textContent = msg;
+  // 前缀图标提升辨识度：警告 ⚠️、普通 📣；消息自带 emoji（✅/🏅…）就不再加
+  const icon = /^\p{Extended_Pictographic}/u.test(msg) ? '' : warn ? '⚠️ ' : '📣 ';
+  el.textContent = icon + msg;
   box.appendChild(el);
   setTimeout(() => el.remove(), duration);
 }
@@ -177,6 +193,7 @@ export function createUiShell(
     $('#sheet-title').textContent = title;
     renderSheetBody();
     if (!sheet.open) sheet.showModal();
+    mountToastArea();
   }
 
   function closeSheet() {
@@ -304,6 +321,7 @@ function applyTab(name: string) {
     enhanceHints($('#modal-content'));
     $('#modal-cancel').onclick = closeModal;
     modal.showModal();
+    mountToastArea();
   }
 
   function closeModal() {
@@ -405,8 +423,11 @@ function applyTab(name: string) {
       sheet.onclick = event => {
         if (event.target === sheet) closeSheet();
       };
+      // 弹窗关闭（按钮/Esc/点遮罩）时把 toast 搬回 body；Esc 走 cancel→close 同样触发
+      sheet.addEventListener('close', mountToastArea);
       watchSheetSources();
     }
+    document.querySelector('#modal-box')?.addEventListener('close', mountToastArea);
     // 「?」折叠提示的展开/收起（动态创建的按钮，走文档级委托）
     document.addEventListener('click', event => {
       const toggle = (event.target as Element | null)?.closest?.('.hint-toggle');

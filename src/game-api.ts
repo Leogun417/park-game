@@ -194,12 +194,12 @@ export interface ApiResponses {
   '/api/leaderboard': {
     cash: RankedPlayer[];
     asset: RankedPlayer[];
-    reports: RankedReporter[];
     todayReports: RankedReporter[];
+    reportsAll: RankedReporter[];
     victims: RankedVictim[];
+    victimsAll: RankedVictim[];
     todayPool: number;
     todayPoolSummary: PoolSummary;
-    yesterdayPoolSummary: PoolSummary | null;
     myReportsToday: number;
     reportDailyLimit: number | null;
   };

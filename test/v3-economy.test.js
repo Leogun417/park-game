@@ -481,10 +481,10 @@ test('北京日界补结，失败款直接入池，无正贡献不补贴，次�
   const before = (await request('me', a.token)).player.coins;
   const rank = await request('leaderboard', a.token);
   assert.equal((await request('me', a.token)).player.coins - before, 20000);
-  assert.deepEqual(rank.yesterdayPoolSummary, { opening: 80000, added: 20000, released: 20000, subsidy: 0, paid: 20000, closing: 80000 });
-  assert.equal(rank.reports[0].reward, 20000);
+  assert.deepEqual({ ...db.get('SELECT opening, added, released, subsidy, paid, closing FROM report_pool_days ORDER BY day DESC LIMIT 1') },
+    { opening: 80000, added: 20000, released: 20000, subsidy: 0, paid: 20000, closing: 80000 });
   assert.equal((await request('leaderboard', b.token)).todayPoolSummary.opening, 80000);
-  assert.equal((await request('ledger', a.token)).list.filter(r => r.type === 'REPORT_REWARD').length, 1);
+  assert.deepEqual((await request('ledger', a.token)).list.filter(r => r.type === 'REPORT_REWARD').map(r => r.amount), [20000]);
 });
 
 test('分红完成标记写入失败，重启回滚重试，旧权益不重发，补贴和尾差逐日核算', async t => {
@@ -517,7 +517,7 @@ test('分红完成标记写入失败，重启回滚重试，旧权益不重发�
     assert.deepEqual(ledger.filter(r => r.type === 'REPORT_REWARD').map(r => r.amount), [1500, 1500]);
     const rank = await request('leaderboard', p.token);
     assert.equal(rank.todayPoolSummary.opening, 1);
-    assert.equal(rank.yesterdayPoolSummary.closing, 1);
+    assert.equal(rank.todayPoolSummary.closing, 1);
   }
 });
 
