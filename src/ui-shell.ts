@@ -95,7 +95,27 @@ export function createUiShell(
     setTimeout(() => el.remove(), 1800);
   }
 
+  // ---- 朋友圈动态未读红点：最新一条动态的 id 与「已读标记」不一致即亮点。
+  // 标记按玩家 id 分开存（同机多账号互不干扰），点开「动态」面板即视为已读。
+  function feedSeenKey(playerId: string) { return 'q_feed_seen_' + playerId; }
+
+  function updateFeedDot() {
+    const buttons = document.querySelectorAll('[data-sheet-source="#home-feed"]');
+    if (!buttons.length) return;
+    const newest = state.feed[0]?.id || '';
+    const seen = state.me ? localStorage.getItem(feedSeenKey(state.me.id)) : null;
+    const show = Boolean(state.me && newest && newest !== seen);
+    buttons.forEach(button => button.classList.toggle('has-dot', show));
+  }
+
+  function markFeedSeen() {
+    const newest = state.feed[0]?.id;
+    if (state.me && newest) localStorage.setItem(feedSeenKey(state.me.id), newest);
+    updateFeedDot();
+  }
+
   function updateHeader() {
+    updateFeedDot();
     if (!state.me) return;
     const nick = state.me.username || state.me.nickname;
     $('#me-nick').textContent = nick;
@@ -137,8 +157,13 @@ export function createUiShell(
     if (!sheetSource) return;
     const body = $('#sheet-body');
     const keep = body.scrollTop;
+    // 带固定区的面板（流水/排行等）：真正的滚动区是内层 .sheet-scroll，重渲染时保留它的位置
+    const inner = body.querySelector('.sheet-scroll');
+    const keepInner = inner ? inner.scrollTop : 0;
     body.innerHTML = $(sheetSource).innerHTML;
     body.scrollTop = keep;
+    const inner2 = body.querySelector('.sheet-scroll');
+    if (inner2) inner2.scrollTop = keepInner;
   }
 
   function openSheet(source: string, title: string) {
@@ -192,7 +217,17 @@ export function createUiShell(
       toggle.setAttribute('aria-label', '查看说明');
       toggle.textContent = '?';
       holder.classList.add('hint-fold');
-      holder.append(toggle, body);
+      // 问号（连同说明弹层）搬进就近标题的文字后面，不独占一行；找不到标题才留在原地
+      let heading: Element | null = holder.previousElementSibling;
+      let hops = 0;
+      while (heading && hops < 6 && !heading.matches('h1, h2, h3, h4')) {
+        heading = heading.previousElementSibling;
+        hops += 1;
+      }
+      const host = heading && heading.matches('h1, h2, h3, h4') ? heading : holder;
+      host.classList.add('hint-fold');
+      host.append(toggle, body);
+      if (host !== holder) holder.remove();
     });
   }
 
@@ -257,9 +292,10 @@ function applyTab(name: string) {
   function openModal(title: string, content: string) {
     state.modalCloseHook = null;
     const modal = $<HTMLDialogElement>('#modal-box');
+    // 内容区包进 .modal-scroll：弹窗框架与标题固定不动，只有列表/表单区滚动（样式见 style.css 弹窗滚动收敛）
     $('#modal-content').innerHTML = '<header class="parking-dialog-header"><h2 id="modal-title">' + esc(title) +
       '</h2><button type="button" class="dialog-close" aria-label="关闭" id="modal-cancel"><span class="pc-only">×</span><svg class="icon m-only"><use href="#i-x"/></svg></button></header>' +
-      content;
+      '<div class="modal-scroll">' + content + '</div>';
     enhanceHints($('#modal-content'));
     $('#modal-cancel').onclick = closeModal;
     modal.showModal();
@@ -352,6 +388,7 @@ function applyTab(name: string) {
     $$('[data-sheet-source]').forEach(button => button.onclick = () => {
       const source = button.dataset.sheetSource;
       if (source) openSheet(source, button.dataset.sheetTitle || '');
+      if (source === '#home-feed') markFeedSeen();
     });
     const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
     if (sheet) {
@@ -409,5 +446,5 @@ function applyTab(name: string) {
     };
   }
 
-  return { syncMuteUi, toggleMute, updateHeader, switchTab, openModal, closeModal, bindControls };
+  return { syncMuteUi, toggleMute, updateHeader, updateFeedDot, switchTab, openModal, closeModal, bindControls };
 }

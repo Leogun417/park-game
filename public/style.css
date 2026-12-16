@@ -3650,6 +3650,66 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 .hud-btn .hud-disc .icon.is-car { color: #c03a2b; }
 .hud-btn:active .hud-disc { transform: scale(.9); box-shadow: 0 1px 2px rgba(63, 48, 22, .22); }
 
+/* 未读提醒点：朋友圈动态有新消息时，「动态」圆钮右上角亮红点，点开面板看过即灭 */
+.hud-btn .hud-disc { position: relative; }
+.hud-btn.has-dot .hud-disc::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #ffddd4, #c03a2b 65%);
+  border: 1.5px solid #fff3ec;
+  box-shadow: 0 1px 4px rgba(140, 40, 20, .5);
+  animation: dot-breathe 2.2s ease-in-out infinite;
+}
+
+/* 选车弹窗：跨车场挪车分区标题（「🚚 从其他车场挪来」） */
+.pick-section-title {
+  margin: 10px 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6b4a2b;
+}
+
+/* 车型图鉴弹窗：查看按钮 + 已解锁/未解锁车型网格 */
+.pokedex-view-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(206, 166, 86, .8);
+  background: linear-gradient(180deg, #fff8e4, #f4e3b8);
+  color: #6b4a2b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pokedex-summary { margin: 2px 0 10px; font-size: 12px; color: #6b4a2b; }
+.pokedex-summary b { color: var(--ink); }
+.pokedex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.pokedex-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffdf4;
+  text-align: center;
+}
+.pokedex-item strong { font-size: 12px; color: var(--ink); }
+.pokedex-item small { font-size: 11px; color: #536758; line-height: 1.45; }
+.pokedex-thumb { position: relative; width: 100%; }
+.pokedex-thumb img { width: 100%; height: 44px; object-fit: contain; }
+.pokedex-item.is-locked { background: #f4f2ea; }
+.pokedex-item.is-locked img { filter: grayscale(1); opacity: .35; }
+.pokedex-item.is-locked strong { color: #9a8f78; }
+.pokedex-lock { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; opacity: .85; }
+
 /* 移动端定位车辆跳转后的"返回上一家"浮钮（左下角，与右下角回家钮对称） */
 #app .lot-back-mobile {
   position: absolute;
@@ -5073,8 +5133,274 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   .coin-float, .parking-bay.vacant, .hotspot-chip, #hotspot-banner .hotspot-chip,
   .scene-hud.is-entering .hud-btn,
   .tempt-card::after, .tempt-gain, .fleet-tempt-strip::after, .lot-car-tempt,
-  .mute-btn.has-dot::after { animation: none !important; }
+  .mute-btn.has-dot::after, .hud-btn.has-dot .hud-disc::after { animation: none !important; }
   * { transition-duration: .01ms !important; }
 }
 
 }
+
+/* ---------- 弹窗滚动收敛（置于末尾以覆盖移动端弹层皮肤）：框架与标题固定，只有内容区滚动，滚到边界不拖动整页 ---------- */
+#modal-box { overflow: hidden; }
+#modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100dvh - 28px);
+}
+.modal-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden; /* 只纵向滚：内容偶发宽出 1px 时不出现横向滚动条 */
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cdb98a transparent;
+}
+/* 长表单/长列表的底栏吸底：滚动时「确认」按钮始终可见，底色遮住滚过的内容 */
+.modal-scroll .parking-dialog-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: rgba(255, 252, 244, .96);
+  border-radius: var(--radius-m);
+  box-shadow: 0 -8px 14px -10px rgba(50, 34, 12, .45);
+}
+@media (max-width: 700px) {
+  .modal-scroll .parking-dialog-footer { background: #f6e7c2; }
+}
+
+/* ---------- 金币流水 / 访客记录 / 排行榜：列表化重排（替代表格） ---------- */
+.ledger-list, .visit-list { display: flex; flex-direction: column; gap: 8px; }
+ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.ledger-item, .visit-item, .rank-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: #fff9ea;
+}
+.ledger-icon { flex: none; font-size: 18px; line-height: 1; }
+.ledger-item.is-out .ledger-icon { opacity: .72; }
+.ledger-main, .rank-main { flex: 1 1 auto; min-width: 0; }
+.ledger-main b { display: block; font-size: var(--fs-sm); color: var(--ink); }
+.ledger-main small, .rank-main small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ledger-amount {
+  flex: none;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ledger-amount.is-in { color: var(--green); }
+.ledger-amount.is-out { color: var(--red); }
+.visit-item { flex-direction: column; align-items: stretch; gap: 0; }
+.visit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.visit-head b { font-size: var(--fs-sm); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.visit-line { margin-top: 4px; font-size: var(--fs-xs); color: var(--ink); }
+.visit-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+.visit-meta small { color: var(--muted); font-size: var(--fs-micro); }
+.visit-earn { font-size: var(--fs-xs); color: var(--muted); text-align: right; }
+.visit-earn b { color: var(--ink); }
+.rank-medal {
+  flex: none;
+  width: 30px;
+  text-align: center;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rank-item.is-top .rank-medal { font-size: 20px; }
+.rank-value {
+  flex: none;
+  max-width: 40%;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rank-item.is-self {
+  border-color: rgba(206, 166, 86, .9);
+  background: #fdf3d8;
+  box-shadow: inset 0 0 0 1px rgba(206, 166, 86, .35);
+}
+.rank-item.is-top { background: #fffdf1; }
+.rank-pool {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px dashed #e3d5ae;
+  border-radius: var(--radius-m);
+  background: #f7eed8;
+}
+.rank-pool p { margin: 0; font-size: var(--fs-xs); color: #6b4f2c; }
+
+/* ---------- WebKit 滚动条美化：页签面板与弹窗滚动区（细金条） ---------- */
+#sheet-body::-webkit-scrollbar, .modal-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+#sheet-body::-webkit-scrollbar-thumb, .modal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(205, 185, 138, .8);
+  border-radius: 999px;
+}
+#sheet-body::-webkit-scrollbar-track, .modal-scroll::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 页签面板滚动收敛：页签栏固定不动，只有列表区滚动（流水/排行榜等） ---------- */
+/* 仅移动端面板生效；PC 端同名容器是普通页面内容，无此结构样式 */
+#sheet-body:has(> .sheet-fixed) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#sheet-body { overflow-x: hidden; }
+.sheet-fixed { flex: none; }
+.sheet-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cdb98a transparent;
+}
+.sheet-scroll::-webkit-scrollbar { width: 6px; }
+.sheet-scroll::-webkit-scrollbar-thumb { background: rgba(205, 185, 138, .8); border-radius: 999px; }
+.sheet-scroll::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 子页签单行等分：不换行、不横滑，放得下（排行榜 5 个页签等） ---------- */
+/* 仅限移动端面板；PC 同名容器为普通页面内容不受影响 */
+#sheet-body .sub-tabs {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 4px;
+}
+#sheet-body .sub-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 4px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ---------- 朋友圈动态：图标卡片化（替代纯文本行） ---------- */
+#home-feed { display: flex; flex-direction: column; gap: 8px; }
+.feed-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: #fff9ea;
+}
+.feed-item + .feed-item { border-top: 1px solid var(--line); }
+.feed-icon { flex: none; font-size: 18px; line-height: 1.35; }
+.feed-main { flex: 1 1 auto; min-width: 0; }
+.feed-item p { margin: 0 0 4px; font-size: var(--fs-xs); line-height: 1.55; color: var(--ink); }
+.feed-item.is-pinned { background: #fdf3d8; }
+.feed-item.is-revenge { background: #fdeede; }
+
+/* ---------- 相关性高亮：与我相关的动态、黄金商圈车主（朋友卡 + 横向头像列表） ---------- */
+.feed-item.is-mine {
+  border-color: rgba(206, 166, 86, .9);
+  background: #fdf3d8;
+  box-shadow: inset 0 0 0 1px rgba(206, 166, 86, .35);
+}
+.friend-card.is-hotspot {
+  border-color: rgba(223, 166, 62, .85);
+  background: linear-gradient(180deg, #fff8e2, #fdf0cd);
+  box-shadow: inset 0 0 0 1px rgba(223, 166, 62, .4);
+}
+.friend-thumbnail.is-hotspot { border-color: rgba(223, 166, 62, .95); }
+.friend-thumbnail.is-hotspot .friend-avatar {
+  background: #fdeecb;
+  color: #8a5a1c;
+  box-shadow: 0 0 0 2px rgba(223, 166, 62, .5);
+}
+.friend-thumbnail { position: relative; }
+.friend-thumbnail.is-hotspot::after {
+  content: '🔥';
+  position: absolute;
+  top: -7px;
+  right: 2px;
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* ---------- 留言：图标卡片化（与动态/流水同语言） ---------- */
+#home-messages { display: flex; flex-direction: column; gap: 8px; }
+.msg-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: #fff9ea;
+}
+.msg-icon { flex: none; font-size: 18px; line-height: 1.35; }
+.msg-main { flex: 1 1 auto; min-width: 0; }
+.msg-main b { font-size: var(--fs-sm); color: var(--ink); }
+.msg-main p { margin: 3px 0 4px; font-size: var(--fs-xs); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; }
+.msg-main small { color: var(--muted); font-size: var(--fs-micro); }
+
+/* ---------- 我的道具弹窗：背包卡片（持有亮色 + 未拥有置灰） ---------- */
+.shop-items-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.shop-items-head .shop-items-sub { flex: 1 1 auto; min-width: 0; }
+.bag-list { display: flex; flex-direction: column; gap: 8px; }
+.bag-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: #fff9ea;
+}
+.bag-icon { flex: none; font-size: 20px; line-height: 1; }
+.bag-main { flex: 1 1 auto; min-width: 0; }
+.bag-main b { font-size: var(--fs-sm); color: var(--ink); }
+.bag-main small { display: block; margin-top: 2px; font-size: var(--fs-micro); color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.bag-main .bag-hint { color: #8a744d; }
+.bag-qty {
+  flex: none;
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--green);
+  white-space: nowrap;
+}
+.bag-item.is-none { background: #f4f2ea; }
+.bag-item.is-none .bag-icon { filter: grayscale(1); opacity: .4; }
+.bag-item.is-none b { color: #9a8f78; }
+.bag-item.is-none .bag-qty { color: #9a8f78; font-weight: 700; font-size: var(--fs-xs); }
+
+/* ---------- 问号提示：挪进标题行后，标题保持块级排版、弹层锚定标题下方 ---------- */
+:is(h1, h2, h3, h4).hint-fold { display: block; position: relative; }
+.hotspot-dock-title .hotspot-dock-q { flex: none; }
+
+/* 选车弹窗：代驾小节标题（问号锚点） */
+.park-field-title {
+  margin: 0 0 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: #6b4f2c;
+}
+.park-field-title .hint-toggle { vertical-align: -3px; }

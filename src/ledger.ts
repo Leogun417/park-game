@@ -17,6 +17,14 @@ const LEDGER_NAME: Record<string, string> = {
   CONE_UNLOCK: '拆除反光锥', POKEDEX_REWARD: '图鉴阶段奖励'
 };
 
+const LEDGER_ICON: Record<string, string> = {
+  PARK_INCOME: '🅿️', TICKET_FINE: '🎫', REPORT_FINE: '📸', REPORT_REWARD: '🏅',
+  REPORT_FAILURE: '😞', REPORT_COMPENSATION: '💝', VALET_FEE: '🛵', BUY_CAR: '🚗',
+  SELL_CAR: '🏷️', ADMIN_ADJUST: '🛠️', MIGRATION_REFUND: '↩️', EXPAND_FLEET: '📈',
+  BUY_ITEM: '🎒', ITEM_REFUND: '💝', BOUNTY_REWARD: '🤝', CONE_UNLOCK: '🚧',
+  POKEDEX_REWARD: '📖'
+};
+
 function ledgerSource(entry: LedgerEntry, renderPlayer: RenderPlayer): string {
   const name = entry.counterpartyNickname;
   if (entry.type === 'PARK_INCOME') return name ? '来自「' + renderPlayer('', name) + '」的停车场' : '车场未记录';
@@ -36,16 +44,16 @@ export function renderLedgerEntries(
   const heading = '<h2>金币流水 <span class="hint">最近 100 条</span></h2>';
   if (!entries.length) return heading + '<div class="empty-state">暂无流水</div>';
 
-  const rows = entries.map(entry => {
+  const items = entries.map(entry => {
     const positive = entry.amount > 0;
     const source = ledgerSource(entry, renderPlayer);
-    return '<tr><td>' + formatTime(entry.createdAt) + '</td><td>' + esc(LEDGER_NAME[entry.type] || entry.type) +
-      (source ? '<small class="ledger-source">' + source + '</small>' : '') + '</td>' +
-      '<td class="ledger-amount ' + (positive ? 'is-in' : 'is-out') + '">' +
-      '<span class="ledger-arrow" aria-hidden="true">' + (positive ? '↑' : '↓') + '</span>' +
-      (positive ? '+' : '') + entry.amount.toLocaleString('zh-CN') + '</td></tr>';
+    return '<div class="ledger-item ' + (positive ? 'is-in' : 'is-out') + '">' +
+      '<span class="ledger-icon" aria-hidden="true">' + (LEDGER_ICON[entry.type] || '🪙') + '</span>' +
+      '<div class="ledger-main"><b>' + esc(LEDGER_NAME[entry.type] || entry.type) + '</b>' +
+      '<small>' + esc(formatTime(entry.createdAt)) + (source ? ' · ' + source : '') + '</small></div>' +
+      '<span class="ledger-amount ' + (positive ? 'is-in' : 'is-out') + '">' +
+      (positive ? '+' : '') + entry.amount.toLocaleString('zh-CN') + '</span></div>';
   }).join('');
 
-  return heading + '<div class="card scroll-list"><table><thead><tr><th>时间</th><th>类型</th><th>金额</th></tr></thead><tbody>' +
-    rows + '</tbody></table></div>';
+  return heading + '<div class="ledger-list">' + items + '</div>';
 }

@@ -82,6 +82,16 @@ interface RankedReporter {
   reward?: number;
 }
 
+interface RankedVictim {
+  id: string;
+  username: string;
+  nickname: string;
+  rank: number;
+  tickets: number;
+  reportCount: number;
+  totalFine: number;
+}
+
 interface List<T> { list: T[] }
 
 export interface TicketRule {
@@ -186,6 +196,7 @@ export interface ApiResponses {
     asset: RankedPlayer[];
     reports: RankedReporter[];
     todayReports: RankedReporter[];
+    victims: RankedVictim[];
     todayPool: number;
     todayPoolSummary: PoolSummary;
     yesterdayPoolSummary: PoolSummary | null;
@@ -200,7 +211,7 @@ export interface ApiResponses {
   }>;
   '/api/parking-history': List<ParkingHistoryEntry>;
   '/api/shop': ShopState;
-  '/api/park': { valetAt: number; parkingId: string; self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; event: MovementEvent<CarModel> };
+  '/api/park': { valetAt: number; parkingId: string; self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; income: number; outEvent?: MovementEvent<CarModel>; event: MovementEvent<CarModel> };
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
   '/api/report': {

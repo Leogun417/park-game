@@ -188,7 +188,8 @@ export function renderGarageView({
     (pokedex.current ? ' <span class="badge parked">🏅 ' + esc(pokedex.current.title) + '</span>' : '') + '</div>' +
     '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款 · 停车收益加成 <b>+' + bonusPct + '%</b></span></div>' +
     '<div class="pokedex-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-    '<div class="pokedex-sub"><span>' + nextHint + '</span>' + claimAllBtn + '</div>' +
+    '<div class="pokedex-sub"><span>' + nextHint + '</span>' + claimAllBtn +
+    '<button type="button" class="pokedex-view-btn" data-pokedex-view>📖 查看图鉴</button></div>' +
     '<div class="pokedex-tiers">' + tiersHtml + '</div>' +
     '<div class="sub" style="margin-top:8px">按累计解锁车型数永久生效，未来出新车不会让已得加成倒退，并自动开放更高阶奖励（加成最高 +12%）。</div></div>' +
     '<div class="grid cols-2">';
@@ -230,4 +231,25 @@ export function renderSellConfirmation(car: OwnedCar, sellRefundRate: number): s
     '<p class="vehicle-status-note">卖出后该车型图鉴仍保持点亮状态，操作不可撤销。</p>' +
     '<footer class="parking-dialog-footer"><p>出售前请确认车内无挂账收益</p>' +
     '<button type="button" class="dialog-action danger" id="sell-confirm">确认卖出</button></footer>';
+}
+
+/**
+ * 车型图鉴弹窗：全部车型按档位/价格排列，已点亮（拥有过/拥有中）的亮彩显示数值，
+ * 未点亮的置灰加锁，只露名字不露数值。
+ */
+export function renderPokedexModal(models: readonly CarModel[], unlocked: ReadonlySet<string>, bonusPct: number): string {
+  const sorted = models.slice().sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0) || a.price - b.price);
+  const items = sorted.map(m => {
+    const got = unlocked.has(m.id);
+    const stat = got
+      ? '8h 满产 ' + (m.inc8h || m.maxIncome).toLocaleString('zh-CN') + ' · ' + m.price.toLocaleString('zh-CN') + ' 金币'
+      : '尚未拥有 · 拥有后点亮';
+    return '<div class="pokedex-item' + (got ? ' is-got' : ' is-locked') + '">' +
+      '<div class="pokedex-thumb">' + carImg(m, 'pokedex-car-art', true) +
+      (got ? '' : '<span class="pokedex-lock" aria-hidden="true">🔒</span>') + '</div>' +
+      '<strong>' + esc(m.name) + '</strong>' +
+      '<small>' + esc(styleCopy(m.style).badge) + '<br>' + stat + '</small></div>';
+  }).join('');
+  return '<p class="pokedex-summary">已点亮 <b>' + unlocked.size + '</b> / ' + models.length +
+    ' 款 · 停车收益加成 <b>+' + bonusPct + '%</b></p><div class="pokedex-grid">' + items + '</div>';
 }

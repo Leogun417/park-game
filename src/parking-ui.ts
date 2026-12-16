@@ -259,6 +259,25 @@ export function createParkingUi({
     }).join('') || '<p class="lot-empty">对方暂无车辆</p>';
   }
 
+  function openUnparkAllModal() {
+    const parked = view().cars.filter(car => car.status === 'PARKED');
+    if (!parked.length) return toast('没有停放中的车辆', true);
+    const income = parked.reduce((sum, car) => sum + car.accruedCoin, 0);
+    const valetCount = parked.filter(car => car.valetAt).length;
+    openModal('确认一键回库',
+      '<p>将把 <b>' + parked.length + '</b> 辆停放中的车辆全部开回车库，预计结算停车收益 <b>' +
+      income.toLocaleString('zh-CN') + '</b> 金币。</p>' +
+      (valetCount ? '<p class="vehicle-status-note">其中 ' + valetCount + ' 辆由代驾回库，代驾费按停车收入 12% 收取。</p>' : '') +
+      '<p class="vehicle-status-note">回库后车辆回到空闲状态，可随时再次外出停车。</p>' +
+      '<footer class="parking-dialog-footer"><button type="button" class="btn" id="unpark-all-cancel">再想想</button>' +
+      '<button type="button" class="dialog-action" id="unpark-all-confirm">确认全部回库</button></footer>');
+    $('#unpark-all-cancel').onclick = closeModal;
+    $('#unpark-all-confirm').onclick = () => {
+      closeModal();
+      void unparkAll();
+    };
+  }
+
   async function unparkAll() {
     const sessionToken = view().token;
     unparkingAll = true;
@@ -329,21 +348,26 @@ export function createParkingUi({
     const nextExp = me.nextExpansion;
     const emptySlots = slots.filter(s => !s.car && !s.cone);
     const fixedSlot = emptySlots.find(s => s.id === slotId);
+    // 跨车场挪车：仅场景里点选的具体空位提供；排除已停在同一车场的车（同场换位需先回库）。
+    // 挪车不改变同时出车数量，满编时也能挪。
+    const movableCars = fixedSlot
+      ? cars.filter(c => c.status === 'PARKED' && c.parkedAtOwnerId !== fixedSlot.ownerId)
+        .sort((a, b) => b.accruedCoin - a.accruedCoin || (b.model.inc8h || b.model.maxIncome) - (a.model.inc8h || a.model.maxIncome))
+      : [];
+    const canPickIdle = idleCars.length > 0 && activeCount < maxActive;
     const coneItem = shopItem('cone');
     const canPlaceCone = Boolean(fixedSlot && fixedSlot.ownerId !== me.id && coneItem && coneItem.qty > 0);
-    // 路霸反光锥不占用出车名额：无出车名额或无空闲车时直接弹出插锥窗口
-    if (activeCount >= maxActive) {
+    // 路霸反光锥不占用出车名额：既不能停 idle 车、也无车可挪时直接弹出插锥窗口
+    if (!canPickIdle && !movableCars.length) {
       if (canPlaceCone && fixedSlot) return openPlaceConeModal(fixedSlot);
-      return toast('已达同时出车上限（' + maxActive + ' 辆）' + (nextExp ? '，可在车库解锁第 ' + nextExp.next + ' 辆出车名额' : ''), true);
-    }
-    if (!idleCars.length) {
-      if (canPlaceCone && fixedSlot) return openPlaceConeModal(fixedSlot);
+      if (activeCount >= maxActive) return toast('已达同时出车上限（' + maxActive + ' 辆）' + (nextExp ? '，可在车库解锁第 ' + nextExp.next + ' 辆出车名额' : ''), true);
       return toast('没有空闲车辆，先去商店买一辆', true);
     }
     if (!emptySlots.length) return toast('暂时没有空车位', true);
 
     if (slotId && !fixedSlot) return toast('这个车位已被占用或施工锁定', true);
-    const selectedCar = idleCars.find(c => c.id === carId) || idleCars[0];
+    const pickCars = [...(canPickIdle ? idleCars : []), ...movableCars];
+    const selectedCar = pickCars.find(c => c.id === carId) || pickCars[0];
     const revenge = revengeNicknames();
     const vacantByOwner = new Map<string, number>();
     for (const s of emptySlots) vacantByOwner.set(s.ownerId, (vacantByOwner.get(s.ownerId) || 0) + 1);
@@ -377,13 +401,30 @@ export function createParkingUi({
       ? '<p class="parking-target">' + esc(slotLabel(fixedSlot)) + '</p>'
       : '<label class="dialog-field">停车场<select id="park-slot">' + emptySlots.map(s =>
         '<option value="' + esc(s.id) + '">' + esc(slotOptionText(s, selectedCar)) + '</option>').join('') + '</select></label>';
-    const choices = idleCars.map(c =>
+    const pickOption = (c: GameCar, sub: string) =>
       '<label class="pick-option"><input type="radio" name="park-car" value="' + esc(c.id) + '"' +
       (c.id === selectedCar.id ? ' checked' : '') + '><span class="pick-card">' +
       fxCarImg(c.model, 'pick-car-art', true) + '<strong>' + esc(c.model.name) + '</strong>' +
-      '<small>' + esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + (c.expiresAt ? ' · ⏳体验' : '') + '</small></span></label>').join('');
+      '<small>' + sub + '</small></span></label>';
+    const idleSub = (c: GameCar) =>
+      esc(c.model.styleInfo?.badge || '') + ' · 8h ' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + (c.expiresAt ? ' · ⏳体验' : '');
+    const idleSection = canPickIdle
+      ? '<fieldset class="pick-vehicles"><legend class="visually-hidden">空闲车辆</legend>' +
+        idleCars.map(c => pickOption(c, idleSub(c))).join('') + '</fieldset>'
+      : '';
+    const moveSection = movableCars.length
+      ? '<div class="pick-section-title">🚚 从其他车场挪来 · 自动结算挂账收益</div>' +
+        '<fieldset class="pick-vehicles"><legend class="visually-hidden">停放中的车辆</legend>' +
+        movableCars.map(c => {
+          const fromSlot = slots.find(s => s.id === c.parkedSlotId);
+          const sub = '现停 ' + esc(fromSlot ? slotLabel(fromSlot) : '其他车场') +
+            ' · 挂账 +' + Math.max(0, Math.round(c.accruedCoin)).toLocaleString('zh-CN') + (c.valetAt ? ' · ⏰代驾中' : '');
+          return pickOption(c, sub);
+        }).join('') + '</fieldset>'
+      : '';
     const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
-      '<label class="dialog-field">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次）' +
+      '<h4 class="park-field-title">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次）</h4>' +
+      '<label class="dialog-field" aria-label="预约代驾时长">' +
       '<select id="valet-hours"><option value="">手动取车</option>' +
       VALET_HOURS.map(h => '<option value="' + h + '">' + h + ' 小时后回库</option>').join('') + '</select></label>' +
       '<div class="sub" id="valet-preview" aria-live="polite"></div>' +
@@ -399,7 +440,7 @@ export function createParkingUi({
       : '';
 
     openModal('选一辆车', '<form id="park-form">' + target +
-      '<fieldset class="pick-vehicles"><legend class="visually-hidden">空闲车辆</legend>' + choices + '</fieldset>' +
+      idleSection + moveSection +
       parkMsgBlock + coneBtn +
       '<footer class="parking-dialog-footer"><p id="park-estimate"></p>' +
       '<button class="dialog-action" id="park-confirm">确认停车</button></footer></form>');
@@ -410,7 +451,7 @@ export function createParkingUi({
     const form = $('#park-form');
     const valet = $<HTMLSelectElement>('#valet-hours');
     const selected = () => ({
-      car: idleCars.find(c => c.id === form.querySelector<HTMLInputElement>('[name="park-car"]:checked')?.value),
+      car: pickCars.find(c => c.id === form.querySelector<HTMLInputElement>('[name="park-car"]:checked')?.value),
       slot: fixedSlot || emptySlots.find(s => s.id === $<HTMLSelectElement>('#park-slot').value)
     });
     function updateEstimate() {
@@ -452,7 +493,10 @@ export function createParkingUi({
       });
       const ratePair = ' · 时薪 ' + rates.start.toLocaleString('zh-CN') + ' → ' +
         rates.end.toLocaleString('zh-CN') + ' · 8h 贴条上限 ' + risk.hostFine.toLocaleString('zh-CN');
-      $('#park-estimate').textContent = cd > 0
+      const moveNote = car.status === 'PARKED'
+        ? '挪车自动结算原车位挂账 +' + Math.max(0, Math.round(car.accruedCoin)).toLocaleString('zh-CN') + ' 金币 → '
+        : '';
+      $('#park-estimate').textContent = moveNote + (cd > 0
         ? (slot.ownerId === me.id
           ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
           : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
@@ -460,7 +504,7 @@ export function createParkingUi({
           : (slot.isHotspot && isPrime ? '黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '× · 8h 满产 ' + est8h + ratePair
             : slot.isHotspot ? '黄金商圈 ' + HOTSPOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
               : isPrime ? '1 号旺位 ' + PRIME_SLOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
-                : '低调位（举报门槛 +1h）· 8h 满产 ' + est8h + ratePair);
+                : '低调位（举报门槛 +1h）· 8h 满产 ' + est8h + ratePair));
     }
     updateEstimate();
     form.onchange = updateEstimate;
@@ -469,6 +513,12 @@ export function createParkingUi({
       const button = $<HTMLButtonElement>('#park-confirm');
       const { car, slot } = selected();
       if (!car || !slot) return;
+      if (car.status === 'PARKED') {
+        // 挪车：二次确认后再原子地「结算旧位 + 停入新位」
+        const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
+        openMoveConfirm(car, slot, message, Number(valet.value) || undefined);
+        return;
+      }
       button.disabled = true;
       try {
         const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
@@ -483,6 +533,48 @@ export function createParkingUi({
         button.disabled = false;
         toast(errorMessage(error), true);
         scheduleRefresh();
+      }
+    };
+  }
+
+  // 挪车二次确认：展示从哪挪到哪、自动结算的挂账收益与驶离冷却提示；
+  // 「再想想」带原选中项回到选车弹窗，确认后调 /api/park（带 moveFrom）原子完成挪车。
+  function openMoveConfirm(car: GameCar, slot: GameSlot, message: string, valetHours?: number) {
+    const { me, slots } = view();
+    if (!me) return;
+    const fromSlot = slots.find(s => s.id === car.parkedSlotId);
+    const estimate = ($('#park-estimate')?.textContent || '').trim();
+    const estimateOk = estimate && !estimate.includes('冷却');
+    openModal('确认挪车',
+      '<p>将 <b>' + esc(car.model.name) + '</b> 从 <b>' + esc(fromSlot ? slotLabel(fromSlot) : '原车场') + '</b>' +
+      ' 挪到 <b>' + esc(slotLabel(slot)) + '</b>。</p>' +
+      '<p>自动结算原车位挂账收益 <b>+' + Math.max(0, Math.round(car.accruedCoin)).toLocaleString('zh-CN') + '</b> 金币' +
+      (car.valetAt ? '，原代驾预约自动取消（提前挪车不收代驾费、不退预约次数）' : '') + '。</p>' +
+      (estimateOk ? '<p class="vehicle-status-note">' + esc(estimate) + '</p>' : '') +
+      (fromSlot && fromSlot.ownerId !== me.id
+        ? '<p class="vehicle-status-note">驶离冷却：挪出后 5 分钟内本账号车辆不可再停回「' +
+          esc(fromSlot.ownerDisplayParkName || (fromSlot.ownerNickname + '的停车场')) + '」。</p>' : '') +
+      '<footer class="parking-dialog-footer"><button type="button" class="btn" id="move-cancel">再想想</button>' +
+      '<button type="button" class="dialog-action" id="move-confirm">确认挪车</button></footer>');
+    $('#move-cancel').onclick = () => openParkModal(car.id, slot.id);
+    const btn = $<HTMLButtonElement>('#move-confirm');
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, moveFrom: car.parkingId, message, valetHours } });
+        const currentMe = view().me;
+        if (d.income > 0 && currentMe) {
+          currentMe.coins += d.income;
+          updateHeader();
+        }
+        closeModal();
+        toast('已挪到 ' + slotLabel(slot) + (d.income > 0 ? '，结算收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : ''));
+        if (d.outEvent) applyMovement(d.outEvent, { skipInvalidate: true });
+        finishMovement(d.event, { stay: view().activeLotOwnerId === slot.ownerId });
+      } catch (err) {
+        btn.disabled = false;
+        toast(errorMessage(err), true);
+        sync.invalidateLots();
       }
     };
   }
@@ -1073,7 +1165,7 @@ export function createParkingUi({
   }
 
   const clicks = [
-    { selector: '[data-unpark-all]', run: () => { unparkAll(); } },
+    { selector: '[data-unpark-all]', run: () => { openUnparkAllModal(); } },
     { selector: '[data-phrase]', run: (phraseBtn: HTMLButtonElement) => {
         const input = $<HTMLInputElement>(phraseBtn.dataset.phraseTarget!);
         if (input) {

@@ -48,3 +48,31 @@ export function renderItemShop(shop: ShopState, coins: number): { summary: strin
   }).join('') || '<p class="empty-state">暂无道具</p>';
   return { summary, cards };
 }
+
+const BAG_HINT: Record<string, string> = {
+  insure: '停车后 1 小时内在车辆详情里投保，被贴/举报罚单减免 60%',
+  shield: '停入 30 分钟内激活，首次被贴/举报免罚并开盾安全停 8 小时',
+  bounty: '对停满 3 小时的车必中加急举报；先买先用，使用时按该张购价实扣',
+  cone: '往朋友车场空位插锥锁位 2 小时，1 小时后车位主可免费踢飞'
+};
+
+/** 「我的道具」弹窗：全道具背包视图，持有的亮出数量，未拥有的置灰备查。 */
+export function renderMyItems(shop: ShopState): string {
+  const items = shop.items || [];
+  const owned = items.filter(it => it.qty > 0);
+  const totalQty = owned.reduce((sum, it) => sum + it.qty, 0);
+  const rows = items.map(it => {
+    const has = it.qty > 0;
+    const hint = BAG_HINT[it.id];
+    return '<div class="bag-item' + (has ? '' : ' is-none') + '">' +
+      '<span class="bag-icon" aria-hidden="true">' + esc(it.icon) + '</span>' +
+      '<div class="bag-main"><b>' + esc(it.name) + '</b>' +
+      '<small>' + rich(it.summary) + '</small>' +
+      (hint ? '<small class="bag-hint">用法 · ' + esc(hint) + '</small>' : '') +
+      (it.id === 'bounty' && has ? '<small class="bag-hint">下一张使用实扣 ' + it.nextPaidPrice.toLocaleString('zh-CN') + ' 金币</small>' : '') +
+      '</div>' +
+      '<span class="bag-qty">' + (has ? '× ' + it.qty : '未拥有') + '</span></div>';
+  }).join('');
+  return '<p class="pokedex-summary">背包共 <b>' + totalQty + '</b> 件（' + owned.length + ' / ' + items.length + ' 种）' +
+    ' · 用法见每张卡的说明</p><div class="bag-list">' + rows + '</div>';
+}

@@ -126,9 +126,10 @@ export function createLotsUi({
       : isMobileUi()
         ? '<div class="hotspot-dock">' +
             '<div class="hotspot-dock-head">' +
-              '<span class="hotspot-dock-title">🔥 今日黄金商圈</span>' +
+              '<span class="hotspot-dock-title">🔥 今日黄金商圈' +
+                '<span class="hint-fold hotspot-dock-q"><button type="button" class="hint-toggle hotspot-q" aria-expanded="false" aria-label="黄金商圈说明">?</button>' + hintBody + '</span>' +
+              '</span>' +
               '<span class="hotspot-dock-mult">' + HOTSPOT_MULTIPLIER + '× 收益</span>' +
-              '<span class="hint-fold hotspot-dock-q"><button type="button" class="hint-toggle hotspot-q" aria-expanded="false" aria-label="黄金商圈说明">?</button>' + hintBody + '</span>' +
             '</div>' +
             '<div class="hotspot-dock-list">' + mobileListHtml + '</div>' +
           '</div>'
@@ -276,8 +277,10 @@ export function createLotsUi({
     $('#home-history').classList.toggle('hidden', state.homeNoteTab !== 'history');
 
     $('#home-messages').innerHTML = state.messages.length
-      ? state.messages.slice(0, 5).map(m => '<div class="lot-note"><b>' + nickAction(m.fromId, m.from) + '</b><p>' +
-        esc(m.text) + '</p><small>' + fmt(m.createdAt) + '</small></div>').join('')
+      ? '<div class="msg-list">' + state.messages.slice(0, 5).map(m =>
+        '<div class="msg-item"><span class="msg-icon" aria-hidden="true">💬</span>' +
+        '<div class="msg-main"><b>' + nickAction(m.fromId, m.from) + '</b><p>' + esc(m.text) + '</p>' +
+        '<small>' + fmt(m.createdAt) + '</small></div></div>').join('') + '</div>'
       : '<p class="lot-empty">还没有留言</p>';
     $('#home-history').innerHTML = renderHistoryItems(state.parkingHistory, 8, fmt, nickAction);
   }
@@ -306,9 +309,10 @@ export function createLotsUi({
         '<span class="friend-identity"><strong></strong><small></small></span></button>'
       ).join('');
     }
-    friends.forEach(({ name, initial, available, spots }, index) => {
+    friends.forEach(({ name, initial, available, spots, isHotspot }, index) => {
       const card = carousel.children[index];
       card.setAttribute('aria-current', String(index === activeIndex));
+      card.classList.toggle('is-hotspot', Boolean(isHotspot));
       card.querySelector('.friend-avatar')!.textContent = initial;
       card.querySelector('strong')!.textContent = name;
       card.querySelector('small')!.textContent = '剩余 ' + available + ' / ' + spots.length;
@@ -434,7 +438,7 @@ export function createLotsUi({
           '<small>' + (isPrime ? '👑' : '') + (s.index + 1) + ' 号位' + (canReport ? '' : s.cone ? ' · 施工锁' : isPrime ? ' · ' + PRIME_SLOT_MULTIPLIER + '×' : '') + '</small>' +
           '<strong>' + (s.car ? esc(s.car.model.name) : s.cone ? '🚧 施工中' : '可停空位') + '</strong>' + details + '</span>';
       }).join('');
-      return '<button type="button" class="friend-card" data-friend-id="' + esc(f.id) + '">' +
+      return '<button type="button" class="friend-card' + (f.isHotspot ? ' is-hotspot' : '') + '" data-friend-id="' + esc(f.id) + '">' +
         '<span class="friend-card-header"><span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
         '<span class="friend-identity"><strong>' + esc(f.parkName || f.name) +
         (f.parkName ? '<span class="park-sub-owner">(' + esc(f.name) + ')</span>' : '') + '</strong>' +
