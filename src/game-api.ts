@@ -133,7 +133,7 @@ type BriefingFine = { counterpartyNickname: string | null; amount: number; creat
 type Login = { token: string; player: GamePlayer };
 export interface AdminOverview {
   invites: { code: string; usedBy: string | null }[];
-  players: { id: string; nickname: string; coins: number; carCount: number; tempCarCount: number; tempCarMaxExpiresAt: number; usedSlots: number }[];
+  players: { id: string; nickname: string; status?: string; coins: number; carCount: number; tempCarCount: number; tempCarMaxExpiresAt: number; usedSlots: number }[];
   models: CarModel[];
   maxPerModel: number;
 }

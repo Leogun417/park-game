@@ -34,7 +34,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
   }
 
   function managePlayers(res: Response, action: unknown, playerIds: unknown, body: RequestBody) {
-    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'renew', 'rename'].includes(action)) {
+    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'renew', 'rename', 'archive', 'unarchive'].includes(action)) {
       return fail(res, 400, '请选择有效的管理操作');
     }
     if (!Array.isArray(playerIds) || !playerIds.length || playerIds.some(id => typeof id !== 'string' || !id)) {
@@ -142,6 +142,21 @@ export function createPlayerAdmin(services: Pick<GameServices,
           }
         } else if (action === 'reset-pin') {
           db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
+        } else if (action === 'archive') {
+          // 封存：不删除玩家任何历史数据，但将停在其车场的外来车与该玩家停在外面的车结算回库，避免锁死车位或暴露入口
+          for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
+            WHERE s.playerId = ? AND c.playerId != ?`, player.id, player.id)) {
+            settleToWallet(car, time);
+            releaseCar(car.id);
+          }
+          for (const car of db.all('SELECT * FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id)) {
+            settleToWallet(car, time);
+            releaseCar(car.id);
+          }
+          db.run("UPDATE players SET status = 'archived' WHERE id = ?", player.id);
+          db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
+        } else if (action === 'unarchive') {
+          db.run("UPDATE players SET status = 'active' WHERE id = ?", player.id);
         } else {
           clearPlayerAssets(player.id, time, ids);
           if (action === 'reset') {
@@ -160,7 +175,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
           }
         }
       }
-      if (['adjust', 'reset', 'delete'].includes(action)) trimHistory('ledger', LEDGER_MAX_ROWS);
+      if (['adjust', 'reset', 'delete', 'archive'].includes(action)) trimHistory('ledger', LEDGER_MAX_ROWS);
     });
 
     if (action === 'adjust') {
@@ -191,9 +206,9 @@ export function createPlayerAdmin(services: Pick<GameServices,
       result.nickname = newUsername;
       result.oldUsername = targets[0].username;
       return ok(res, result);
-    } else if (action === 'reset' || action === 'delete') {
+    } else if (action === 'reset' || action === 'delete' || action === 'archive' || action === 'unarchive') {
       sendSse({ type: 'refresh' });
-      if (action === 'delete') {
+      if (action === 'delete' || action === 'archive') {
         for (const [res, client] of streams) {
           if (ids.has(client.playerId)) {
             streams.delete(res);
@@ -220,7 +235,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
   function adminOverview(req: Request, res: Response, url: URL) {
     if (!requireAdmin(req, url, res)) return;
     purgeExpiredCars(Date.now());
-    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
+    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.status, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0) AS tempCarCount,
       COALESCE((SELECT MAX(c.expiresAt) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0), 0) AS tempCarMaxExpiresAt,

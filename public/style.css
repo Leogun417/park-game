@@ -5291,8 +5291,9 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   font-size: var(--fs-xs);
 }
 .admin-player-scroll { overflow-x: auto; scrollbar-width: thin; }
-.admin-player-scroll table { min-width: 430px; }
+.admin-player-scroll table { min-width: 480px; }
 .admin-player-scroll input[type="checkbox"] { accent-color: #5d6e2a; }
+.admin-player-scroll tr.adm-row-archived td { opacity: .72; background: rgba(154, 138, 108, .08); }
 .admin-action-recipients, .admin-action-hint { margin: 0 0 12px; }
 .admin-action-recipients { font-weight: 700; overflow-wrap: anywhere; }
 .admin-action-hint { color: var(--muted); }
@@ -5574,6 +5575,10 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 
 /* ---------- 留言：图标卡片化（与动态/流水同语言） ---------- */
 #home-messages { display: flex; flex-direction: column; gap: 8px; }
+.msg-list { display: flex; flex-direction: column; gap: 8px; }
+/* 移动端「留言与来访」弹窗面板取消侧栏 320px 限高，由 #sheet-body 整体满高滚动 */
+#sheet-body #home-messages,
+#sheet-body #home-history { max-height: none; overflow-y: visible; }
 .msg-item {
   display: flex;
   gap: 10px;

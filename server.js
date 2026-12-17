@@ -358,7 +358,7 @@ async function handleApi(req, res, url) {
     return;
   }
 
-  const adminPlayerMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)\/(reset|delete|adjust|gift|rename)$/);
+  const adminPlayerMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)\/(reset|delete|adjust|gift|rename|archive|unarchive)$/);
   if (method === 'POST' && (pathname === '/api/admin/players/batch' || pathname === '/api/admin/reset-pin' || adminPlayerMatch)) {
     return admin.playerActions(req, res, url, adminPlayerMatch);
   }

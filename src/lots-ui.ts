@@ -277,12 +277,12 @@ export function createLotsUi({
     $('#home-history').classList.toggle('hidden', state.homeNoteTab !== 'history');
 
     $('#home-messages').innerHTML = state.messages.length
-      ? '<div class="msg-list">' + state.messages.slice(0, 5).map(m =>
+      ? '<div class="msg-list">' + state.messages.slice(0, 20).map(m =>
         '<div class="msg-item"><span class="msg-icon" aria-hidden="true">💬</span>' +
         '<div class="msg-main"><b>' + nickAction(m.fromId, m.from) + '</b><p>' + esc(m.text) + '</p>' +
         '<small>' + fmt(m.createdAt) + '</small></div></div>').join('') + '</div>'
       : '<p class="lot-empty">还没有留言</p>';
-    $('#home-history').innerHTML = renderHistoryItems(state.parkingHistory, 8, fmt, nickAction);
+    $('#home-history').innerHTML = renderHistoryItems(state.parkingHistory, 20, fmt, nickAction);
   }
 
   function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {

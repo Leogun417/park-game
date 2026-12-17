@@ -48,6 +48,7 @@ export interface PlayerRow {
   id: string;
   username: string;
   coins: number;
+  status: string;
   maxActiveCars: number;
   pinSalt: string;
   pinHash: string | null;

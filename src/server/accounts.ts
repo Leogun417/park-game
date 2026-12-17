@@ -112,7 +112,7 @@ export function createAccounts(services: Pick<GameServices,
     const b = await readBody(req);
     const username = String(b.username ?? b.nickname ?? '').trim();
     if (!username) return fail(res, 400, '请输入用户名');
-    const player = db.get("SELECT * FROM players WHERE username = ? AND status = 'active'", username);
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status IN ('active', 'archived')", username);
     if (!player) return fail(res, 401, '没有这个用户名，新朋友请填邀请码注册');
     const time = Date.now();
     // 老玩家（PIN 上线前注册）首次在新环境登录：先补设 PIN
@@ -126,11 +126,13 @@ export function createAccounts(services: Pick<GameServices,
       db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
       return fail(res, 403, lock ? 'PIN 连续错误 5 次，已锁定 10 分钟' : 'PIN 不正确（' + fails + '/5）');
     }
+    const wasArchived = player.status === 'archived';
     const token = db.transaction(() => {
-      db.run('UPDATE players SET lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', time, player.id);
+      db.run("UPDATE players SET status = 'active', lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?", time, player.id);
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
+    if (wasArchived) sendSse({ type: 'refresh' });
     return ok(res, { token, player: publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', player.id)!) });
   }
 
@@ -140,17 +142,19 @@ export function createAccounts(services: Pick<GameServices,
     const pin = String(b.pin || '').trim();
     if (!username) return fail(res, 400, '请输入用户名');
     if (!/^\d{4}$/.test(pin)) return fail(res, 400, 'PIN 需为 4 位数字');
-    const player = db.get("SELECT * FROM players WHERE username = ? AND status = 'active'", username);
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status IN ('active', 'archived')", username);
     if (!player) return fail(res, 404, '玩家不存在');
     if (player.pinHash) return fail(res, 403, '该用户名已设置过 PIN，请直接登录或联系房主重置');
     const time = Date.now();
     const salt = playerPinSalt(player);
+    const wasArchived = player.status === 'archived';
     const token = db.transaction(() => {
-      db.run('UPDATE players SET pinHash = ?, pinSalt = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
+      db.run("UPDATE players SET status = 'active', pinHash = ?, pinSalt = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?",
         hashPin(salt, pin), salt, time, player.id);
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
+    if (wasArchived) sendSse({ type: 'refresh' });
     return ok(res, { token, player: publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', player.id)!) });
   }
 

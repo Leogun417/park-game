@@ -137,7 +137,7 @@ export function createParkingActions({
     const isMove = input.moveFrom !== undefined && input.moveFrom !== null && input.moveFrom !== '';
     const car = db.get<CarRow>('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(input.carId || ''), player.id);
     if (!car) reject(400, '没有这辆车（或活动体验车已到期回收）');
-    const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', String(input.slotId || ''));
+    const slot = db.get<SlotRow>("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", String(input.slotId || ''));
     if (!slot) reject(400, '车位不存在');
     let fromSlot: SlotRow | null = null;
     if (isMove) {
@@ -355,7 +355,7 @@ export function createParkingActions({
   function report(player: PlayerRow, input: ParkingInput) {
     const time = Date.now();
     purgeExpiredCars(time);
-    const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', String(input.slotId || ''));
+    const slot = db.get<SlotRow>("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", String(input.slotId || ''));
     if (!slot) reject(400, '车位不存在');
     if (slot.playerId === player.id) reject(400, '自家车位请直接贴条');
     const car = db.get<CarRow>('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);

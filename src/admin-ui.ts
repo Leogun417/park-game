@@ -21,6 +21,8 @@ export function createAdminUi({
     { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车设置新的截止时间；可指定车型，新截止时间需晚于每辆车当前的到期时间。' },
     { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
     { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
+    { id: 'archive', label: '封存账号', hint: '封存后保留该玩家全部数据，但其他玩家将无法访问其车场与榜单；该玩家重新登录上线后会自动解封恢复正常。' },
+    { id: 'unarchive', label: '解封账号', hint: '立即解除封存状态，恢复其他玩家对该账号的正常访问。' },
     { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
     { id: 'delete', label: '删除账号', hint: '永久删除所选玩家的账号、金币、车辆、车位、流水和登录态。' }
   ];
@@ -184,13 +186,18 @@ export function createAdminUi({
       const options = adminActionOptions('选择操作');
       playersBox.innerHTML = '<table><thead><tr>' +
         '<th><input type="checkbox" id="adm-select-all" aria-label="全选玩家"></th>' +
-        '<th>昵称</th><th>金币</th><th>车辆</th><th>占车位</th><th>操作</th></tr></thead><tbody>' +
-        players.map(p => '<tr><td><input type="checkbox" data-admin-player="' + esc(p.id) +
-          '" aria-label="选择 ' + esc(p.nickname) + '"' + (state.adminSelected.has(p.id) ? ' checked' : '') + '></td>' +
-          '<td>' + esc(p.nickname) + '</td><td>' + p.coins.toLocaleString('zh-CN') + '</td><td>' +
-          p.carCount + (p.tempCarCount ? ' <small>(含' + p.tempCarCount + '体验)</small>' : '') + '</td><td>' + p.usedSlots + '/3</td>' +
-          '<td><select class="admin-row-action" data-admin-row="' + esc(p.id) + '" aria-label="' +
-          esc(p.nickname) + '的管理操作">' + options + '</select></td></tr>').join('') +
+        '<th>昵称</th><th>状态</th><th>金币</th><th>车辆</th><th>占车位</th><th>操作</th></tr></thead><tbody>' +
+        players.map(p => {
+          const archived = p.status === 'archived';
+          return '<tr' + (archived ? ' class="adm-row-archived"' : '') + '><td><input type="checkbox" data-admin-player="' + esc(p.id) +
+            '" aria-label="选择 ' + esc(p.nickname) + '"' + (state.adminSelected.has(p.id) ? ' checked' : '') + '></td>' +
+            '<td>' + esc(p.nickname) + '</td><td>' +
+            (archived ? '<span class="badge">已封存</span>' : '<span class="hint">正常</span>') +
+            '</td><td>' + p.coins.toLocaleString('zh-CN') + '</td><td>' +
+            p.carCount + (p.tempCarCount ? ' <small>(含' + p.tempCarCount + '体验)</small>' : '') + '</td><td>' + p.usedSlots + '/3</td>' +
+            '<td><select class="admin-row-action" data-admin-row="' + esc(p.id) + '" aria-label="' +
+            esc(p.nickname) + '的管理操作">' + options + '</select></td></tr>';
+        }).join('') +
         '</tbody></table>';
     }
     syncAdminSelection();

@@ -116,7 +116,7 @@ export function createItemEffects(services: Pick<GameServices,
     }
 
     if (itemId === 'cone') {
-      const slot = db.get('SELECT * FROM slots WHERE id = ?', targetId);
+      const slot = db.get("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", targetId);
       if (!slot) return fail(res, 400, '车位不存在');
       if (slot.playerId === player.id) return fail(res, 400, '不能给自己家车位插反光锥');
       if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) return fail(res, 409, '只能锁空车位');
@@ -151,7 +151,7 @@ export function createItemEffects(services: Pick<GameServices,
     }
 
     if (itemId === 'bounty') {
-      const slot = db.get('SELECT * FROM slots WHERE id = ?', targetId);
+      const slot = db.get("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", targetId);
       if (!slot) return fail(res, 400, '车位不存在');
       if (slot.playerId === player.id) return fail(res, 400, '自家车位请直接贴条');
       const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);

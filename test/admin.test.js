@@ -217,3 +217,65 @@ test('新增车型奔驰大G与管理员限时赠送体验车：不可卖出、�
   const bSlotAfter = (await request('slots', a.token)).slots.find(s => s.id === bSlot.id);
   assert.equal(bSlotAfter.car, null);
 });
+
+test('管理员可封存玩家（保留数据但对其他玩家不可见），玩家上线后自动解封恢复', async t => {
+  const { request, players: [a, b], batch, db } = await game(t);
+  // 给 B 发金币和车，并互停车制造在场停放状态
+  await batch('adjust', [b], { amount: 8800 });
+  await batch('gift', [b], { modelId: 'm02', quantity: 1 });
+  const aCar = (await request('cars', a.token)).cars[0];
+  const bCar = (await request('cars', b.token)).cars[0];
+  const aSlotsBefore = (await request('slots', a.token)).slots;
+  const bSlot = aSlotsBefore.find(s => s.ownerId === b.player.id);
+  const aSlot = aSlotsBefore.find(s => s.ownerId === a.player.id);
+  await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
+  await request('park', b.token, { carId: bCar.id, slotId: aSlot.id });
+
+  // 管理员封存 B
+  const archived = await batch('archive', [b]);
+  assert.equal(archived.count, 1);
+  assert.equal(db.get('SELECT status FROM players WHERE id = ?', b.player.id).status, 'archived');
+
+  // B 的数据完整保留，但旧会话已失效，且双方在场停放车辆已安全释放回库
+  assert.equal(db.get('SELECT coins FROM players WHERE id = ?', b.player.id).coins, 8800);
+  assert.equal(db.get('SELECT count(*) AS c FROM cars WHERE playerId = ?', b.player.id).c, 2);
+  await request('me', b.token, undefined, 401);
+  const aCarsAfter = (await request('cars', a.token)).cars;
+  assert.equal(aCarsAfter.find(c => c.id === aCar.id).status, 'IDLE');
+
+  // 其他玩家 A 无法在车场列表、榜单、热区访问到 B，直接带 slotId 停车也被拒
+  const lotsView = await request('slots', a.token);
+  assert.equal(lotsView.slots.some(s => s.ownerId === b.player.id), false);
+  assert.equal(Boolean(lotsView.ownerCars[b.player.id]), false);
+  assert.equal(lotsView.hotspots.some(h => h.id === b.player.id), false);
+  const board = await request('leaderboard', a.token);
+  assert.equal(board.cash.some(r => r.id === b.player.id), false);
+  assert.equal(board.asset.some(r => r.id === b.player.id), false);
+  await request('park', a.token, { carId: aCar.id, slotId: bSlot.id }, 400);
+
+  // 管理台总览仍能看到 B 且标记为 archived
+  const adminToken = (await request('admin/login', null, { pin: 'test-admin-pin' })).token;
+  const overview = await request('admin/overview', adminToken);
+  assert.equal(overview.players.find(p => p.id === b.player.id)?.status, 'archived');
+
+  // B 重新登录上线后自动解封，数据完好，其他玩家立刻恢复访问
+  const relogin = await request('auth/login', null, { username: b.player.username, pin: '1234' });
+  assert.equal(relogin.player.coins, 8800);
+  assert.equal(db.get('SELECT status FROM players WHERE id = ?', b.player.id).status, 'active');
+  assert.equal((await request('cars', relogin.token)).cars.length, 2);
+  const lotsRestored = await request('slots', a.token);
+  assert.equal(lotsRestored.slots.some(s => s.ownerId === b.player.id), true);
+  await request('park', a.token, { carId: aCar.id, slotId: bSlot.id });
+
+  // 再次封存并重置 PIN，补设 PIN 登录同样自动解封；管理员也可手动解封
+  await batch('archive', [b]);
+  await batch('reset-pin', [b]);
+  const setupRes = await request('auth/setup-pin', null, { username: b.player.username, pin: '5678' });
+  assert.equal(setupRes.player.id, b.player.id);
+  assert.equal(db.get('SELECT status FROM players WHERE id = ?', b.player.id).status, 'active');
+
+  await batch('archive', [b]);
+  assert.equal(db.get('SELECT status FROM players WHERE id = ?', b.player.id).status, 'archived');
+  await batch('unarchive', [b]);
+  assert.equal(db.get('SELECT status FROM players WHERE id = ?', b.player.id).status, 'active');
+});

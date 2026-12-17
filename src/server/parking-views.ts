@@ -129,7 +129,7 @@ export function createParkingViews(services: Pick<GameServices,
       WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, viewerId)?.price : undefined;
     const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
-    const parked = new Map(db.all(carsWithContext + ' WHERE c.parkedSlotId IS NOT NULL')
+    const parked = new Map(db.all(carsWithContext + " WHERE c.parkedSlotId IS NOT NULL AND owner.status = 'active'")
       .map(car => [car.parkedSlotId, carView(car)]));
     const cones = new Map();
     for (const row of db.all("SELECT * FROM active_effects WHERE scopeType = 'slot' AND effectType = 'CONE' AND expiresAt > ?", time)) {
@@ -152,7 +152,7 @@ export function createParkingViews(services: Pick<GameServices,
       }
     }
     return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName
-      FROM slots s JOIN players p ON p.id = s.playerId ORDER BY p.username, s."index"`)
+      FROM slots s JOIN players p ON p.id = s.playerId WHERE p.status = 'active' ORDER BY p.username, s."index"`)
       .map(slot => {
         const car = parked.get(slot.id) || null;
         if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
