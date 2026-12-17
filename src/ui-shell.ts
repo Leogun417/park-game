@@ -182,6 +182,10 @@ export function createUiShell(
     const inner = body.querySelector('.sheet-scroll');
     const keepInner = inner ? inner.scrollTop : 0;
     body.innerHTML = $(sheetSource).innerHTML;
+    if (sheetSource === '#lot-cars-card') {
+      const title = document.getElementById('home-cars-title')?.textContent;
+      if (title) $('#sheet-title').textContent = title;
+    }
     body.scrollTop = keep;
     const inner2 = body.querySelector('.sheet-scroll');
     if (inner2) inner2.scrollTop = keepInner;
@@ -321,6 +325,9 @@ function applyTab(name: string) {
       openSheet('#tab-' + name, TAB_TITLES[name] || name);
       return;
     }
+    // 切回主场景（含跨车场停车/挪车/回库触发的 openParkingLot）时收起打开中的弹窗面板，
+    // 避免遮挡目标车场入库动画，也防止 #lot-cars-card 面板在切车场后变成对方车辆列表
+    if (name === 'home') closeSheet();
     onTabChange?.(name);
   }
 
