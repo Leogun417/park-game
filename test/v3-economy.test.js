@@ -477,7 +477,7 @@ test('北京日界补结，失败款直接入池，无正贡献不补贴，次�
   for (const [offset, amount] of [[-3, 60000], [-2, 20000], [-1, 13000]]) {
     db.run('INSERT INTO report_pool_deposits VALUES (?, ?, ?)', day(offset), today + offset * 86400000, amount);
   }
-  db.run("INSERT INTO reports VALUES ('ok', ?, 'owner','host',NULL,?,10000,1)", a.player.id, today - 1);
+  db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES ('ok', ?, 'owner','host',NULL,?,10000,1)", a.player.id, today - 1);
   const before = (await request('me', a.token)).player.coins;
   const rank = await request('leaderboard', a.token);
   assert.equal((await request('me', a.token)).player.coins - before, 20000);
@@ -498,7 +498,7 @@ test('分红完成标记写入失败，重启回滚重试，旧权益不重发�
     const time = today + offset * 86400000;
     db.run('INSERT INTO report_pool_deposits VALUES (?, ?, ?)', day(offset), time, amount);
     for (const {player} of [a, b]) {
-      db.run("INSERT INTO reports VALUES (?, ?, 'owner','host',NULL,?,10,2)", day(offset) + player.id, player.id, time);
+      db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES (?, ?, 'owner','host',NULL,?,10,2)", day(offset) + player.id, player.id, time);
     }
   }
   db.run(`CREATE TRIGGER stop_payout BEFORE INSERT ON meta WHEN NEW.key = 'reportRewardDay'
@@ -690,7 +690,7 @@ test('分红估计只计本次成功后自己的份额增量，实际举报与�
   const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0).id;
   await request('park', a.token, { carId, slotId });
   for (const p of [c, d]) {
-    db.run("INSERT INTO reports VALUES (?, ?, 'owner','host',NULL,?,10000,10000)",
+    db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES (?, ?, 'owner','host',NULL,?,10000,10000)",
       'rb_' + p.player.id, p.player.id, Date.now());
   }
   const at = Date.now() - 480 * 60000;
@@ -855,7 +855,7 @@ test('午夜首个车场报价计入昨日结转，与同日报价和分红实�
 test('午夜首个首页请求结算分红后返回到账的钱包', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T23:59:00+08:00') });
   const { request, players: [reporter], db } = await game(t);
-  db.run("INSERT INTO reports VALUES ('paid-at-midnight',?,'o','h',NULL,?,1000,1000)", reporter.player.id, Date.now());
+  db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES ('paid-at-midnight',?,'o','h',NULL,?,1000,1000)", reporter.player.id, Date.now());
   t.mock.timers.tick(60000);
   const boot = await request('bootstrap?scope=core', reporter.token);
   assert.equal(boot.account.player.coins, 1500);

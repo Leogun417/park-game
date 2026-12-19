@@ -1,12 +1,17 @@
-export const VALET_HOURS = [4, 6, 8];
+export const VALET_HOURS = [2, 3, 4, 5, 6, 7, 8];
 export const VALET_LIMIT = 2;
+export const VALET_MODES = ['relocate', 'return'] as const;
+export type ValetMode = (typeof VALET_MODES)[number];
+export const VALET_RETURN_FEE_RATE = 8;
+export const VALET_RELOCATE_FEE_RATE = 12;
 
 export function valetRemaining(player: { valetUsed: number; valetDay: string }, today: string) {
   return player.valetDay === today ? VALET_LIMIT - player.valetUsed : VALET_LIMIT;
 }
 
-export function valetFee(gross: number) {
-  return Math.floor(gross * 12 / 100);
+export function valetFee(gross: number, mode: ValetMode = 'return') {
+  const rate = mode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE;
+  return Math.floor(gross * rate / 100);
 }
 
 export function valetTime(timestamp: number) {

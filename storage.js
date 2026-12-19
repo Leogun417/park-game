@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 17) throw new Error('数据库版本比当前程序更新');
-      if (version === 17) return;
+      if (version < 0 || version > 18) throw new Error('数据库版本比当前程序更新');
+      if (version === 18) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -452,14 +452,77 @@ function openStore(dir) {
           }
         }
       }
+      function upgradeV18(v) {
+        if (v >= 18) return;
+        const reportCols = db.all('PRAGMA table_info(reports)').map(c => c.name);
+        if (!reportCols.includes('actualFine')) {
+          connection.exec('ALTER TABLE reports ADD COLUMN actualFine INTEGER NOT NULL DEFAULT 0');
+          db.run('UPDATE reports SET actualFine = fineAmount WHERE actualFine = 0 AND fineAmount > 0');
+        }
+        connection.exec('CREATE INDEX IF NOT EXISTS reports_owner ON reports(carOwnerId, createdAt)');
+
+        const carCols = db.all('PRAGMA table_info(cars)').map(c => c.name);
+        if (!carCols.includes('valetMode')) {
+          connection.exec("ALTER TABLE cars ADD COLUMN valetMode TEXT NOT NULL DEFAULT 'return'");
+        }
+        if (!carCols.includes('valetFree')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN valetFree INTEGER NOT NULL DEFAULT 0');
+        }
+
+        const playerCols = db.all('PRAGMA table_info(players)').map(c => c.name);
+        if (!playerCols.includes('escortDiscountLeft')) {
+          connection.exec('ALTER TABLE players ADD COLUMN escortDiscountLeft INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!playerCols.includes('escortExpiresAt')) {
+          connection.exec('ALTER TABLE players ADD COLUMN escortExpiresAt INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!playerCols.includes('escortCooldownUntil')) {
+          connection.exec('ALTER TABLE players ADD COLUMN escortCooldownUntil INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!playerCols.includes('valetVoucherExpiresAt')) {
+          connection.exec('ALTER TABLE players ADD COLUMN valetVoucherExpiresAt INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!playerCols.includes('friendlyRewardDay')) {
+          connection.exec("ALTER TABLE players ADD COLUMN friendlyRewardDay TEXT NOT NULL DEFAULT ''");
+        }
+        if (!playerCols.includes('friendlyBadgeUntil')) {
+          connection.exec('ALTER TABLE players ADD COLUMN friendlyBadgeUntil INTEGER NOT NULL DEFAULT 0');
+        }
+
+        connection.exec(`CREATE TABLE IF NOT EXISTS feed_reactions (
+          id TEXT PRIMARY KEY,
+          feedId TEXT NOT NULL,
+          playerId TEXT NOT NULL REFERENCES players(id),
+          targetPlayerId TEXT,
+          reaction TEXT NOT NULL,
+          dayKey TEXT NOT NULL,
+          rewardedActor INTEGER NOT NULL DEFAULT 0,
+          rewardedTarget INTEGER NOT NULL DEFAULT 0,
+          createdAt INTEGER NOT NULL,
+          UNIQUE(feedId, playerId)
+        ) STRICT`);
+        connection.exec('CREATE INDEX IF NOT EXISTS feed_reactions_feed ON feed_reactions(feedId)');
+        connection.exec('CREATE INDEX IF NOT EXISTS feed_reactions_day ON feed_reactions(playerId, dayKey)');
+        connection.exec('CREATE INDEX IF NOT EXISTS feed_reactions_target_day ON feed_reactions(targetPlayerId, dayKey)');
+
+        connection.exec(`CREATE TABLE IF NOT EXISTS friendly_lot_days (
+          playerId TEXT NOT NULL REFERENCES players(id),
+          dayKey TEXT NOT NULL,
+          eligibleCount INTEGER NOT NULL DEFAULT 0,
+          rewardCoins INTEGER NOT NULL DEFAULT 0,
+          claimedAt INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (playerId, dayKey)
+        ) STRICT`);
+      }
       if (version >= 10) {
         upgradeSpecialCars(version);
+        upgradeV18(version);
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
         upgradeDispatches(version);
-        connection.exec('PRAGMA user_version = 17');
+        connection.exec('PRAGMA user_version = 18');
         return;
       }
       if (version === 0) {
@@ -474,12 +537,13 @@ function openStore(dir) {
           backfillPlayerMeta(db);
         }
         upgradeSpecialCars(version);
+        upgradeV18(version);
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
         upgradeDispatches(version);
-        connection.exec('PRAGMA user_version = 17');
+        connection.exec('PRAGMA user_version = 18');
         return;
       }
       if (version < 2) {
@@ -542,12 +606,13 @@ function openStore(dir) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
       upgradeSpecialCars(version);
+      upgradeV18(version);
       upgradeParking();
       upgradeWechat(version);
       upgradeEconomyIndex(version);
       upgradePlayerStats(version);
       upgradeDispatches(version);
-      connection.exec('PRAGMA user_version = 17');
+      connection.exec('PRAGMA user_version = 18');
     });
     return db;
   } catch (error) {

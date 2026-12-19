@@ -10,7 +10,10 @@ export function createParkingViews(services: Pick<GameServices,
   | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
   | 'crypto' | 'db' | 'displayParkName' | 'localDayKey' | 'modelOf' | 'ok' | 'purgeExpiredCars'
   | 'fleetEconomyIndex' | 'requireUser' | 'slotMultiplier'
-> & { dividendEstimate(viewerId: string, time: number): (basis: number, credit: number) => number }) {
+> & {
+  dividendEstimate(viewerId: string, time: number): (basis: number, credit: number) => number;
+  hasActiveEscort(playerId: string, time: number): boolean;
+}) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
     HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
@@ -140,11 +143,14 @@ export function createParkingViews(services: Pick<GameServices,
     const parked = new Map(parkedRows.map(car => [car.parkedSlotId, carView(car)]));
     const cones = new Map();
     for (const row of db.all("SELECT * FROM active_effects WHERE scopeType = 'slot' AND effectType = 'CONE' AND expiresAt > ?", time)) {
-      let payload: { byUsername?: string; message?: string } = {};
+      let payload: { mode?: string; byUsername?: string; message?: string; rewardCoins?: number } = {};
       try { payload = JSON.parse(row.payloadJson || '{}'); } catch { /* ignore */ }
+      const mode = payload.mode === 'welcome' ? 'welcome' : 'block';
       cones.set(row.targetId, {
-        id: row.id, ownerId: row.ownerId, byUsername: payload.byUsername || '好友',
-        message: payload.message || '施工中，请绕行', createdAt: row.createdAt, expiresAt: row.expiresAt
+        id: row.id, ownerId: row.ownerId, mode, byUsername: payload.byUsername || '好友',
+        message: payload.message || (mode === 'welcome' ? '欢迎来停，满 1h 享 +10% 奖励！' : '施工中，请绕行'),
+        rewardCoins: Number(payload.rewardCoins || 0),
+        createdAt: row.createdAt, expiresAt: row.expiresAt
       });
     }
     const activeShields = new Map<string, { expiresAt: number }>();
@@ -171,7 +177,7 @@ export function createParkingViews(services: Pick<GameServices,
             bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
             ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
             lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
-            insured: isInsured, isPrime: slot.index === PRIME_SLOT_INDEX
+            insured: isInsured, escortDiscount: services.hasActiveEscort(car.playerId, time), isPrime: slot.index === PRIME_SLOT_INDEX
           });
         }
         if (car) {

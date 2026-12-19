@@ -178,8 +178,14 @@ interface EnforcementParams {
   reporterIndex?: number;
   bountyPrice?: number;
   insured?: boolean; income?: number; isPrime?: boolean;
+  /** 轻量护航减伤（仅对路人举报正常罚金生效，取优不与保险/技能叠乘） */
+  escortDiscount?: boolean;
   /** 白天权重的整数分子，0 为深夜，60 为白天。 */
   lightMinutes?: number;
+}
+
+function escortTakesEffect(params: Pick<EnforcementParams, 'escortDiscount' | 'insured' | 'mods'>): boolean {
+  return Boolean(params.escortDiscount && !params.insured && (params.mods?.fineDiscountRate ?? 0) < 0.5);
 }
 
 function charge(raw: number, income: number, role: 'host' | 'bystander', overtime: number, params: EnforcementParams) {
@@ -191,7 +197,9 @@ function charge(raw: number, income: number, role: 'host' | 'bystander', overtim
   const overtimePart = Math.max(0, washScaled - fine8h);
   const insureMult = insured ? 0.40 : 1;
   const skillMult = mods?.fineDiscountRate ? (1 - mods.fineDiscountRate) : 1;
-  const discounted = Math.round(normalPart * insureMult * skillMult) + overtimePart;
+  const baseMult = insureMult * skillMult;
+  const finalMult = role === 'bystander' && escortTakesEffect(params) ? Math.min(baseMult, 0.50) : baseMult;
+  const discounted = Math.round(normalPart * finalMult) + overtimePart;
   const limit = Math.floor(income * (percent * span + (100 - percent) * overtime) / (100 * span));
   const capped = Math.min(discounted, limit);
   return role === 'host' ? capped : Math.round(capped * (180 + lightMinutes) / 240);
@@ -205,7 +213,8 @@ function reportRelief(params: EnforcementParams, first: number, minutes: number)
   const modKey = mods
     ? [mods.safeMinutesOverride ?? 0, mods.fineDiscountRate ?? 0, mods.washFeeRate ?? 0, mods.thresholdAdvanceMinutes ?? 0].join(',')
     : '0';
-  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60, modKey].join('/');
+  const escortFlag = escortTakesEffect(params) ? 1 : 0;
+  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60, modKey, escortFlag].join('/');
   let curve = reliefCurves.get(key);
   if (!curve) {
     if (reliefCurves.size >= 512) reliefCurves.delete(reliefCurves.keys().next().value!);
@@ -255,8 +264,9 @@ export function enforcementQuote(params: EnforcementParams) {
     ? Math.max(0, 1 - driftRate - nightFailure)
     : Math.max(0, Math.min(quote.successRate, 1 - nightFailure - driftRate));
   const failureRate = !reportable ? 0 : quote.isBigFish ? nightFailure : Math.max(0, 1 - successRate - driftRate);
+  const escortApplied = escortTakesEffect(params);
   const report = {
-    ...quote, fine, immune, successRate, failureRate, driftRate, nightMultiplier,
+    ...quote, fine, immune, escortApplied, successRate, failureRate, driftRate, nightMultiplier,
     failureFine: failureRate > 0 && params.reporterIndex
       ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0,
     estimatedDividendDelta: 0, reportable,
@@ -271,7 +281,7 @@ export function enforcementQuote(params: EnforcementParams) {
     const informantFee = Math.min(feeCap, Math.floor(bountyFine * feePercent / 100));
     const poolBasis = reportPoolBasis(bountyFine, informantFee);
     const poolCredit = Math.round(poolBasis * Math.round(quote.creditMultiplier * denominator) / denominator);
-    return { paidPrice: price, feePercent, feeCap, informantFee, poolBasis, poolCredit, estimatedDividendDelta: 0 };
+    return { paidPrice: price, feePercent, feeCap, informantFee, poolBasis, poolCredit, escortApplied, estimatedDividendDelta: 0 };
   }
   return {
     ...penalty, insured, report,

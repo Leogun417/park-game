@@ -2,16 +2,196 @@ import { poolCoins, poolConcaveShare, poolWeight } from '../shared/report-pool';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createCommunity(services: Pick<GameServices,
-  'LEDGER_MAX_ROWS' | 'MODELS' | 'REPORT_POOL_FLOOR' | 'WEEKLY_REPORT_PIN_MS'
-  | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'db' | 'fleetLicenseAssetValue' | 'localDayKey'
-  | 'localWeekKey' | 'modelOf' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'requireUser'
-  | 'sendSse' | 'trimHistory'
+  'FRIENDLY_BADGE_TTL_MS' | 'FRIENDLY_MAX_VISITORS' | 'FRIENDLY_MIN_DURATION_MIN' | 'FRIENDLY_MIN_VISITORS'
+  | 'FRIENDLY_REWARD_PER_VISITOR_MULT' | 'LEDGER_MAX_ROWS' | 'MODELS' | 'REACTION_DAILY_ACTOR_LIMIT'
+  | 'REACTION_DAILY_TARGET_LIMIT' | 'REACTION_REWARD_MIN' | 'REACTION_REWARD_MULT' | 'REPORT_POOL_FLOOR'
+  | 'WEEKLY_REPORT_PIN_MS' | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'db' | 'fail'
+  | 'fleetEconomyIndex' | 'fleetLicenseAssetValue' | 'localDayKey' | 'localWeekKey' | 'modelOf'
+  | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'readBody' | 'requireUser' | 'sendSse'
+  | 'trimHistory' | 'uid'
 >) {
   const {
-    LEDGER_MAX_ROWS, MODELS, REPORT_POOL_FLOOR, WEEKLY_REPORT_PIN_MS,
-    beijingDayStartMs, beijingWeekStartMs, db, fleetLicenseAssetValue, localDayKey, localWeekKey,
-    modelOf, ok, purgeExpiredCars, pushFeed, pushLedger, requireUser, sendSse, trimHistory
+    FRIENDLY_BADGE_TTL_MS, FRIENDLY_MAX_VISITORS, FRIENDLY_MIN_DURATION_MIN, FRIENDLY_MIN_VISITORS,
+    FRIENDLY_REWARD_PER_VISITOR_MULT, LEDGER_MAX_ROWS, MODELS, REACTION_DAILY_ACTOR_LIMIT,
+    REACTION_DAILY_TARGET_LIMIT, REACTION_REWARD_MIN, REACTION_REWARD_MULT, REPORT_POOL_FLOOR,
+    WEEKLY_REPORT_PIN_MS, beijingDayStartMs, beijingWeekStartMs, db, fail,
+    fleetEconomyIndex, fleetLicenseAssetValue, localDayKey, localWeekKey, modelOf,
+    ok, purgeExpiredCars, pushFeed, pushLedger, readBody, requireUser, sendSse, trimHistory, uid
   } = services;
+
+  const REACTION_TYPES = new Set(['cheer', 'escape', 'mercy', 'revenge', 'respect']);
+
+  function friendlyLotStatus(playerId: string, now = Date.now()) {
+    const todayStart = beijingDayStartMs(now);
+    const yStart = todayStart - dayMs;
+    const yKey = localDayKey(yStart);
+    const existing = db.get<{ eligibleCount: number; rewardCoins: number; claimedAt: number }>(
+      'SELECT eligibleCount, rewardCoins, claimedAt FROM friendly_lot_days WHERE playerId = ? AND dayKey = ?',
+      playerId, yKey
+    );
+    if (existing) {
+      return {
+        dayKey: yKey,
+        eligibleCount: existing.eligibleCount,
+        rewardCoins: existing.rewardCoins,
+        claimed: existing.claimedAt > 0,
+        claimable: existing.rewardCoins > 0 && existing.claimedAt === 0
+      };
+    }
+    const p = db.get<{ maxActiveCars: number; lastSeenAt: number; lastLoginAt: number }>(
+      'SELECT maxActiveCars, lastSeenAt, lastLoginAt FROM players WHERE id = ?', playerId
+    );
+    if (!p) return null;
+    // 校验昨日是否本人活跃（防僵尸号躺赚）
+    const hadLedger = Boolean(db.get(
+      'SELECT 1 FROM ledger WHERE playerId = ? AND createdAt >= ? AND createdAt < ? LIMIT 1',
+      playerId, yStart, todayStart
+    ));
+    const wasActive = hadLedger || (p.lastSeenAt >= yStart) || (p.lastLoginAt >= yStart);
+    if (!wasActive) {
+      return { dayKey: yKey, eligibleCount: 0, rewardCoins: 0, claimed: false, claimable: false };
+    }
+    // 校验昨日 0 贴条（仅统计自己贴别人的正向 TICKET_FINE）
+    const ticketsGiven = db.get<{ c: number }>(
+      "SELECT count(*) AS c FROM ledger WHERE playerId = ? AND type = 'TICKET_FINE' AND amount > 0 AND createdAt >= ? AND createdAt < ?",
+      playerId, yStart, todayStart
+    )?.c ?? 0;
+    if (ticketsGiven > 0) {
+      return { dayKey: yKey, eligibleCount: 0, rewardCoins: 0, claimed: false, claimable: false };
+    }
+    // 统计昨日 >= 60m 且正常/代驾离场（不含被举报）的不同活跃好友数
+    const visitors = db.get<{ c: number }>(
+      `SELECT count(DISTINCT h.visitorId) AS c
+       FROM parking_history h JOIN players vp ON vp.id = h.visitorId
+       WHERE h.hostId = ? AND h.visitorId != ? AND vp.status = 'active'
+         AND h.leftAt >= ? AND h.leftAt < ?
+         AND h.durationMin >= ? AND h.exitReason IN ('unpark', 'valet')`,
+      playerId, playerId, yStart, todayStart, FRIENDLY_MIN_DURATION_MIN
+    )?.c ?? 0;
+    if (visitors < FRIENDLY_MIN_VISITORS) {
+      return { dayKey: yKey, eligibleCount: visitors, rewardCoins: 0, claimed: false, claimable: false };
+    }
+    const capped = Math.min(FRIENDLY_MAX_VISITORS, visitors);
+    const eIndex = fleetEconomyIndex(playerId, p.maxActiveCars || 2);
+    const rewardCoins = Math.round(eIndex * FRIENDLY_REWARD_PER_VISITOR_MULT * capped / 10) * 10;
+    return { dayKey: yKey, eligibleCount: capped, rewardCoins, claimed: false, claimable: rewardCoins > 0 };
+  }
+
+  function claimFriendlyReward(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const now = Date.now();
+    const status = friendlyLotStatus(player.id, now);
+    if (!status || !status.claimable) {
+      return fail(res, 409, status?.claimed ? '昨日口碑补贴已领取' : '昨日暂未达到友善车场补贴条件');
+    }
+    const badgeUntil = now + FRIENDLY_BADGE_TTL_MS;
+    const coins = db.transaction(() => {
+      const done = db.get<{ claimedAt: number }>(
+        'SELECT claimedAt FROM friendly_lot_days WHERE playerId = ? AND dayKey = ?',
+        player.id, status.dayKey
+      );
+      if (done && done.claimedAt > 0) throw Object.assign(new Error('昨日口碑补贴已领取'), { status: 409 });
+      db.run(
+        `INSERT INTO friendly_lot_days (playerId, dayKey, eligibleCount, rewardCoins, claimedAt)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(playerId, dayKey) DO UPDATE SET claimedAt = excluded.claimedAt, rewardCoins = excluded.rewardCoins, eligibleCount = excluded.eligibleCount`,
+        player.id, status.dayKey, status.eligibleCount, status.rewardCoins, now
+      );
+      db.run('UPDATE players SET coins = coins + ?, friendlyRewardDay = ?, friendlyBadgeUntil = ? WHERE id = ?',
+        status.rewardCoins, status.dayKey, badgeUntil, player.id);
+      pushLedger(player.id, 'FRIENDLY_LOT_REWARD', status.rewardCoins, 'friendly-' + status.dayKey, now);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      return db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)!.coins;
+    });
+    return ok(res, {
+      dayKey: status.dayKey,
+      eligibleCount: status.eligibleCount,
+      rewardCoins: status.rewardCoins,
+      friendlyBadgeUntil: badgeUntil,
+      coins
+    });
+  }
+
+  function resolveReactionTarget(row: { type: string; actorId: string | null; targetId: string | null }): string | null {
+    // 执法受罚类事件的主角归受害者，避免围观安慰反手补贴高频执法者
+    if (row.type === 'BIG_TICKET' || row.type === 'REVENGE_TICKET' || row.type === 'BIG_REPORT') {
+      return row.targetId || row.actorId;
+    }
+    if (!row.actorId) return row.targetId;
+    return row.actorId;
+  }
+
+  function reactionRewardFor(playerId: string): number {
+    const p = db.get<{ maxActiveCars: number }>('SELECT maxActiveCars FROM players WHERE id = ?', playerId);
+    const e = fleetEconomyIndex(playerId, p?.maxActiveCars || 2);
+    return Math.max(REACTION_REWARD_MIN, Math.round(e * REACTION_REWARD_MULT / 50) * 50);
+  }
+
+  async function reactFeed(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const feedId = String(b.feedId || '').trim();
+    const reaction = String(b.reaction || '').trim();
+    if (!feedId || !REACTION_TYPES.has(reaction)) return fail(res, 400, '互动类型无效');
+    const row = db.get<{ id: string; type: string; actorId: string | null; targetId: string | null }>(
+      'SELECT id, type, actorId, targetId FROM feed WHERE id = ?', feedId
+    );
+    if (!row) return fail(res, 404, '该条动态已过期');
+    const targetPlayerId = resolveReactionTarget(row);
+    if (targetPlayerId === player.id) return fail(res, 400, '不能给自己的动态互动');
+    const now = Date.now();
+    const dayKey = localDayKey(now);
+    const result = db.transaction(() => {
+      if (db.get('SELECT 1 FROM feed_reactions WHERE feedId = ? AND playerId = ?', feedId, player.id)) {
+        throw Object.assign(new Error('你已经互动过这条动态了'), { status: 409 });
+      }
+      const actorUsed = db.get<{ c: number }>(
+        'SELECT count(*) AS c FROM feed_reactions WHERE playerId = ? AND dayKey = ? AND rewardedActor > 0',
+        player.id, dayKey
+      )?.c ?? 0;
+      const actorReward = actorUsed < REACTION_DAILY_ACTOR_LIMIT ? reactionRewardFor(player.id) : 0;
+
+      let targetReward = 0;
+      let targetActive = false;
+      let targetName: string | null = null;
+      if (targetPlayerId) {
+        const tRow = db.get<{ id: string; username: string }>(
+          "SELECT id, username FROM players WHERE id = ? AND status = 'active'", targetPlayerId
+        );
+        if (tRow) {
+          targetActive = true;
+          targetName = tRow.username;
+          const targetUsed = db.get<{ c: number }>(
+            'SELECT count(*) AS c FROM feed_reactions WHERE targetPlayerId = ? AND dayKey = ? AND rewardedTarget > 0',
+            targetPlayerId, dayKey
+          )?.c ?? 0;
+          if (targetUsed < REACTION_DAILY_TARGET_LIMIT) {
+            targetReward = reactionRewardFor(targetPlayerId);
+          }
+        }
+      }
+      db.run(
+        `INSERT INTO feed_reactions (id, feedId, playerId, targetPlayerId, reaction, dayKey, rewardedActor, rewardedTarget, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        uid('fr'), feedId, player.id, targetActive ? targetPlayerId : null, reaction, dayKey, actorReward, targetReward, now
+      );
+      if (actorReward > 0) {
+        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', actorReward, player.id);
+        pushLedger(player.id, 'FEED_REACTION', actorReward, feedId, now, targetName);
+      }
+      if (targetReward > 0 && targetPlayerId) {
+        db.run('UPDATE players SET coins = coins + ? WHERE id = ?', targetReward, targetPlayerId);
+        pushLedger(targetPlayerId, 'FEED_REACTION', targetReward, feedId, now, player.username);
+      }
+      if (actorReward > 0 || targetReward > 0) trimHistory('ledger', LEDGER_MAX_ROWS);
+      const coins = db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)!.coins;
+      return { reaction, actorReward, targetReward, coins };
+    });
+    sendSse({ type: 'feed' });
+    return ok(res, result);
+  }
 
   const dayMs = 86400000;
   const cutoverAt = Number(db.get("SELECT value FROM meta WHERE key = 'economy43CutoverAt'")?.value ?? 0);
@@ -217,7 +397,8 @@ export function createCommunity(services: Pick<GameServices,
   }
 
   function feed(req: Request, res: Response, url: URL) {
-    if (!requireUser(req, url, res)) return;
+    const viewer = requireUser(req, url, res);
+    if (!viewer) return;
     const now = Date.now();
     const pinnedRow = db.get(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
       FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS);
@@ -230,7 +411,36 @@ export function createCommunity(services: Pick<GameServices,
       if (pinnedRow && r.id === pinnedRow.id) continue;
       list.push({ ...r, pinned: false });
     }
-    return ok(res, { list });
+    const feedIds = list.map(item => item.id);
+    const reactionMap = new Map<string, { counts: Record<string, number>; total: number; myReaction: string | null; recentActors: string[] }>();
+    if (feedIds.length) {
+      const placeholders = feedIds.map(() => '?').join(',');
+      const rxRows = db.all<{ feedId: string; playerId: string; username: string; reaction: string }>(
+        `SELECT r.feedId, r.playerId, p.username, r.reaction
+         FROM feed_reactions r JOIN players p ON p.id = r.playerId
+         WHERE r.feedId IN (${placeholders}) ORDER BY r.createdAt DESC`,
+        ...feedIds
+      );
+      for (const rx of rxRows) {
+        let entry = reactionMap.get(rx.feedId);
+        if (!entry) {
+          entry = { counts: {}, total: 0, myReaction: null, recentActors: [] };
+          reactionMap.set(rx.feedId, entry);
+        }
+        entry.counts[rx.reaction] = (entry.counts[rx.reaction] || 0) + 1;
+        entry.total++;
+        if (rx.playerId === viewer.id) entry.myReaction = rx.reaction;
+        if (entry.recentActors.length < 3 && !entry.recentActors.includes(rx.username)) {
+          entry.recentActors.push(rx.username);
+        }
+      }
+    }
+    const enriched = list.map(item => ({
+      ...item,
+      reactionTargetId: resolveReactionTarget(item),
+      reactions: reactionMap.get(item.id) || { counts: {}, total: 0, myReaction: null, recentActors: [] }
+    }));
+    return ok(res, { list: enriched });
   }
 
   function ledger(req: Request, res: Response, url: URL) {
@@ -249,5 +459,5 @@ export function createCommunity(services: Pick<GameServices,
     return ok(res, { list });
   }
 
-  return { dividendEstimate, settleReportRewards, settleWeeklyReport, leaderboard, feed, ledger, messages };
+  return { dividendEstimate, settleReportRewards, settleWeeklyReport, friendlyLotStatus, claimFriendlyReward, reactFeed, leaderboard, feed, ledger, messages };
 }

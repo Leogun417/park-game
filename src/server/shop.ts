@@ -7,16 +7,16 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     summary: '**停车后 1 小时内**投保：**6 小时**内不被免费举报，挨罚时罚单再减 **60%**。不防贴条与随手拍，8 小时后的超时加罚不保；离线同样生效。'
   },
   {
-    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.42, period: 'week', limit: 1, bagCap: 1,
-    summary: '**停入 30 分钟内**激活：首次被贴条或举报**免罚一次**，并公开开盾护到 **8 小时**。同一院子 **48 小时**限用一次。'
+    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.26, period: 'week', limit: 1, bagCap: 1,
+    summary: '**停入 1 小时内**激活：首次被贴条或举报**免罚一次**，并公开开盾护到 **8 小时**；若平安离开未触发护盾，**自动返还 25% 购价**。同一院子 **48 小时**限用一次。'
   },
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.08, period: 'day', limit: 1, bagCap: 2,
     summary: '**停满 3 小时**可用：**必定成功**，跳过冷却、隐匿与甩尾，按全额罚金结算。线人费为实扣的 **35%**（早举报，封顶 **1.2 倍**购价，不计分红）或 **50%**（大肥鱼，封顶 **3 倍**购价，计分红）；先买先用，逐张按购价结算。'
   },
   {
-    id: 'cone', name: '路霸反光锥', icon: '🚧', mult: 0.08, period: 'week', limit: 2, bagCap: 2,
-    summary: '锁住好友空位 **2 小时**，挂 24 字告示，不占出车名额。每院限锁 1 位、同一好友 **24 小时**限一次；满 **1 小时**后车位主可免费踢飞。'
+    id: 'cone', name: '迎宾招财牌', icon: '🏮', mult: 0.04, period: 'week', limit: 2, bagCap: 2,
+    summary: '挂在**自家空位**上持续 **6 小时**（每院限挂 1 位）：好友停满 **1 小时**且未被你贴条安全离开时，好友额外拿 **+10%** 停车奖励，你稳拿 **6% 车队基准**迎宾场地费；若中途贴条则作废。'
   }
 ];
 export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));

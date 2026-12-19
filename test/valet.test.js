@@ -78,7 +78,7 @@ test('预约代驾只在有效停入时扣次，提前取车不退次，北京�
   const { request, owner, host, other, stay, slot, remaining, advance, db } = await valetGame(t);
   const park = (valetHours, slotId, expected) => request('park', owner.token, { ...stay, slotId, valetHours }, expected);
   await park(4, slot(owner), 400);
-  for (const value of [0, null, '4', 5]) await park(value, slot(host), 400);
+  for (const value of [0, null, '4', 9]) await park(value, slot(host), 400);
   db.run('UPDATE cars SET expiresAt = ? WHERE id = ?', Date.now() + 6 * hour, stay.carId);
   await park(6, slot(host), 400);
   assert.equal(await remaining(), 2);
@@ -106,7 +106,7 @@ test('4 小时代驾延迟到第 6 小时重启，按预约时刻入账且只扣
   const ordinary = slots.find(s => s.ownerId !== owner.player.id && !s.isHotspot && !s.isPrime);
   const host = players.find(p => p.player.id === ordinary.ownerId);
   db.run("UPDATE cars SET modelId = 'm04' WHERE id = ?", stay.carId);
-  const [gross, fee, net] = [14570, 1748, 12822];
+  const [gross, fee, net] = [14570, 1165, 13405];
   const before = (await request('me', owner.token)).player.coins;
   const { parkingId, valetAt, factor } = await request('park', owner.token, { ...stay, slotId: ordinary.id, valetHours: 4 });
   assert.equal(factor, 10000);
@@ -197,7 +197,7 @@ test('跨日满产预约由管理员触发补结，保留较长的同场冷却�
   db.run('DROP TRIGGER block_fee');
   await request('admin/settle', adminToken, {});
   assert.equal(await remaining(), 2);
-  assert.equal((await request('me', owner.token)).player.coins, 14022);
+  assert.equal((await request('me', owner.token)).player.coins, 14659);
   assert.equal((await request('slots', owner.token)).lotCooldowns[host.player.id], valetAt + hour);
   assert.equal((await request('parking-history', host.token)).list.length, 1);
 });
@@ -246,11 +246,11 @@ test('v10 已发分红不追溯，未发贡献和切换后同日贡献共享一�
   let now = Date.parse('2026-11-02T12:00:00+08:00');
   t.mock.method(Date, 'now', () => now);
   const { request, restart, players: [owner, other], db } = await game(t);
-  db.run("INSERT INTO reports VALUES ('paid',?,'o','h',NULL,?,100,100)", owner.player.id, now - 24 * hour);
-  db.run("INSERT INTO reports VALUES ('old',?,'o','h',NULL,?,100,300)", owner.player.id, now);
+  db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES ('paid',?,'o','h',NULL,?,100,100)", owner.player.id, now - 24 * hour);
+  db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES ('old',?,'o','h',NULL,?,100,300)", owner.player.id, now);
   db.run('PRAGMA user_version=10');
   const upgraded = restart();
-  upgraded.run("INSERT INTO reports VALUES ('new',?,'o','h',NULL,?,100,100)", other.player.id, now + hour);
+  upgraded.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES ('new',?,'o','h',NULL,?,100,100)", other.player.id, now + hour);
   now += 24 * hour;
   restart();
   restart();
@@ -265,7 +265,7 @@ test('旧日按原口径补发，切换日旧零贡献仍有权领同一份保�
   t.mock.method(Date, 'now', () => now);
   const { request, restart, players: [owner, early, big], db } = await game(t);
   const addReport = (store, id, player, at, basis, credit) => store.run(
-    "INSERT INTO reports VALUES (?,?,'o','h',NULL,?,?,?)", id, player.id, at, basis, credit);
+    "INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES (?,?,'o','h',NULL,?,?,?)", id, player.id, at, basis, credit);
   db.run('DELETE FROM report_pool_days');
   db.run("UPDATE meta SET value='2026-10-30' WHERE key='reportRewardDay'");
   addReport(db, 'old-count-a1', owner.player, now - 48 * hour, 0, 0);
@@ -320,7 +320,7 @@ test('v10 升级后首笔停车、预约、贴条、免费举报和随手拍走�
   const used = await request('items/use', other.token, { itemId: 'bounty', targetId: stay.slotId });
   assert.ok(used && typeof used === 'object', '随手拍应按新规则结算');
 
-  // 升级后的 4 小时代驾按最终冻结参数结算：毛收入 14,570、代驾费 1,748、净入账 12,822
+  // 升级后的 4 小时回库代驾按 8% 费率结算：毛收入 14,570、代驾费 1,165、净入账 13,405
   await request('unpark-all', owner.token, {});
   advance(5 * 60000 + 1000);
   const { cars: ownerCars } = await request('cars', owner.token);
@@ -330,8 +330,8 @@ test('v10 升级后首笔停车、预约、贴条、免费举报和随手拍走�
   const before = (await request('me', owner.token)).player.coins;
   await request('park', owner.token, { carId: ownerCars[0].id, slotId: ordinary.id, valetHours: 4 });
   advance(4 * hour + 1000);
-  assert.equal((await request('me', owner.token)).player.coins, before + 12822);
+  assert.equal((await request('me', owner.token)).player.coins, before + 13405);
   const { list } = await request('ledger', owner.token);
-  assert.deepEqual(list.filter(r => r.type === 'VALET_FEE').map(r => r.amount), [-1748]);
+  assert.deepEqual(list.filter(r => r.type === 'VALET_FEE').map(r => r.amount), [-1165]);
   assert.equal(list.filter(r => r.type === 'PARK_INCOME').at(0).amount, 14570);
 });

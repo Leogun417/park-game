@@ -6,7 +6,10 @@ export function createAccounts(services: Pick<GameServices,
   | 'purgeExpiredCars' | 'TOKEN_TTL' | 'closeStream' | 'createStarter' | 'crypto' | 'db' | 'displayParkName' | 'fail'
   | 'getToken' | 'getTopRival' | 'localDayKey' | 'nextFleetExpansion' | 'ok' | 'parseUnlocked'
   | 'pokedexBonusPct' | 'pushFeed' | 'readBody' | 'requireUser' | 'sendSse' | 'uid' | 'getAdminPin'
-> & { eventPayloadForPlayer?: (playerId: string, time?: number) => unknown }) {
+> & {
+  eventPayloadForPlayer?: (playerId: string, time?: number) => unknown;
+  friendlyLotStatus?: (playerId: string, time?: number) => unknown;
+}) {
   const {
     MAX_ACTIVE_CARS_LIMIT, MODELS, PARK_NAME_COOLDOWN, SLOT3_PRICE, TICKET_DAILY_FULL_LIMIT, TOKEN_TTL,
     purgeExpiredCars, closeStream, createStarter, crypto, db, displayParkName, fail, getToken, getTopRival, localDayKey,
@@ -56,9 +59,13 @@ export function createAccounts(services: Pick<GameServices,
   function publicPlayer(p: PlayerRow) {
     const unlockedModels = parseUnlocked(p.unlockedModels);
     const pokedexClaimed = [...new Set(String(p.pokedexClaimed || '').split(',').map(Number).filter(n => Number.isFinite(n) && n > 0))];
-    const today = localDayKey(Date.now());
+    const now = Date.now();
+    const today = localDayKey(now);
     const maxActiveCars = p.maxActiveCars || 2;
     const usernameChanged = Number(p.usernameChanged || 0);
+    const escortActive = (p.escortDiscountLeft || 0) > 0 && (p.escortExpiresAt || 0) > now;
+    const hasValetVoucher = (p.valetVoucherExpiresAt || 0) > now;
+    const hasFriendlyBadge = (p.friendlyBadgeUntil || 0) > now;
     return {
       id: p.id, username: p.username, nickname: p.username, parkName: p.parkName || '',
       displayParkName: displayParkName(p.username, p.parkName),
@@ -68,6 +75,12 @@ export function createAccounts(services: Pick<GameServices,
       nextExpansion: nextFleetExpansion(maxActiveCars),
       slot3Price: SLOT3_PRICE,
       valetRemaining: valetRemaining(p, today),
+      escortActive,
+      escortExpiresAt: escortActive ? (p.escortExpiresAt || 0) : 0,
+      hasValetVoucher,
+      valetVoucherExpiresAt: hasValetVoucher ? (p.valetVoucherExpiresAt || 0) : 0,
+      friendlyBadgeActive: hasFriendlyBadge,
+      friendlyBadgeUntil: hasFriendlyBadge ? (p.friendlyBadgeUntil || 0) : 0,
       dailyTicketCount: p.dailyTicketDay === today ? (p.dailyTicketCount || 0) : 0,
       dailyTicketLimit: TICKET_DAILY_FULL_LIMIT,
       pokedexBonusPct: pokedexBonusPct(unlockedModels.length),
@@ -178,10 +191,12 @@ export function createAccounts(services: Pick<GameServices,
   function me(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (player) {
+      const now = Date.now();
       return ok(res, {
         player: publicPlayer(player),
         topRival: getTopRival(player.id),
-        activeEvent: services.eventPayloadForPlayer ? services.eventPayloadForPlayer(player.id, Date.now()) : null
+        activeEvent: services.eventPayloadForPlayer ? services.eventPayloadForPlayer(player.id, now) : null,
+        friendlyLot: services.friendlyLotStatus ? services.friendlyLotStatus(player.id, now) : null
       });
     }
     return;

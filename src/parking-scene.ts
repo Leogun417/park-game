@@ -21,8 +21,10 @@ export interface SceneSlot {
   cone?: {
     id: string;
     ownerId: string;
+    mode?: string;
     byUsername: string;
     message: string;
+    rewardCoins?: number;
     createdAt: number;
     expiresAt: number;
   } | null;
@@ -317,9 +319,12 @@ export class ParkingScene {
 
     const now = Date.now();
     const slotTag = (slot: SceneSlot) => {
-      if (slot.cone) return { text: '施工锁', short: '🚧锁', kind: 'warn' };
+      if (slot.cone && slot.cone.mode !== 'welcome') return { text: '施工锁', short: '🚧锁', kind: 'warn' };
       const car = slot.car;
-      if (!car) return null;
+      if (!car) {
+        if (slot.cone?.mode === 'welcome') return { text: '迎宾+10%', short: '🏮+10%', kind: 'ok' };
+        return null;
+      }
       const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : 0;
       if (car.activeShield && car.activeShield.expiresAt > now) {
         return { text: '🛡️金牌护盾', short: '🛡️护盾', kind: 'safe' };
@@ -352,37 +357,44 @@ export class ParkingScene {
       const [x, y] = this.layouts()[slot.index].bay;
       const car = slot.car;
       const cone = slot.cone;
+      const isWelcomeCone = Boolean(cone && cone.mode === 'welcome');
+      const isBlockCone = Boolean(cone && !isWelcomeCone);
       const tag = slotTag(slot);
       const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
       const isHotspot = Boolean(slot.isHotspot);
       const number = String(slot.index + 1).padStart(2, '0');
       const primeLabel = isPrime ? (isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑' + PRIME_SLOT_MULTIPLIER + '×') : '';
-      const title = cone ? `施工锁定 · ${cone.message}` : car ? `${car.ownerNickname}的${car.model.name}` : (isPrime ? '1号黄金旺位(' + PRIME_SLOT_MULTIPLIER + '×)' : '空车位');
-      return `<button type="button" class="parking-bay ${car ? 'occupied' : cone ? 'locked' : 'vacant'}${isPrime ? ' prime-bay' : ''}${slot.index === 2 ? ' lower-bay' : ''}"
+      const title = isBlockCone && cone ? `施工锁定 · ${cone.message}` : car ? `${car.ownerNickname}的${car.model.name}` : isWelcomeCone && cone ? `迎宾招财位(+10%) · ${cone.message}` : (isPrime ? '1号黄金旺位(' + PRIME_SLOT_MULTIPLIER + '×)' : '空车位');
+      return `<button type="button" class="parking-bay ${car ? 'occupied' : isBlockCone ? 'locked' : 'vacant'}${isPrime ? ' prime-bay' : ''}${slot.index === 2 ? ' lower-bay' : ''}"
         style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
         <span class="parking-bay-number">${isPrime ? '👑' : ''}${number}</span>
-        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !cone ? `<span class="bay-status is-prime" aria-hidden="true">${primeLabel}</span>` : '')}
+        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !isBlockCone ? `<span class="bay-status is-prime" aria-hidden="true">${primeLabel}</span>` : '')}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
           // 车主名牌：自家车位上的自家车不重复报名字，显示「我的车」
           `<span class="bay-owner" aria-hidden="true">${escapeMarkup(slot.ownerId === currentUserId && car.playerId === currentUserId ? '我的车' : car.ownerNickname)}</span>`
-          : cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`
-            : `<span class="parking-bay-empty" aria-hidden="true">${isPrime ? '👑' : 'P'}</span>`}
+          : isBlockCone && cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`
+            : isWelcomeCone && cone ? `<span class="parking-bay-cone" aria-hidden="true">🏮</span><span class="bay-owner" aria-hidden="true">迎宾 +10%</span>`
+              : `<span class="parking-bay-empty" aria-hidden="true">${isPrime ? '👑' : 'P'}</span>`}
       </button>`;
     }).join('');
     if (this.bays.innerHTML !== occupied) this.bays.innerHTML = occupied;
     this.details.innerHTML = slots.map(slot => {
       const car = slot.car;
       const cone = slot.cone;
+      const isWelcomeCone = Boolean(cone && cone.mode === 'welcome');
+      const isBlockCone = Boolean(cone && !isWelcomeCone);
       const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
       const isHotspot = Boolean(slot.isHotspot);
-      const subject = cone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : (isPrime ? '👑 黄金旺位' : '空车位');
-      const info = cone
+      const subject = isBlockCone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : isWelcomeCone ? '🏮 迎宾招财位' : (isPrime ? '👑 黄金旺位' : '空车位');
+      const info = isBlockCone && cone
         ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
         : car
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
-          : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
-      const action = cone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : '停车';
+          : isWelcomeCone && cone
+            ? `满 1h 安全离开 +10% 奖励 · ${escapeMarkup(cone.message)}`
+            : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
+      const action = isBlockCone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : isWelcomeCone ? (slot.ownerId === currentUserId ? '管理迎宾牌' : '去迎宾位停车') : '停车';
       if (!isMobileUi()) {
         // PC：沿用 main 的文字行详情（序号 + 状态徽标 + 名称 + 信息 + 动作）
         const tag = slotTag(slot);
@@ -398,7 +410,7 @@ export class ParkingScene {
       // 移动端：缩略图卡片式详情
       const art = car
         ? vehicleImage(car.model, 'detail-car-art', true)
-        : `<span class="detail-art-mark" aria-hidden="true">${cone ? '🚧' : isPrime ? '👑' : 'P'}</span>`;
+        : `<span class="detail-art-mark" aria-hidden="true">${isBlockCone ? '🚧' : isWelcomeCone ? '🏮' : isPrime ? '👑' : 'P'}</span>`;
       const primeChip = isPrime
         ? `<i class="detail-prime">${isHotspot ? '🔥' : '👑'}${isHotspot ? slotMultiplier(true, true).toFixed(2) : PRIME_SLOT_MULTIPLIER}×</i>`
         : '';

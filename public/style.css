@@ -6177,3 +6177,17 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   .lot-effects-panel-list { display: flex; flex-direction: column; gap: 6px; }
   .lot-effects-panel .lot-effect-chip { width: 100%; padding: 7px 9px; }
 }
+
+/* v4.8 轻护航 / 友善车场 / 动态快捷互动 / 双模式代驾 */
+.valet-controls { display: grid; grid-template-columns: 1fr 1.35fr; gap: 8px; }
+@media (max-width: 560px) { .valet-controls { grid-template-columns: 1fr; } }
+.status-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
+.status-strip + .status-strip { margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(0,0,0,0.08); }
+.status-strip.is-friendly { color: #92400e; }
+.status-strip.is-escort { color: #0f766e; font-weight: 500; }
+.feed-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.feed-react-btn { border: 1px solid rgba(0,0,0,0.12); background: rgba(255,255,255,0.72); border-radius: 999px; padding: 2px 9px; font-size: 12px; cursor: pointer; color: inherit; transition: background 0.15s, border-color 0.15s; }
+.feed-react-btn:hover:not(:disabled) { background: #fff7ed; border-color: #f59e0b; }
+.feed-react-btn.is-picked { background: #fef3c7; border-color: #d97706; color: #92400e; font-weight: 600; }
+.feed-react-btn:disabled { opacity: 0.72; cursor: default; }
+.feed-react-who { color: var(--muted, #64748b); font-size: 11px; }

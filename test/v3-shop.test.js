@@ -74,7 +74,7 @@ test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
   const insure1 = s1.items.find(i => i.id === 'insure');
   assert.equal(insure1.price, 2200); // 16000 * 0.14
   const shield1 = s1.items.find(i => i.id === 'shield');
-  assert.equal(shield1.price, 6700); // 16000 * 0.42
+  assert.equal(shield1.price, 4200); // 16000 * 0.26
 
   // 买 1 辆 m20：当日基准锁定不变，次日零点后才重算提升 E_fleet
   await request('cars/buy', a.token, { modelId: 'm20' });
@@ -309,7 +309,7 @@ test('随手拍加急单：满3h可用、无视30m举报冷却、全额执法早
   assert.ok(res.informantFee + Math.floor(repRow.fineAmount * 0.70) <= Math.floor(res.fine * 0.70));
 });
 
-test('路霸反光锥：好友空位锁定、单人单锥、24h防骚扰、1h免费踢飞与付费拆桩销毁', async t => {
+test('迎宾招财牌：挂自家空位、不占出车名额、满 1h 安全离场双方得奖与免费撤下', async t => {
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
   await request('admin/players/' + b.player.id + '/adjust', adminToken, { amount: 200000 });
@@ -319,55 +319,43 @@ test('路霸反光锥：好友空位锁定、单人单锥、24h防骚扰、1h免
   await request('shop/buy', c.token, { itemId: 'cone' });
 
   const slots = (await request('slots', a.token)).slots;
-  const aSlot0 = slots.find(s => s.ownerId === a.player.id && s.index === 0);
   const bSlot0 = slots.find(s => s.ownerId === b.player.id && s.index === 0);
-  const bSlot1 = slots.find(s => s.ownerId === b.player.id && s.index === 1);
   const carC = (await request('cars', c.token)).cars[0];
 
-  // 不能锁自己车位
-  await request('items/use', a.token, { itemId: 'cone', targetId: aSlot0.id }, 400);
-
-  // A 已派出全部 2 辆车（达到同时出车上限 2/2），依然可以正常放置路霸反光锥（不占用出车名额）
+  // A 已派出全部 2 辆车（达到同时出车上限 2/2），依然可以正常挂迎宾招财牌（不占用出车名额）
   await request('cars/buy', a.token, { modelId: 'm02' });
   const aCars = (await request('cars', a.token)).cars;
   const cSlots = slots.filter(s => s.ownerId === c.player.id);
   await request('park', a.token, { carId: aCars[0].id, slotId: cSlots[0].id });
   await request('park', a.token, { carId: aCars[1].id, slotId: cSlots[1].id });
 
-  // 锁定 B 的 0 号空位
+  // 挂在 A 自家 0 号空位
+  const ownSlot0 = slots.find(s => s.ownerId === a.player.id && s.index === 0);
+  const ownSlot1 = slots.find(s => s.ownerId === a.player.id && s.index === 1);
+  // 不能挂在好友车位
+  await request('items/use', a.token, { itemId: 'cone', targetId: bSlot0.id }, 400);
   const placed = await request('items/use', a.token, {
-    itemId: 'cone', targetId: bSlot0.id, extra: { message: '修路三天' }
+    itemId: 'cone', targetId: ownSlot0.id, extra: { message: '欢迎来停！' }
   });
-  assert.equal(placed.message, '修路三天');
+  assert.equal(placed.message, '欢迎来停！');
+  assert.equal(placed.mode, 'welcome');
 
-  // 被锁车位不可停入
-  await request('park', c.token, { carId: carC.id, slotId: bSlot0.id }, 409);
+  // 自家同一时间不能挂第 2 个迎宾牌
+  await request('items/use', a.token, { itemId: 'cone', targetId: ownSlot1.id }, 409);
 
-  // B 同一时间不能被锁第 2 个车位
-  await request('items/use', a.token, { itemId: 'cone', targetId: bSlot1.id }, 409);
-  // C 也不能锁 B（先因同场上限 409）
-  await request('items/use', c.token, { itemId: 'cone', targetId: bSlot1.id }, 409);
+  // 好友 C 可以正常停入迎宾位
+  await request('park', c.token, { carId: carC.id, slotId: ownSlot0.id }, 200);
+  // 停满 1 小时安全离开后，双方各拿迎宾奖励与场地费，迎宾牌自动消耗
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', Date.now() - 65 * 60000, Date.now() - 65 * 60000, carC.id);
+  const aBefore = (await request('me', a.token)).player.coins;
+  const unp = await request('unpark', c.token, { carId: carC.id });
+  assert.ok(unp.welcomeBonus > 0);
+  assert.equal((await request('me', a.token)).player.coins, aBefore + placed.rewardCoins);
 
-  // 未满 1 小时不能免费踢飞
-  await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'free' }, 400);
-
-  // 付费 0.05E 立刻拆桩并销毁金币
-  const bBefore = (await request('me', b.token)).player.coins;
-  const paid = await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'paid' });
-  assert.equal(paid.fee, 800); // 16000 * 0.05
-  assert.equal((await request('me', b.token)).player.coins, bBefore - 800);
-
-  // 拆完后 24 小时内其他玩家 C 也不能再锁 B（跨玩家防骚扰）
-  await request('items/use', c.token, { itemId: 'cone', targetId: bSlot0.id }, 429);
-
-  // 清除 24h 防骚扰后再次锁定并测试满 1 小时免费踢飞
-  db.run("DELETE FROM active_effects WHERE effectType = 'CONE_HOST_CD'");
-  await request('items/use', c.token, { itemId: 'cone', targetId: bSlot0.id });
-  db.run("UPDATE active_effects SET createdAt = ? WHERE scopeType = 'slot' AND targetId = ?", Date.now() - 61 * 60000, bSlot0.id);
-  const free = await request('slots/unlock', b.token, { slotId: bSlot0.id, mode: 'free' });
+  // 再次挂牌并测试车位主免费撤下
+  await request('items/use', a.token, { itemId: 'cone', targetId: ownSlot0.id });
+  const free = await request('slots/unlock', a.token, { slotId: ownSlot0.id, mode: 'free' });
   assert.equal(free.fee, 0);
-  // 拆完后可正常停入
-  await request('park', c.token, { carId: carC.id, slotId: bSlot0.id }, 200);
 });
 
 test('相同价格的稳健、均衡和激进车共享商店报价、实付价和拆锥费', async t => {
@@ -385,7 +373,7 @@ test('相同价格的稳健、均衡和激进车共享商店报价、实付价�
     assert.equal(shop.economyIndex, 36100);
     assert.equal(shop.coneUnlockFee, 1800);
     assert.deepEqual(Object.fromEntries(shop.items.map(i => [i.id, i.price])),
-      { insure: 5100, shield: 15200, bounty: 2900, cone: 2900 });
+      { insure: 5100, shield: 9400, bounty: 2900, cone: 1400 });
   }
   const balance = (await request('me', a.token)).player.coins;
   const purchase = await request('shop/buy', a.token, { itemId: 'bounty' });
@@ -422,16 +410,19 @@ test('购买道具在扣款时按已扩容的名额选取最高基础满产，�
   assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 3600);
 });
 
-test('拆锥按最新名额核价，并保留另一终端已经支付的扩容费', async t => {
-  const { request, players: [a, b], adminToken } = await game(t);
+test('拆旧版反光锥按最新名额核价，并保留另一终端已经支付的扩容费', async t => {
+  const { request, players: [a, b], db, adminToken } = await game(t);
   for (const p of [a, b]) {
     await request('admin/players/' + p.player.id + '/adjust', adminToken, { amount: 1000000 });
   }
   await request('cars/buy', a.token, { modelId: 'm04' });
   await request('cars/buy', a.token, { modelId: 'm08' });
   const slotId = (await request('slots', b.token)).slots.find(s => s.ownerId === a.player.id).id;
-  await request('shop/buy', b.token, { itemId: 'cone' });
-  await request('items/use', b.token, { itemId: 'cone', targetId: slotId });
+  // 模拟升级前遗留的旧版锁位反光锥，验证兼容拆锥扣费路径仍正常
+  const now = Date.now();
+  db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
+    VALUES ('ef_legacy_cone', 'slot', ?, ?, 'CONE', '{"byUsername":"友"}', ?, ?)`,
+    slotId, b.player.id, now + 2 * 3600000, now);
   const [paid, expanded] = await Promise.all([
     request('slots/unlock', a.token, { slotId, mode: 'paid' }),
     request('me/expand-fleet', a.token, {})

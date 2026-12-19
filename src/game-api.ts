@@ -15,6 +15,12 @@ export interface GamePlayer extends FleetPlayer {
   canChangeUsername: boolean;
   dailyTicketCount: number;
   dailyTicketLimit: number;
+  escortActive?: boolean;
+  escortExpiresAt?: number;
+  hasValetVoucher?: boolean;
+  valetVoucherExpiresAt?: number;
+  friendlyBadgeActive?: boolean;
+  friendlyBadgeUntil?: number;
   wxBound?: boolean;
   wxNotifyOff?: string[];
 }
@@ -247,7 +253,12 @@ export interface ApiResponses {
     credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } };
   '/api/admin/wx-qrcode': { ok: boolean; url: string };
   '/api/admin/events/toggle': { eventId: string; enabled: boolean; disabled: string[] };
-  '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null; activeEvent?: ActiveEventPayload | null };
+  '/api/me': {
+    player: GamePlayer;
+    topRival: (ParkOwner & { count: number; totalFine: number }) | null;
+    activeEvent?: ActiveEventPayload | null;
+    friendlyLot?: { dayKey: string; eligibleCount: number; rewardCoins: number; claimed: boolean; claimable: boolean } | null;
+  };
   '/api/bootstrap': {
     account: ApiResponses['/api/me'];
     fleet: ApiResponses['/api/cars'];
@@ -293,7 +304,11 @@ export interface ApiResponses {
   '/api/feed': List<{
     id: string; type: string; actorId: string | null; actorNickname: string;
     targetId: string | null; targetNickname: string | null; text: string; createdAt: number; pinned: boolean;
+    reactionTargetId?: string | null;
+    reactions?: { counts: Record<string, number>; total: number; myReaction: string | null; recentActors: string[] };
   }>;
+  '/api/feed/react': { reaction: string; actorReward: number; targetReward: number; coins: number };
+  '/api/friendly/claim': { dayKey: string; eligibleCount: number; rewardCoins: number; friendlyBadgeUntil: number; coins: number };
   '/api/parking-history': List<ParkingHistoryEntry>;
   '/api/shop': ShopState;
   '/api/park': { valetAt: number; parkingId: string; self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; income: number; outEvent?: MovementEvent<CarModel>; event: MovementEvent<CarModel> };

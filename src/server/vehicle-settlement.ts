@@ -1,18 +1,126 @@
-import { valetFee } from '../shared/valet';
+import { valetFee, type ValetMode } from '../shared/valet';
+import { MINUTE_MS, PRIME_SLOT_INDEX, parkingBoostBps, slotMultiplier } from '../shared/economy';
 import { SPECIAL_MODEL_MAP } from '../shared/special-cars';
 import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
 export function clearParking(db: GameServices['db'], carId: string) {
-  db.run(`UPDATE cars SET driftUntil = 0, driftCount = 0, valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+  db.run(`UPDATE cars SET driftUntil = 0, driftCount = 0, valetAt = 0, valetMode = 'return', valetFree = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
     settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
   db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
 }
 
 export function createVehicleSettlement(services: Pick<GameServices,
-  'recordExitCooldown' | 'CAP_MINUTES' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'db' | 'modelOf' | 'parkingIncomeAt' | 'pushFeed' | 'pushLedger' | 'recordParkingHistory' | 'sendSse' | 'trimHistory' | 'uid'
->) {
-  const { recordExitCooldown, CAP_MINUTES, LEDGER_MAX_ROWS, carsWithContext, db, modelOf, parkingIncomeAt, pushFeed, pushLedger, recordParkingHistory, sendSse, trimHistory, uid } = services;
+  'recordExitCooldown' | 'CAP_MINUTES' | 'CONE_HOST_CD_MS' | 'CONE_MIN_PARK_MINUTES' | 'CONE_VISITOR_BONUS_PCT'
+  | 'LEDGER_MAX_ROWS' | 'SHIELD_SAFE_REFUND_RATE' | 'carsWithContext' | 'crypto' | 'db' | 'localDayKey'
+  | 'modelOf' | 'parkingIncomeAt' | 'pokedexBonusPct' | 'pushFeed' | 'pushLedger' | 'recordParkingHistory'
+  | 'sendSse' | 'trimHistory' | 'uid'
+> & { isHotspotHost?: (playerId: string, time: number) => boolean }) {
+  const {
+    recordExitCooldown, CAP_MINUTES, CONE_HOST_CD_MS, CONE_MIN_PARK_MINUTES, CONE_VISITOR_BONUS_PCT,
+    LEDGER_MAX_ROWS, SHIELD_SAFE_REFUND_RATE, carsWithContext, crypto, db, localDayKey,
+    modelOf, parkingIncomeAt, pokedexBonusPct, pushFeed, pushLedger, recordParkingHistory, sendSse, trimHistory, uid
+  } = services;
+
+  function parseUnlockedCount(raw: unknown): number {
+    if (!raw || typeof raw !== 'string') return 0;
+    return raw.split(',').filter(Boolean).length;
+  }
+
+  /** 安全离场时的附加福利结算：未触发护盾 25% 保费回扣 + 迎宾招财牌双边结算 */
+  function settleSafeExitPerks(car: CarRow, slot: SlotRow, gross: number, exitTime: number, ownerUsername: string) {
+    let visitorBonus = 0;
+    let shieldRefund = 0;
+    // 1) 未触发的暗盾平安离开，退还 25% 购价（零通胀，系统仍净回收 75%）
+    const shieldEffect = db.get<{ id: string; payloadJson: string }>(
+      "SELECT id, payloadJson FROM active_effects WHERE scopeType = 'car' AND targetId = ? AND effectType = 'SHIELD' AND expiresAt > ? LIMIT 1",
+      car.id, exitTime
+    );
+    if (shieldEffect && slot.playerId !== car.playerId) {
+      let paid = 0;
+      try { paid = Number(JSON.parse(shieldEffect.payloadJson || '{}').lastPaidPrice || 0); } catch { /* ignore */ }
+      if (paid > 0) {
+        shieldRefund = Math.round(paid * SHIELD_SAFE_REFUND_RATE);
+        if (shieldRefund > 0) {
+          db.run('UPDATE players SET coins = coins + ? WHERE id = ?', shieldRefund, car.playerId);
+          pushLedger(car.playerId, 'ITEM_REFUND', shieldRefund, car.id, exitTime);
+        }
+      }
+    }
+
+    // 2) 迎宾招财牌结算：仅当好友停满 >= 60 分钟且安全离开时触发，未满 60m 不加成且不耗牌
+    const parkedMin = Math.floor(Math.max(0, exitTime - car.parkedAt) / MINUTE_MS);
+    if (slot.playerId !== car.playerId && parkedMin >= CONE_MIN_PARK_MINUTES) {
+      const cone = db.get<{ id: string; ownerId: string; payloadJson: string }>(
+        "SELECT id, ownerId, payloadJson FROM active_effects WHERE scopeType = 'slot' AND targetId = ? AND effectType = 'CONE' AND expiresAt > ? ORDER BY createdAt DESC LIMIT 1",
+        slot.id, exitTime
+      );
+      if (cone && cone.ownerId === slot.playerId) {
+        let payload: { mode?: string; rewardCoins?: number; byUsername?: string } = {};
+        try { payload = JSON.parse(cone.payloadJson || '{}'); } catch { /* ignore */ }
+        if (payload.mode === 'welcome') {
+          const pairKey = `welcome:${slot.playerId}:${car.playerId}`;
+          const pairCd = db.get(
+            "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'WELCOME_PAIR_CD' AND expiresAt > ?",
+            pairKey, exitTime
+          );
+          if (!pairCd) {
+            visitorBonus = Math.floor(gross * CONE_VISITOR_BONUS_PCT / 100);
+            const hostReward = Math.max(0, Math.round(Number(payload.rewardCoins || 0)));
+            if (visitorBonus > 0) {
+              db.run('UPDATE players SET coins = coins + ? WHERE id = ?', visitorBonus, car.playerId);
+              pushLedger(car.playerId, 'WELCOME_BONUS', visitorBonus, car.id, exitTime, payload.byUsername || null);
+            }
+            if (hostReward > 0) {
+              db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostReward, slot.playerId);
+              pushLedger(slot.playerId, 'WELCOME_FEE', hostReward, slot.id, exitTime, ownerUsername);
+            }
+            db.run('DELETE FROM active_effects WHERE id = ?', cone.id);
+            db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'WELCOME_PAIR_CD'", pairKey);
+            db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
+              VALUES (?, 'pair', ?, ?, 'WELCOME_PAIR_CD', '{}', ?, ?)`,
+            uid('ef'), pairKey, slot.playerId, exitTime + CONE_HOST_CD_MS, exitTime);
+          }
+        }
+      }
+    }
+    return { visitorBonus, shieldRefund };
+  }
+
+  function findValetRelocateSlot(playerId: string, oldHostId: string, time: number): SlotRow | null {
+    const candidates = db.all<SlotRow>(
+      `SELECT s.* FROM slots s
+       JOIN players p ON p.id = s.playerId
+       LEFT JOIN cars c ON c.parkedSlotId = s.id
+       LEFT JOIN lot_cooldowns cd ON cd.playerId = ? AND cd.hostId = s.playerId AND cd.untilAt > ?
+       WHERE p.status = 'active'
+         AND s.playerId != ?
+         AND s.playerId != ?
+         AND c.id IS NULL
+         AND cd.untilAt IS NULL`,
+      playerId, time, playerId, oldHostId
+    );
+    if (!candidates.length) return null;
+    // 过滤掉旧版“锁位反光锥”（非 welcome 模式）
+    const blockedSlotIds = new Set<string>();
+    for (const row of db.all<{ targetId: string; payloadJson: string }>(
+      "SELECT targetId, payloadJson FROM active_effects WHERE scopeType = 'slot' AND effectType = 'CONE' AND expiresAt > ?", time
+    )) {
+      let mode = '';
+      try { mode = JSON.parse(row.payloadJson || '{}').mode || ''; } catch { /* ignore */ }
+      if (mode !== 'welcome') blockedSlotIds.add(row.targetId);
+    }
+    const open = candidates.filter(s => !blockedSlotIds.has(s.id));
+    if (!open.length) return null;
+    const isHot = (hostId: string) => Boolean(services.isHotspotHost?.(hostId, time));
+    // 优先非热点普通位（index > 0），其次非热点旺位（index === 0）；绝不抢热点车场旺位
+    const tier1 = open.filter(s => !isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
+    const tier2 = open.filter(s => !isHot(s.playerId) && s.index === PRIME_SLOT_INDEX);
+    const tier3 = open.filter(s => isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
+    const pool = tier1.length ? tier1 : tier2.length ? tier2 : tier3;
+    if (!pool.length) return null;
+    return pool[crypto.randomInt(0, pool.length)];
+  }
 
   function settleCar(car: CarRow, time: number) {
     const cutoff = Math.min(time, car.expiresAt || Infinity, car.valetAt || Infinity);
@@ -85,35 +193,75 @@ export function createVehicleSettlement(services: Pick<GameServices,
         if (car.parkedSlotId) {
           const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
           if (slot && car.valetAt && (!car.expiresAt || car.valetAt < car.expiresAt)) {
+            const ownerName = car.ownerUsername || '好友';
             const gross = settleToWallet(car, car.valetAt);
-            const isFreeValet = car.modelId === 'sp02';
-            const fee = isFreeValet ? 0 : valetFee(gross);
-            if (fee > 0) {
-              db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
-              pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
-            }
+            const requestedMode: ValetMode = car.valetMode === 'relocate' ? 'relocate' : 'return';
+            const isFreeValet = Boolean(car.valetFree);
             const parkedMin = Math.floor((car.valetAt - car.parkedAt) / 60000);
-            let bonus = 0;
             if (car.modelId === 'sp02' && slot.playerId !== car.playerId && parkedMin >= SPECIAL_MODEL_MAP.sp02.skill.params.escortMinMinutes && gross > 0) {
-              bonus = Math.floor(gross * SPECIAL_MODEL_MAP.sp02.skill.params.escortBonusRate);
+              const bonus = Math.floor(gross * SPECIAL_MODEL_MAP.sp02.skill.params.escortBonusRate);
               if (bonus > 0) {
                 db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
                 pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp02-escort', car.valetAt);
               }
             } else if (car.modelId === 'sp_xmas' && slot.playerId !== car.playerId && parkedMin >= SPECIAL_MODEL_MAP.sp_xmas.skill.params.minMinutes && gross > 0) {
-              bonus = Math.floor(gross * SPECIAL_MODEL_MAP.sp_xmas.skill.params.ownerBonusRate);
-              if (bonus > 0) {
-                db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
-                pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', car.valetAt);
+              const p = SPECIAL_MODEL_MAP.sp_xmas.skill.params;
+              const dayKey = localDayKey(car.valetAt);
+              const usedKey = `xmasAirdrop:${car.playerId}:${dayKey}`;
+              const used = Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', usedKey)?.value || 0);
+              if (used < p.dailyLimit) {
+                db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', usedKey, String(used + 1));
+                const bonus = Math.floor(gross * p.ownerBonusRate);
+                const hostGift = Math.min(p.hostGiftCap, Math.floor(gross * p.hostGiftRate));
+                if (bonus > 0) {
+                  db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
+                  pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', car.valetAt);
+                }
+                if (hostGift > 0) {
+                  const hostName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', slot.playerId)?.username || '好友';
+                  db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostGift, slot.playerId);
+                  pushLedger(slot.playerId, 'SKILL_BONUS', hostGift, 'sp_xmas-socks', car.valetAt, ownerName);
+                  pushFeed('SPECIAL_SKILL', car.playerId, ownerName, slot.playerId, hostName,
+                    `🎅 ${ownerName} 的涡轮雪橇由代驾离场时从 ${hostName} 家烟囱塞进一笔 +${hostGift.toLocaleString('zh-CN')} 金币的圣诞袜小礼！`, car.valetAt);
+                }
               }
             }
-            recordExitCooldown(car.playerId, slot.playerId, car.valetAt);
-            recordParkingHistory(slot, car, car.ownerUsername || '好友', car.valetAt, gross, 0, 'valet', false, fee);
+            const perks = settleSafeExitPerks(car, slot, gross, car.valetAt, ownerName);
+            const cooldownBase = requestedMode === 'relocate' ? Math.max(car.valetAt, now) : car.valetAt;
+            recordExitCooldown(car.playerId, slot.playerId, cooldownBase);
+
+            const canRelocate = requestedMode === 'relocate' && (!car.expiresAt || car.expiresAt > now);
+            const nextSlot = canRelocate ? findValetRelocateSlot(car.playerId, slot.playerId, now) : null;
+            const effectiveMode: ValetMode = nextSlot ? 'relocate' : 'return';
+            const fee = isFreeValet ? 0 : valetFee(gross, effectiveMode);
+            if (fee > 0) {
+              db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
+              pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
+            }
+            recordParkingHistory(slot, car, ownerName, car.valetAt, gross + perks.visitorBonus, 0, 'valet', false, fee);
             releaseCar(car.id);
-            // 代驾回库是玩家提前约好的异步动作，当时多半不在游戏里，需要主动提醒本人
-            pushFeed('VALET_RETURN', null, '系统', car.playerId, car.ownerUsername || null,
-              `🛵 预约代驾已把 ${car.ownerUsername || '好友'} 的 ${modelOf(car).name} 送回库（本趟收入 ${gross.toLocaleString('zh-CN')}，代驾费 ${fee.toLocaleString('zh-CN')}）`, car.valetAt);
             returns.push({ ...movement(slot, car, 'out', 'valet'), by: '代驾' });
+
+            if (nextSlot) {
+              const ownerRow = db.get<{ unlockedModels: string }>('SELECT unlockedModels FROM players WHERE id = ?', car.playerId);
+              const bonusPct = pokedexBonusPct(parseUnlockedCount(ownerRow?.unlockedModels));
+              const isHot = Boolean(services.isHotspotHost?.(nextSlot.playerId, now));
+              const isPrime = nextSlot.index === PRIME_SLOT_INDEX;
+              const factor = parkingBoostBps(slotMultiplier(isHot, isPrime), bonusPct);
+              const newParkingId = uid('park');
+              db.run(`UPDATE cars SET valetAt = 0, valetMode = 'return', valetFree = 0, parkingId = ?, parkedSlotId = ?,
+                parkedAt = ?, lastSettleAt = ?, settledMinutes = 0, accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ?
+                WHERE id = ?`,
+              newParkingId, nextSlot.id, now, now, factor, nextSlot.id, now, car.id);
+              const nextHostName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', nextSlot.playerId)?.username || '好友';
+              pushFeed('VALET_RETURN', null, '系统', car.playerId, ownerName,
+                `🚕 预约代驾已结算 ${ownerName} 的 ${modelOf(car).name}（收入 ${gross.toLocaleString('zh-CN')}，代驾费 ${fee.toLocaleString('zh-CN')}），并自动挪至 ${nextHostName} 的 ${nextSlot.index + 1} 号位续停！`, car.valetAt);
+              returns.push({ ...movement(nextSlot, { ...car, parkingId: newParkingId, valetAt: 0 }, 'in', 'park'), by: '代驾' });
+            } else {
+              const fallbackNote = requestedMode === 'relocate' ? '未找到合适空位，已送回库（按回库 8% 计费）' : '已送回库';
+              pushFeed('VALET_RETURN', null, '系统', car.playerId, ownerName,
+                `🛵 预约代驾${fallbackNote}：${ownerName} 的 ${modelOf(car).name}（本趟收入 ${gross.toLocaleString('zh-CN')}，代驾费 ${fee.toLocaleString('zh-CN')}）`, car.valetAt);
+            }
             if (!car.expiresAt || car.expiresAt > now) continue;
           } else {
             income = settleToWallet(car, car.expiresAt);
@@ -137,5 +285,5 @@ export function createVehicleSettlement(services: Pick<GameServices,
     return notifications.length;
   }
 
-  return { settleCar, settleToWallet, settle, releaseCar, movement, purgeExpiredCars };
+  return { settleCar, settleToWallet, settle, settleSafeExitPerks, releaseCar, movement, purgeExpiredCars };
 }

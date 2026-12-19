@@ -6,17 +6,57 @@ import type { ApiResponses } from './game-api.js';
 import type { UiServices } from './ui-services.js';
 
 export function createCommunityUi({
-  fmt, isActiveOther, nickAction, state, onOpenHistory
+  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory
 }: Pick<UiServices,
-  'fmt' | 'isActiveOther' | 'nickAction' | 'state'
+  'api' | 'fmt' | 'isActiveOther' | 'nickAction' | 'state' | 'toast' | 'updateHeader' | 'loadAll'
 > & { onOpenHistory?: () => void }) {
+  const REACTION_CHOICES: Record<string, { id: string; label: string }[]> = {
+    penalty: [
+      { id: 'mercy', label: '🙏 安慰一下' },
+      { id: 'revenge', label: '😤 下次报仇' }
+    ],
+    celebrate: [
+      { id: 'cheer', label: '🎉 沾沾喜气' },
+      { id: 'respect', label: '🔥 大佬带带' }
+    ],
+    default: [
+      { id: 'cheer', label: '🎉 点赞' },
+      { id: 'escape', label: '😏 围观' }
+    ]
+  };
+  function choicesForFeed(type: string) {
+    if (type === 'BIG_TICKET' || type === 'REVENGE_TICKET' || type === 'BIG_REPORT' || type === 'REPORT_FAIL') {
+      return REACTION_CHOICES.penalty;
+    }
+    if (type === 'BUY_CAR' || type === 'POKEDEX_MILESTONE' || type === 'REPORT_REWARD' || type === 'REPORT_STREAK' || type === 'DISPATCH_BONUS' || type === 'EVENT_GIFT' || type === 'CONE_LOCK') {
+      return REACTION_CHOICES.celebrate;
+    }
+    return REACTION_CHOICES.default;
+  }
+
   function renderFeed() {
     const rivalEl = $('#rival-banner');
     if (rivalEl) {
+      const strips: string[] = [];
+      if (state.friendlyLot?.claimable) {
+        strips.push('<div class="status-strip is-friendly"><span>🌟 昨日友善车场达标（接待 ' +
+          state.friendlyLot.eligibleCount + ' 位好友 · 0 贴条），可领口碑补贴 <b>+' +
+          state.friendlyLot.rewardCoins.toLocaleString('zh-CN') + '</b> 金币</span>' +
+          '<button type="button" class="nick-link" data-claim-friendly="1">立即领取 ↗</button></div>');
+      }
+      if (state.me?.escortActive || state.me?.hasValetVoucher) {
+        const parts: string[] = [];
+        if (state.me.escortActive) parts.push('🛡️ 轻量护航生效中（下次路人举报正常罚金减半）');
+        if (state.me.hasValetVoucher) parts.push('🎫 免费代驾券 ×1');
+        strips.push('<div class="status-strip is-escort"><span>' + parts.join(' · ') + '</span></div>');
+      }
       if (state.topRival) {
-        rivalEl.innerHTML = '<span>⚔️ 头号宿敌：<b>' + esc(state.topRival.username) + '</b>（贴你 ' + state.topRival.count + ' 次 / -' +
+        strips.push('<div class="status-strip"><span>⚔️ 头号宿敌：<b>' + esc(state.topRival.username) + '</b>（贴你 ' + state.topRival.count + ' 次 / -' +
           state.topRival.totalFine.toLocaleString('zh-CN') + '）</span>' +
-          '<button type="button" class="nick-link" data-visit-player="' + esc(state.topRival.id) + '">去报仇 ↗</button>';
+          '<button type="button" class="nick-link" data-visit-player="' + esc(state.topRival.id) + '">去报仇 ↗</button></div>');
+      }
+      if (strips.length) {
+        rivalEl.innerHTML = strips.join('');
         rivalEl.classList.remove('hidden');
       } else {
         rivalEl.innerHTML = '';
@@ -32,7 +72,7 @@ export function createCommunityUi({
     const FEED_ICON: Record<string, string> = {
       WEEKLY_REPORT: '📰', REVENGE_TICKET: '⚔️', BIG_TICKET: '🎫', BIG_REPORT: '📸',
       REPORT_DRIFT: '🌀', REPORT_FAIL: '😅', REPORT_STREAK: '🏅', VALET_RETURN: '🛵',
-      CONE_LOCK: '🚧', BUY_CAR: '🚗', SELL_CAR: '🏷️', EXPAND_FLEET: '📈', POKEDEX_MILESTONE: '📖', DISPATCH_BONUS: '💼', EVENT_GIFT: '🎅', SPECIAL_SKILL: '✨'
+      CONE_LOCK: '🏮', BUY_CAR: '🚗', SELL_CAR: '🏷️', EXPAND_FLEET: '📈', POKEDEX_MILESTONE: '📖', DISPATCH_BONUS: '💼', EVENT_GIFT: '🎅', SPECIAL_SKILL: '✨'
     };
     box.innerHTML = state.feed.slice(0, 8).map(item => {
       const links = [];
@@ -49,12 +89,26 @@ export function createCommunityUi({
         (item.type === 'REVENGE_TICKET' ? ' is-revenge' : '') +
         (meId && (item.actorId === meId || item.targetId === meId) ? ' is-mine' : '');
       const pinBadge = item.pinned ? '<span class="feed-pin-tag">📌 置顶</span>' : '';
+      const rx = item.reactions || { counts: {}, total: 0, myReaction: null, recentActors: [] };
+      const canReact = Boolean(meId && item.reactionTargetId !== meId && !rx.myReaction);
+      const chips = choicesForFeed(item.type).map(ch => {
+        const cnt = rx.counts[ch.id] || 0;
+        const picked = rx.myReaction === ch.id;
+        return '<button type="button" class="feed-react-btn' + (picked ? ' is-picked' : '') + '" data-feed-react="' + esc(ch.id) +
+          '" data-feed-id="' + esc(item.id) + '"' + (canReact ? '' : ' disabled') + '>' +
+          ch.label + (cnt > 0 ? ' <b>' + cnt + '</b>' : '') + '</button>';
+      }).join('');
+      const actorSummary = rx.recentActors.length
+        ? '<small class="feed-react-who">' + esc(rx.recentActors.join('、')) + (rx.total > rx.recentActors.length ? ' 等 ' + rx.total + ' 人' : '') + '已互动</small>'
+        : '';
       return '<div class="' + cls + '">' +
         '<span class="feed-icon" aria-hidden="true">' + (FEED_ICON[item.type] || '💬') + '</span>' +
         '<div class="feed-main"><p>' + pinBadge + esc(item.text) + '</p>' +
         '<div class="feed-meta"><small>' + fmt(item.createdAt) + '</small>' +
         (links.length ? '<span class="feed-links">' + links.join(' · ') + '</span>' : '') +
-        '</div></div></div>';
+        '</div>' +
+        '<div class="feed-reactions">' + chips + actorSummary + '</div>' +
+        '</div></div>';
     }).join('');
   }
 
@@ -195,6 +249,41 @@ export function createCommunityUi({
         renderLedger();
         if (state.ledgerTab === 'history') onOpenHistory?.();
 
+    } },
+    { selector: '[data-feed-react]', run: async (btn: HTMLButtonElement) => {
+        const feedId = btn.dataset.feedId || '';
+        const reaction = btn.dataset.feedReact || '';
+        if (!feedId || !reaction) return;
+        btn.disabled = true;
+        try {
+          const d = await api('/api/feed/react', { method: 'POST', body: { feedId, reaction } });
+          if (state.me) {
+            state.me.coins = d.coins;
+            updateHeader();
+          }
+          toast(d.actorReward > 0
+            ? '互动成功，获彩蛋 +' + d.actorReward.toLocaleString('zh-CN') + ' 金币！'
+            : '互动成功！（今日互动彩蛋已领满）');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err instanceof Error ? err.message : '互动失败', true);
+        }
+    } },
+    { selector: '[data-claim-friendly]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        try {
+          const d = await api('/api/friendly/claim', { method: 'POST', body: {} });
+          if (state.me) {
+            state.me.coins = d.coins;
+            updateHeader();
+          }
+          toast('🌟 已领取昨日友善车场口碑补贴 +' + d.rewardCoins.toLocaleString('zh-CN') + ' 金币！');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err instanceof Error ? err.message : '领取失败', true);
+        }
     } },
   ];
 

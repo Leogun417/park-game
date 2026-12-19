@@ -55,7 +55,11 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     wechat.onFeedEvent({ type, actorId, targetId, text, time });
   };
 
-  const vehicles = createVehicleSettlement(base);
+  let viewsRef: ReturnType<typeof createParkingViews> | null = null;
+  const vehicles = createVehicleSettlement({
+    ...base,
+    isHotspotHost: (playerId, time) => Boolean(viewsRef?.getDailyHotspots(time).some(host => host.id === playerId))
+  });
   const shop = createShop(base);
   let dispatchRef: ReturnType<typeof createDispatch> | null = null;
   const fleet = createFleet({
@@ -66,11 +70,17 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const dispatch = createDispatch({ ...base, ...vehicles, ...fleet, ...shop, activeEvent: events.activeEvent });
   dispatchRef = dispatch;
   const items = createItemEffects({ ...base, ...vehicles, ...shop });
-  const community = createCommunity({ ...base, ...vehicles });
-  const views = createParkingViews({ ...base, ...vehicles, ...shop, dividendEstimate: community.dividendEstimate });
+  const community = createCommunity({ ...base, ...vehicles, ...shop });
+  const views = createParkingViews({
+    ...base, ...vehicles, ...shop,
+    dividendEstimate: community.dividendEstimate,
+    hasActiveEscort: items.hasActiveEscort
+  });
+  viewsRef = views;
   const accounts = createAccounts({
     ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
-    getAdminPin: () => startup.pin, eventPayloadForPlayer: events.eventPayloadForPlayer
+    getAdminPin: () => startup.pin, eventPayloadForPlayer: events.eventPayloadForPlayer,
+    friendlyLotStatus: community.friendlyLotStatus
   });
   const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });
   const notices = createNotices(base);

@@ -15,6 +15,7 @@ export interface UiState {
   cars: GameCar[];
   dispatchState: DispatchState | null;
   activeEvent: ActiveEventPayload | null;
+  friendlyLot: ApiResponses['/api/me']['friendlyLot'];
   slots: GameSlot[];
   ownerCars: Record<string, GameCar[]>;
   ticketedMeIds: string[];
@@ -62,6 +63,7 @@ export function createUiState(): UiState {
     cars: [],
     dispatchState: null,
     activeEvent: null,
+    friendlyLot: null,
     slots: [],
     ownerCars: {},
     ticketedMeIds: [],

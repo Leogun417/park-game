@@ -39,10 +39,32 @@ export const HOTSPOT_REFRESH_HOUR = 8;
 export const WEEKLY_REPORT_PIN_MS = 48 * 3600 * 1000;
 
 export const INSURE_MAX_AGE_MS = 60 * 60 * 1000;
-export const SHIELD_MAX_AGE_MS = 30 * 60 * 1000;
+export const SHIELD_MAX_AGE_MS = 60 * 60 * 1000;
 export const SHIELD_PAIR_CD_MS = 48 * 60 * 60 * 1000;
+export const SHIELD_SAFE_REFUND_RATE = 0.25;
 export const BOUNTY_MIN_PARKED_MS = BOUNTY_MIN_MINUTES * MINUTE_MS;        // 随手拍加急单停满 3 小时可用
 export const BOUNTY_INFORMANT_SHARE = BOUNTY_INFORMANT_RATE;               // 大肥鱼随手拍现场拿 50% 线人费（封顶 3× 购价）；早举报为 35%（封顶 1.2× 购价）
-export const CONE_DURATION_MS = 2 * 60 * 60 * 1000;
+export const CONE_DURATION_MS = 6 * 60 * 60 * 1000;
 export const CONE_FREE_KICK_MS = 60 * 60 * 1000;
 export const CONE_HOST_CD_MS = 24 * 60 * 60 * 1000;
+export const CONE_MIN_PARK_MINUTES = 60;
+export const CONE_VISITOR_BONUS_PCT = 10;
+export const CONE_HOST_REWARD_MULT = 0.06;
+
+export const ESCORT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const ESCORT_MIN_REPORTS = 3;
+export const ESCORT_MIN_DISTINCT_REPORTERS = 2;
+export const ESCORT_DURATION_MS = 24 * 60 * 60 * 1000;
+export const ESCORT_COOLDOWN_MS = 48 * 60 * 60 * 1000;
+export const VALET_VOUCHER_TTL_MS = 48 * 60 * 60 * 1000;
+
+export const FRIENDLY_MIN_VISITORS = 3;
+export const FRIENDLY_MAX_VISITORS = 4;
+export const FRIENDLY_MIN_DURATION_MIN = 60;
+export const FRIENDLY_REWARD_PER_VISITOR_MULT = 0.015;
+export const FRIENDLY_BADGE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export const REACTION_DAILY_ACTOR_LIMIT = 5;
+export const REACTION_DAILY_TARGET_LIMIT = 5;
+export const REACTION_REWARD_MIN = 200;
+export const REACTION_REWARD_MULT = 0.005;

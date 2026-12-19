@@ -44,6 +44,7 @@ export function createSnapshotRenderer(state: UiState, {
     state.me = account.player;
     state.topRival = account.topRival || null;
     state.activeEvent = account.activeEvent || null;
+    state.friendlyLot = account.friendlyLot || null;
     setActiveSeasonalVisual(state.activeEvent);
     state.cars = fleet.cars;
     state.dispatchState = fleet.dispatch || null;

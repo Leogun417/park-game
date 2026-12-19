@@ -270,6 +270,8 @@ const routes = new Map([
   ['POST /api/dispatch/cancel', dispatch.dispatchCancel],
   ['GET /api/leaderboard', community.leaderboard],
   ['GET /api/feed', community.feed],
+  ['POST /api/feed/react', community.reactFeed],
+  ['POST /api/friendly/claim', community.claimFriendlyReward],
   ['GET /api/ledger', community.ledger],
   ['GET /api/messages', community.messages],
   ['POST /api/admin/invites', admin.adminInvites],

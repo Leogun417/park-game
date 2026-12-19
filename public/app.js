@@ -83,7 +83,7 @@ const lotsUi = createLotsUi({
 });
 const { nickAction, isActiveOther, revengeNicknames } = lotsUi;
 const communityUi = createCommunityUi({
-  fmt, isActiveOther, nickAction, state,
+  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll,
   onOpenHistory: () => { void ensureTabData('history'); }
 });
 const fleetUi = createFleetUi({ api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast });

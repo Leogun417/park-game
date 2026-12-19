@@ -51,9 +51,9 @@ export function renderItemShop(shop: ShopState, coins: number): { summary: strin
 
 const BAG_HINT: Record<string, string> = {
   insure: '停车后 1 小时内在车辆详情里投保，被贴/举报罚单减免 60%',
-  shield: '停入 30 分钟内激活，首次被贴/举报免罚并开盾安全停 8 小时',
+  shield: '停入 1 小时内激活，首次被贴/举报免罚并开盾护 8 小时；平安未触发返还 25% 购价',
   bounty: '对停满 3 小时的车必中加急举报；先买先用，使用时按该张购价实扣',
-  cone: '往朋友车场空位插锥锁位 2 小时，1 小时后车位主可免费踢飞'
+  cone: '挂在自家空位上持续 6 小时：好友停满 1 小时安全离开 +10%，你稳拿 6% 车队基准迎宾费'
 };
 
 /** 「我的道具」弹窗：全道具背包视图，持有的亮出数量，未拥有的置灰备查。 */
