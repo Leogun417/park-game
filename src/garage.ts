@@ -224,7 +224,7 @@ export function renderGarageView({
       const leftMs = Math.max(0, d.endsAt - Date.now());
       return '<div class="dispatch-active-row"><div><b>' + esc(d.missionIcon) + ' ' + esc(d.missionName) + '</b>' +
         '<div class="sub">派出车辆：<b>' + esc(d.modelName) + '</b> · 预计酬劳 <b>+' + d.expectedCoins.toLocaleString('zh-CN') + '</b> 金币' +
-        (d.bonusChance > 0 ? ' · 额外奖励 ' + Math.round(d.bonusChance * 100) + '%' : '') + '</div>' +
+        (d.bonusChance > 0 ? ' · 额外奖励 ' + Number((d.bonusChance * 100).toFixed(1)) + '%' : '') + '</div>' +
         '<div class="sub">' + (ready ? '✅ 已收工，快领酬劳！' : '⏳ 预计 ' + formatDispatchLeft(leftMs) + ' 后收工') + '</div></div>' +
         '<div class="dispatch-active-acts">' +
         (ready
@@ -365,7 +365,7 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
     const mConcFull = m.maxConcurrent > 0 && mActive >= m.maxConcurrent;
     const canGo = q.eligible && !carUsedToday && rem > 0 && !busy && !mDailyFull && !mConcFull;
     const bonusText = q.bonusChance > 0
-      ? Math.round(q.bonusChance * 100) + '% ' + m.bonusLabel
+      ? '综合 ' + Number((q.bonusChance * 100).toFixed(1)) + '% · ' + m.bonusLabel
       : m.bonusLabel;
     const quotaTag = m.dailyLimit > 0
       ? ' · 今日 ' + mUsed + '/' + m.dailyLimit
@@ -424,7 +424,7 @@ export function renderDispatchDetailModal(
   const ready = Boolean(entry?.ready || (endsAt > 0 && endsAt <= now));
   const leftMs = Math.max(0, endsAt - now);
   const expectedCoins = entry?.expectedCoins || car.dispatch?.rewardCoins || 0;
-  const bonusPct = entry?.bonusChance ? Math.round(entry.bonusChance * 100) : 0;
+  const bonusPct = entry?.bonusChance ? Number((entry.bonusChance * 100).toFixed(1)) : 0;
   const bonusLabel = entry?.bonusLabel || mission?.bonusLabel || '稳定现金流（无额外掉落）';
   const dispatchId = entry?.id || car.dispatch?.id || '';
   const tier = car.model.tier || 1;
@@ -485,11 +485,9 @@ export function renderDispatchGuideModal(dispatch?: DispatchState | null, cars: 
       ? '每日限 ' + m.dailyLimit + ' 单' + (m.maxConcurrent > 1 ? '（可并发 ' + m.maxConcurrent + ' 辆）' : '') +
         ' · 今日已用 ' + (usedByMission[m.id] || 0) + '/' + m.dailyLimit
       : '不限次 / 可多车并发';
-    const chanceText = m.bonusBaseChance <= 0
-      ? m.bonusLabel
-      : m.bonusPerExtraTier > 0
-        ? Math.round(m.bonusBaseChance * 100) + '%～' + Math.round(m.bonusMaxChance * 100) + '%（每超 1 档 +' + Math.round(m.bonusPerExtraTier * 100) + '%）· ' + m.bonusLabel
-        : m.bonusLabel;
+    const chanceText = m.bonusPerExtraTier > 0
+      ? m.bonusLabel + '（每超 1 档额外 +' + Number((m.bonusPerExtraTier * 100).toFixed(1)) + '%）'
+      : m.bonusLabel;
     return '<div class="dispatch-mission">' +
       '<div class="dispatch-mission-head"><strong>' + esc(m.icon) + ' ' + esc(m.name) + '</strong>' +
       '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · T' + m.minTier + '+</span></div>' +

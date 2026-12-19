@@ -159,7 +159,7 @@ export function createParkingUi({
         const endsAt = entry?.endsAt || c.dispatch?.endsAt || 0;
         const ready = Boolean(entry?.ready || (endsAt > 0 && endsAt <= nowForMine));
         const expectedCoins = entry?.expectedCoins || c.dispatch?.rewardCoins || 0;
-        const bonusPct = entry?.bonusChance ? Math.round(entry.bonusChance * 100) : 0;
+        const bonusPct = entry?.bonusChance ? Number((entry.bonusChance * 100).toFixed(1)) : 0;
         const dispatchId = entry?.id || c.dispatch?.id || '';
         const timeText = ready
           ? '已收工，可领取酬劳'
