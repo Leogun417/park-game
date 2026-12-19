@@ -35,10 +35,10 @@ export const XMAS_DISPATCH_MISSION: DispatchMission = {
   minTier: 1,
   durationMinutes: 240,
   goldRatio: 0.20,
-  bonusBaseChance: 0.28,
+  bonusBaseChance: 0.34,
   bonusPerExtraTier: 0,
-  bonusMaxChance: 0.28,
-  bonusLabel: '16% 常规道具 · 12% 掉 8h 随机特殊限定车（含圣诞雪橇）',
+  bonusMaxChance: 0.34,
+  bonusLabel: '18% 掉 8h 随机特殊限定车（含圣诞雪橇） · 16% 常规道具',
   dailyLimit: 1,
   maxConcurrent: 1
 };
