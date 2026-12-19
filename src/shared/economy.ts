@@ -246,9 +246,10 @@ export function enforcementQuote(params: EnforcementParams) {
   const canDrift = usedDrifts < maxDrifts;
   const bigDriftRate = mods?.bigDriftRate ?? 0.25;
   const earlyDriftRate = mods?.earlyDriftRate ?? 0;
+  const driftLightScale = mods?.driftIgnoreLight ? 1 : light / 60;
   const driftRate = !reportable || !canDrift ? 0
-    : quote.isBigFish && style === 'A' ? (light * bigDriftRate / 60)
-    : !quote.isBigFish && earlyDriftRate > 0 ? (light * earlyDriftRate / 60) : 0;
+    : quote.isBigFish && style === 'A' ? (bigDriftRate * driftLightScale)
+    : !quote.isBigFish && earlyDriftRate > 0 ? (earlyDriftRate * driftLightScale) : 0;
   const nightFailure = (60 - light) * 45 / 6000;
   const successRate = !reportable ? 0 : quote.isBigFish
     ? Math.max(0, 1 - driftRate - nightFailure)

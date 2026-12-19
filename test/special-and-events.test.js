@@ -186,3 +186,35 @@ test('圣诞特别活动：雪景/派遣自动激活、平安夜领 12h 涡轮�
   assert.equal((await request('me', a.token)).activeEvent, null);
   assert.equal((await request('dispatch', a.token)).missions.some(m => m.id === 'xmas_delivery'), false);
 });
+
+
+test('sp01 秋名山五菱·漂移版：全天候稳定甩尾，不受昼夜光照缩减影响', () => {
+  const { enforcementQuote, MINUTE_MS } = require('../runtime/shared/economy');
+  const { specialModsForCar } = require('../runtime/shared/special-cars');
+  const mods = specialModsForCar('sp01');
+
+  for (const lightMinutes of [0, 30, 60]) {
+    const big = enforcementQuote({
+      parkedMs: 420 * MINUTE_MS, inc8h: 50000, fine8h: 35000, boostBps: 10000,
+      style: 'A', isPrime: true, lightMinutes, mods
+    }).report;
+    assert.equal(big.isBigFish, true);
+    assert.equal(big.driftRate, 0.40);
+    assert.ok(Math.abs(big.successRate + big.failureRate + big.driftRate - 1) < 1e-9);
+
+    const early = enforcementQuote({
+      parkedMs: 240 * MINUTE_MS, inc8h: 50000, fine8h: 35000, boostBps: 10000,
+      style: 'A', isPrime: true, lightMinutes, mods
+    }).report;
+    assert.equal(early.isBigFish, false);
+    assert.equal(early.driftRate, 0.20);
+    assert.ok(Math.abs(early.successRate + early.failureRate + early.driftRate - 1) < 1e-9);
+  }
+
+  // 对照：普通激进车 A 深夜仍为 0 甩尾
+  const normalNight = enforcementQuote({
+    parkedMs: 420 * MINUTE_MS, inc8h: 50000, fine8h: 35000, boostBps: 10000,
+    style: 'A', isPrime: true, lightMinutes: 0
+  }).report;
+  assert.equal(normalNight.driftRate, 0);
+});

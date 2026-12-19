@@ -42,7 +42,7 @@ export const SPECIAL_MODEL_DEFS: readonly SpecialModelDef[] = [
       icon: '🌀',
       name: '排水渠过弯',
       category: 'buff',
-      summary: '单次停放可甩尾 2 次（每次免疫 35 分钟）；白天大肥鱼甩尾率 40%，早举报阶段（≥3h）也有 20% 概率甩尾（按光照缩放）。',
+      summary: '单次停放可甩尾 2 次（每次免疫 35 分钟）；全天候稳定触发：大肥鱼甩尾率 40%，早举报阶段（≥3h）也有 20% 概率甩尾，不受昼夜光照影响。',
       params: { maxDrifts: 2, driftImmuneMinutes: 35, bigDriftRate: 0.40, earlyDriftRate: 0.20 }
     }
   },
@@ -158,6 +158,7 @@ export interface SpecialEnforcementMods {
   maxDrifts?: number;
   bigDriftRate?: number;
   earlyDriftRate?: number;
+  driftIgnoreLight?: boolean;
   driftImmuneMinutes?: number;
 }
 
@@ -170,6 +171,7 @@ export function specialModsForCar(modelId: string, stinkActiveInLot = false): Sp
       mods.maxDrifts = s.params.maxDrifts;
       mods.bigDriftRate = s.params.bigDriftRate;
       mods.earlyDriftRate = s.params.earlyDriftRate;
+      mods.driftIgnoreLight = true;
       mods.driftImmuneMinutes = s.params.driftImmuneMinutes;
     } else if (s.id === 'armored_valet') {
       mods.safeMinutesOverride = s.params.safeMinutes;
