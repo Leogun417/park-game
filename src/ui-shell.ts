@@ -231,7 +231,11 @@ export function createUiShell(
     if (!isMobileUi() || !root || !root.querySelectorAll) return;
     root.querySelectorAll('.hint, .sub').forEach(el => {
       const holder = el as HTMLElement;
-      if (holder.dataset.hintReady || holder.closest('button, th')) return;
+      if (
+        holder.dataset.hintReady ||
+        holder.dataset.noFold === '1' ||
+        holder.closest('button, th, .special-skill-box, .car-market-metrics, .dispatch-card, .dispatch-guide-wrap, .dispatch-mission, .xmas-event-card')
+      ) return;
       const text = (holder.textContent || '').replace(/\s+/g, '');
       if (text.length < HINT_MIN_CHARS) return;
       holder.dataset.hintReady = '1';

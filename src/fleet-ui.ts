@@ -1,6 +1,6 @@
 import { $, $$, errorMessage, setTabBadge } from './ui-dom.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg } from './parking-scene.js';
-import { renderDispatchGuideModal, renderDispatchModal, renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
+import { renderDispatchDetailModal, renderDispatchGuideModal, renderDispatchModal, renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
 import { renderMyItems, renderItemShop } from './item-shop.js';
 import { renderMarketCars } from './car-market.js';
 import { pokedexProgress } from './shared/economy.js';
@@ -179,6 +179,11 @@ export function createFleetUi({
     { selector: '[data-dispatch-guide]', run: () => {
         openModal('📋 闲车副业派遣说明', renderDispatchGuideModal(state.dispatchState, state.cars));
     } },
+    { selector: '[data-dispatch-details]', run: (btn: HTMLButtonElement) => {
+        const car = state.cars.find(c => c.id === btn.dataset.dispatchDetails && c.status === 'DISPATCHED');
+        if (!car) return toast('该车辆当前未在派遣中', true);
+        openModal('💼 派遣车辆详情', renderDispatchDetailModal(car, state.dispatchState, modelStyleBadge));
+    } },
     { selector: '[data-dispatch-car]', run: (btn: HTMLButtonElement) => {
         const car = state.cars.find(c => c.id === btn.dataset.dispatchCar && c.status === 'IDLE');
         if (!car) return toast('只能派遣空闲车辆', true);
@@ -207,6 +212,7 @@ export function createFleetUi({
             method: 'POST',
             body: { dispatchId: btn.dataset.dispatchClaim! }
           });
+          closeModal();
           toast('🎉 ' + d.modelName + ' 收工！' + d.summary);
           await loadAll();
         } catch (err) {

@@ -162,7 +162,7 @@ export function createParkingUi({
             : '派遣中';
         const btnHtml = ready && dispatchId
           ? '<button class="lot-link is-claim" type="button" data-dispatch-claim="' + esc(dispatchId) + '">领酬劳</button>'
-          : '<button class="lot-link" type="button" data-go-garage>去车库</button>';
+          : '<button class="lot-link" type="button" data-dispatch-details="' + esc(c.id) + '">详情</button>';
         return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
           '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
           ' <span class="badge dispatched">' + (ready ? '待领酬劳' : '派遣中') + '</span></b>' +
@@ -1241,6 +1241,7 @@ export function createParkingUi({
         selectSceneSlot(sceneSlot.dataset.sceneSlot!);
     } },
     { selector: '[data-car-details]', run: (detail: HTMLButtonElement) => {
+        document.querySelector('#lot-effects-banner details.lot-effects-fold')?.removeAttribute('open');
         const slot = view().slots.find(s => s.car?.id === detail.dataset.carDetails!);
         if (slot) openVehicleDetails(slot);
     } },

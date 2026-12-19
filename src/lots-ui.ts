@@ -79,6 +79,7 @@ export function createLotsUi({
 
   function openParkingLot(ownerId: string) {
     document.querySelector('#hotspot-banner details.hotspot-fold')?.removeAttribute('open');
+    document.querySelector('#lot-effects-banner details.lot-effects-fold')?.removeAttribute('open');
     const animateThumbnail = state.currentTab === 'home' && !$('#friend-carousel').classList.contains('hidden') &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches;
     state.activeLotOwnerId = ownerId;
@@ -291,7 +292,7 @@ export function createLotsUi({
     const el = document.getElementById('lot-effects-banner');
     if (!el) return;
     const now = Date.now();
-    const items: string[] = [];
+    const entries: Array<{ cls: string; shortLabel: string; title: string; desc: string; carId: string }> = [];
     for (const slot of shown) {
       const car = slot.car;
       if (!car || car.playerId === lotOwnerId) continue;
@@ -301,28 +302,69 @@ export function createLotsUi({
       if (modelId === 'sp06') {
         const active = isStinkActive(car.parkedAt || 0, now);
         const leftMin = Math.max(1, Math.ceil((20 * MINUTE_MS - parkedMs) / MINUTE_MS));
-        items.push('<button type="button" class="lot-effect-chip ' + (active ? 'is-prank' : 'is-pending') + '" data-car-details="' + esc(car.id) + '">' +
-          '<b>🗑️ ' + slotTag + ' 臭气熏天' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）') + '</b>' +
-          '<span>本院其他外来车可报/大肥鱼/雷达提前 30m，挨罚 +15% 洗车费</span></button>');
+        entries.push({
+          cls: active ? 'is-prank' : 'is-pending',
+          shortLabel: '🗑️ 臭气熏天',
+          title: '🗑️ ' + slotTag + ' 臭气熏天' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）'),
+          desc: '本院其他外来车可报/大肥鱼/雷达提前 30m，挨罚 +15% 洗车费',
+          carId: car.id
+        });
       } else if (modelId === 'sp03') {
         const active = isNoiseTaxActive(car.parkedAt || 0, now);
         const leftMin = Math.max(1, Math.ceil((30 * MINUTE_MS - parkedMs) / MINUTE_MS));
-        items.push('<button type="button" class="lot-effect-chip ' + (active ? 'is-prank' : 'is-pending') + '" data-car-details="' + esc(car.id) + '">' +
-          '<b>🔊 ' + slotTag + ' 凤凰传奇外放' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）') + '</b>' +
-          '<span>贴该车分成降至 65%/10%，本位贴条冷却延至 5 分钟</span></button>');
+        entries.push({
+          cls: active ? 'is-prank' : 'is-pending',
+          shortLabel: '🔊 广场舞噪音',
+          title: '🔊 ' + slotTag + ' 凤凰传奇外放' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）'),
+          desc: '贴该车分成降至 65%/10%，本位贴条冷却延至 5 分钟',
+          carId: car.id
+        });
       } else if (modelId === 'sp04') {
-        items.push('<button type="button" class="lot-effect-chip is-social" data-car-details="' + esc(car.id) + '">' +
-          '<b>🍬 ' + slotTag + ' 顺手蹭喜糖</b>' +
-          '<span>同院邻居停满 15m 助其收益 +8%/辆，被贴条时向同院邻居均分喜糖</span></button>');
+        entries.push({
+          cls: 'is-social',
+          shortLabel: '🍬 顺手蹭喜糖',
+          title: '🍬 ' + slotTag + ' 顺手蹭喜糖',
+          desc: '同院邻居停满 15m 助其收益 +8%/辆，被贴条时向同院邻居均分喜糖',
+          carId: car.id
+        });
       } else if (modelId === 'sp_xmas') {
         const ready = parkedMs >= 240 * MINUTE_MS;
-        items.push('<button type="button" class="lot-effect-chip is-social" data-car-details="' + esc(car.id) + '">' +
-          '<b>🛷 ' + slotTag + ' 烟囱空投' + (ready ? '（已达 4h）' : '') + '</b>' +
-          '<span>停满 4h 安全回库将给车位主空投 5%（上限 3,000）圣诞袜小礼</span></button>');
+        entries.push({
+          cls: 'is-social',
+          shortLabel: '🛷 烟囱空投',
+          title: '🛷 ' + slotTag + ' 烟囱空投' + (ready ? '（已达 4h）' : ''),
+          desc: '停满 4h 安全回库将给车位主空投 5%（上限 3,000）圣诞袜小礼',
+          carId: car.id
+        });
       }
     }
-    el.innerHTML = items.join('');
-    el.classList.toggle('hidden', items.length === 0);
+    if (!entries.length) {
+      el.innerHTML = '';
+      el.classList.add('hidden');
+      return;
+    }
+    const chipsHtml = entries.map(e =>
+      '<button type="button" class="lot-effect-chip ' + e.cls + '" data-car-details="' + esc(e.carId) + '">' +
+      '<b>' + esc(e.title) + '</b><span>' + esc(e.desc) + '</span></button>'
+    ).join('');
+    if (isMobileUi()) {
+      const summaryLabel = entries.length === 1
+        ? esc(entries[0].shortLabel)
+        : '✨ 车场特效 · ' + entries.length + ' 项';
+      el.innerHTML = '<details class="lot-effects-fold">' +
+        '<summary class="lot-effects-trigger">' +
+          '<span>' + summaryLabel + '</span>' +
+          '<span class="hotspot-fold-arrow" aria-hidden="true">▾</span>' +
+        '</summary>' +
+        '<div class="lot-effects-panel">' +
+          '<div class="hotspot-fold-sub">当前院内特殊车影响 · 点击查看车辆详情</div>' +
+          '<div class="lot-effects-panel-list">' + chipsHtml + '</div>' +
+        '</div>' +
+      '</details>';
+    } else {
+      el.innerHTML = chipsHtml;
+    }
+    el.classList.remove('hidden');
   }
 
   function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {

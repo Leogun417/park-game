@@ -88,8 +88,8 @@ export function renderMarketCars({
         : '';
       if (!isMobileUi()) {
         cards.push('<div class="card car-market-card is-special-car">' + carImg(m, 'car-thumb big') +
-          '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) +
-          '<span class="badge hot">✨特殊车辆</span></div>' +
+          '<div class="title special-card-title"><span class="car-name">' + esc(m.name) + '</span>' +
+          '<span class="special-title-badges">' + modelStyleBadge(m) + '<span class="badge hot">✨特殊车辆</span></span></div>' +
           skillBox +
           '<div class="style-chips-row style-' + esc(m.style || 'B') + '">' + styleChips(m.style) + '</div>' +
           '<div class="stat-line"><span>定档参考 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
@@ -105,11 +105,10 @@ export function renderMarketCars({
         '<div class="car-market-top">' +
           carImg(m, 'car-thumb row-thumb') +
           '<div class="car-market-head">' +
-            '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) +
-            '<span class="badge hot">✨特殊车辆</span></div>' +
+            '<div class="title special-card-title"><span class="car-name">' + esc(m.name) + '</span></div>' +
             '<div class="car-market-price-row">' +
-              '<span class="badge hot">不可购买</span>' +
-              '<span class="badge">' + esc(sourceNote) + '</span>' +
+              modelStyleBadge(m) +
+              '<span class="badge hot">✨特殊 · 不可购买</span>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -117,8 +116,8 @@ export function renderMarketCars({
         '<div class="style-chips-row style-' + esc(m.style || 'B') + '">' + styleChips(m.style) + '</div>' +
         '<div class="car-market-foot">' +
           '<div class="car-market-metrics">' +
-            '<div class="sub">当前定档参考：8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b> · 时薪 <b>' + rStart.toLocaleString('zh-CN') + ' → ' + rEnd.toLocaleString('zh-CN') + '</b></div>' +
-            '<div class="sub">8h 罚金 <b>' + (m.fine8h || 0).toLocaleString('zh-CN') + '</b>（' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%）· 按最强永久车 1.15× 浮动</div>' +
+            '<div class="sub">参考 8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b> · 时薪 <b>' + rStart.toLocaleString('zh-CN') + ' → ' + rEnd.toLocaleString('zh-CN') + '</b></div>' +
+            '<div class="sub">8h 罚金 <b>' + (m.fine8h || 0).toLocaleString('zh-CN') + '</b>（' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%）· ' + esc(sourceNote) + '</div>' +
           '</div>' +
         '</div></div>');
     }

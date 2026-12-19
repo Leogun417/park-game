@@ -1,7 +1,7 @@
 import { valetTime } from './shared/valet.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg, type VehicleModel } from './parking-scene.js';
 import { pokedexProgress } from './shared/economy.js';
-import { DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS, DISPATCH_TIERS, dispatchQuote } from './shared/dispatch.js';
+import { DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS, DISPATCH_TIERS, dispatchMissionById, dispatchQuote } from './shared/dispatch.js';
 import type { ActiveEventPayload, DispatchState } from './game-api.js';
 
 export interface CarModel extends VehicleModel {
@@ -298,9 +298,10 @@ export function renderGarageView({
         (carDispatchedToday ? '💼 今日已派' : '💼 派去干活') + '</button>'
       : '';
     const primaryAct = isDispatched && c.dispatch
-      ? (dspReady
-        ? '<button type="button" class="btn primary" data-dispatch-claim="' + esc(c.dispatch.id) + '">🎁 领取酬劳</button>'
-        : '<button type="button" class="btn danger" data-dispatch-cancel="' + esc(c.dispatch.id) + '">提前召回</button>')
+      ? '<button type="button" class="btn" data-dispatch-details="' + esc(c.id) + '">查看详情</button>' +
+        (dspReady
+          ? '<button type="button" class="btn primary" data-dispatch-claim="' + esc(c.dispatch.id) + '">🎁 领取酬劳</button>'
+          : '<button type="button" class="btn danger" data-dispatch-cancel="' + esc(c.dispatch.id) + '">提前召回</button>')
       : '<button class="btn" ' +
         (c.status === 'IDLE' ? 'data-park-car' : 'data-car-details') + '="' + esc(c.id) + '">' +
         (c.status === 'IDLE' ? '去停车' : '查看详情') + '</button>';
@@ -311,10 +312,11 @@ export function renderGarageView({
     const skillBox = c.model.skill
       ? '<div class="special-skill-box"><b>' + esc(c.model.skill.icon) + ' 特殊技能 · ' + esc(c.model.skill.name) + '</b><div class="sub">' + esc(c.model.skill.summary) + '</div></div>'
       : '';
-    html += '<div class="card' + (c.model.special ? ' is-special-car' : '') + '"><div class="title">' + carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
-      modelStyleBadge(c.model) + (c.model.special ? '<span class="badge hot">✨限定</span>' : '') + tempCarBadge(c) +
-      (full ? '<span class="badge warn">已满载·快回库</span>' : '') +
-      statusBadge + '</div>' +
+    const titleBadges = modelStyleBadge(c.model) + (c.model.special ? '<span class="badge hot">✨限定</span>' : '') + tempCarBadge(c) +
+      (full ? '<span class="badge warn">已满载·快回库</span>' : '') + statusBadge;
+    html += '<div class="card' + (c.model.special ? ' is-special-car' : '') + '"><div class="title' + (c.model.special ? ' special-card-title' : '') + '">' +
+      carImg(c.model, 'car-thumb sm') + '<span class="car-name">' + esc(c.model.name) + '</span>' +
+      (c.model.special ? '<span class="special-title-badges">' + titleBadges + '</span>' : titleBadges) + '</div>' +
       skillBox +
       (isDispatched && c.dispatch ? '<div class="sub">💼 ' + (dspReady ? '副业已收工，请领取酬劳' : '外出副业中，约 ' + formatDispatchLeft(c.dispatch.endsAt - Date.now()) + ' 后收工') + '</div>' : '') +
       (c.driftUntil && c.driftUntil > Date.now() ? '<div class="sub">甩尾免疫剩余 ' + Math.ceil((c.driftUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
@@ -398,6 +400,59 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
     '<p>今日剩余派遣次数：<b>' + rem + ' / ' + limit + '</b>（进行中 ' + activeCount + '/' + maxConc + ' 辆 · 每车每日限 1 次）</p>' +
     '<p class="sub">派遣期间车辆不可停车或卖出；副业收益低于停车主业，多留不同档位闲车可解锁最高 5 车齐发。</p></div></section>' +
     '<div class="dispatch-mission-list">' + items + '</div>';
+}
+
+function formatClock(ts: number): string {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+export function renderDispatchDetailModal(
+  car: OwnedCar,
+  dispatch: DispatchState | null | undefined,
+  modelStyleBadge: (model: CarModel) => string
+): string {
+  const now = Date.now();
+  const entry = dispatch?.active?.find(d => d.carId === car.id);
+  const missionId = entry?.missionId || car.dispatch?.missionId || '';
+  const missionList = (dispatch?.missions?.length ? dispatch.missions : DISPATCH_MISSIONS) as typeof DISPATCH_MISSIONS;
+  const mission = dispatchMissionById(missionId, missionList);
+  const missionIcon = entry?.missionIcon || mission?.icon || '💼';
+  const missionName = entry?.missionName || mission?.name || '副业派遣';
+  const startedAt = entry?.startedAt || 0;
+  const endsAt = entry?.endsAt || car.dispatch?.endsAt || 0;
+  const ready = Boolean(entry?.ready || (endsAt > 0 && endsAt <= now));
+  const leftMs = Math.max(0, endsAt - now);
+  const expectedCoins = entry?.expectedCoins || car.dispatch?.rewardCoins || 0;
+  const bonusPct = entry?.bonusChance ? Math.round(entry.bonusChance * 100) : 0;
+  const bonusLabel = entry?.bonusLabel || mission?.bonusLabel || '稳定现金流（无额外掉落）';
+  const dispatchId = entry?.id || car.dispatch?.id || '';
+  const tier = car.model.tier || 1;
+  const skillBox = car.model.skill
+    ? '<div class="special-skill-box detail-skill-box"><b>' + esc(car.model.skill.icon) + ' 特殊技能 · ' + esc(car.model.skill.name) + '</b><div class="sub">' + esc(car.model.skill.summary) + '</div></div>'
+    : '';
+  const footer = ready && dispatchId
+    ? '<footer class="parking-dialog-footer"><p>任务已完工，立即领取保底酬劳与随机额外奖励！</p>' +
+      '<button type="button" class="dialog-action" data-dispatch-claim="' + esc(dispatchId) + '">🎁 领取酬劳</button></footer>'
+    : dispatchId
+      ? '<footer class="parking-dialog-footer"><p>提前召回 0 奖励且不退当日次数</p>' +
+        '<button type="button" class="dialog-action danger" data-dispatch-cancel="' + esc(dispatchId) + '">提前召回</button></footer>'
+      : '';
+  return '<section class="vehicle-hero">' + carImg(car.model, 'vehicle-hero-art', true) +
+    '<div><h3>' + esc(car.model.name) + ' ' + modelStyleBadge(car.model) +
+    ' <span class="badge">T' + tier + '</span> <span class="badge dispatched">' + (ready ? '待领酬劳' : '派遣中') + '</span></h3>' +
+    '<p>' + esc(missionIcon) + ' 正在执行：<b>' + esc(missionName) + '</b></p>' +
+    '<p>' + (startedAt ? '出发 ' + formatClock(startedAt) + ' · ' : '') + '预计收工 ' + formatClock(endsAt) + '</p></div></section>' +
+    skillBox +
+    '<dl class="vehicle-metrics">' +
+    '<div class="metric-earned"><dt>预计保底酬劳</dt><dd>+' + expectedCoins.toLocaleString('zh-CN') + ' <small>金币</small></dd></div>' +
+    '<div class="' + (ready ? 'metric-warn' : '') + '"><dt>任务进度</dt><dd>' + (ready ? '已收工' : formatDispatchLeft(leftMs)) + ' <small>' + (ready ? '可领奖' : '后收工') + '</small></dd></div>' +
+    '<div><dt>额外掉落概率</dt><dd>' + (bonusPct > 0 ? bonusPct + '%' : '无') + ' <small>' + (bonusPct > 0 ? '惊喜奖励' : '纯金币') + '</small></dd></div></dl>' +
+    '<div class="dispatch-mission">' +
+    (mission?.flavor ? '<p class="dispatch-flavor">' + esc(mission.flavor) + '</p>' : '') +
+    '<div class="dispatch-reward-line"><span>🎁 <b>额外奖励说明</b>：' + esc(bonusLabel) + '</span>' +
+    '<span>📌 派遣期间不占出车名额，但不可停放或二手卖出。</span></div></div>' +
+    footer;
 }
 
 export function renderDispatchGuideModal(dispatch?: DispatchState | null, cars: readonly OwnedCar[] = []): string {
