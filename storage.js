@@ -453,12 +453,12 @@ function openStore(dir) {
         }
       }
       if (version >= 10) {
+        upgradeSpecialCars(version);
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
         upgradeDispatches(version);
-        upgradeSpecialCars(version);
         connection.exec('PRAGMA user_version = 17');
         return;
       }
@@ -473,12 +473,12 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
+        upgradeSpecialCars(version);
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
         upgradeDispatches(version);
-        upgradeSpecialCars(version);
         connection.exec('PRAGMA user_version = 17');
         return;
       }
@@ -541,12 +541,12 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
+      upgradeSpecialCars(version);
       upgradeParking();
       upgradeWechat(version);
       upgradeEconomyIndex(version);
       upgradePlayerStats(version);
       upgradeDispatches(version);
-      upgradeSpecialCars(version);
       connection.exec('PRAGMA user_version = 17');
     });
     return db;
