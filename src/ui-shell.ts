@@ -164,9 +164,16 @@ export function createUiShell(
       const income = state.cars.reduce((sum, c) => sum + (c.status === 'PARKED' ? c.accruedCoin : 0), 0);
       stripIncome.textContent = income.toLocaleString('zh-CN');
     }
-    // 未读提醒点：有新公告未读时，公告圆钮亮金点（关闭公告后由 closeModal 重算）
+    // 未读提醒点：有新公告或置顶大活动未读时亮金点（关闭公告后由 closeModal 重算）
     const bell = document.getElementById('btn-announcement');
     if (bell) bell.classList.toggle('has-dot', Boolean(state.announcementState?.shouldShow));
+    const eventPill = document.getElementById('btn-featured-event');
+    if (eventPill) {
+      const feat = state.announcementState?.featured;
+      eventPill.classList.toggle('hidden', !feat);
+      eventPill.classList.toggle('has-dot', Boolean(state.announcementState?.featuredShouldShow));
+      if (feat) eventPill.textContent = feat.featuredLabel || ('v' + feat.version + ' 活动');
+    }
     if (lastCoins !== null && state.me.coins !== lastCoins) spawnCoinFloat(state.me.coins - lastCoins);
     lastCoins = state.me.coins;
   }

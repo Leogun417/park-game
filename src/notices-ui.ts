@@ -12,13 +12,36 @@ export function createNoticesUi({
     try { await api('/api/me/seen', { method: 'POST', body: {} }); } catch { /* ignore */ }
   }
 
-  async function markAnnouncementSeen(version: string) {
-    if (!version) return;
+  function syncAnnouncementBadges() {
+    const ann = state.announcementState;
+    const bell = document.getElementById('btn-announcement');
+    if (bell) bell.classList.toggle('has-dot', Boolean(ann?.shouldShow));
+    const pill = document.getElementById('btn-featured-event');
+    if (pill) {
+      const feat = ann?.featured;
+      pill.classList.toggle('hidden', !feat);
+      pill.classList.toggle('has-dot', Boolean(ann?.featuredShouldShow));
+      if (feat) pill.textContent = feat.featuredLabel || ('v' + feat.version + ' 活动');
+    }
+  }
+
+  async function markAnnouncementsSeen(versions: string[]) {
+    const unique = [...new Set(versions.filter(Boolean))];
+    if (!unique.length) return;
     try {
-      await api('/api/announcement/seen', { method: 'POST', body: { version } });
-      if (state.announcementState) {
-        state.announcementState.seenVersion = version;
-        state.announcementState.shouldShow = false;
+      const res = await api('/api/announcement/seen', { method: 'POST', body: { versions: unique } }) as {
+        seenVersion?: string;
+        featuredSeenVersion?: string;
+      };
+      const ann = state.announcementState;
+      if (ann) {
+        if (res.seenVersion) ann.seenVersion = res.seenVersion;
+        if (res.featuredSeenVersion) ann.featuredSeenVersion = res.featuredSeenVersion;
+        if (ann.latest && unique.includes(ann.latest.version)) ann.latestShouldShow = false;
+        if (ann.featured && unique.includes(ann.featured.version)) ann.featuredShouldShow = false;
+        ann.shouldShow = Boolean(ann.latestShouldShow || ann.featuredShouldShow);
+        ann.initialTab = ann.featuredShouldShow ? 'featured' : 'latest';
+        syncAnnouncementBadges();
       }
     } catch { /* ignore */ }
   }
@@ -42,9 +65,39 @@ export function createNoticesUi({
     return summaryHtml + detailsHtml;
   }
 
-  function openAnnouncementModal(rel: Release | null, history: Release[] = [], options: { markSeenOnClose?: boolean; onAfterClose?: () => void } = {}) {
-    if (!rel) return;
-    const past = (history || []).filter(item => item.version !== rel.version);
+  function renderReleasePanel(rel: Release, isFeatured: boolean) {
+    return '<div class="release-meta">' +
+      '<span class="badge ' + (isFeatured ? 'featured' : 'hot') + '">' +
+      (isFeatured ? esc(rel.featuredLabel || '置顶活动') + ' · ' : '') + 'v' + esc(rel.version) + '</span>' +
+      (rel.date ? '<small>' + esc(rel.date) + '</small>' : '') +
+      (rel.subtitle ? '<span class="release-sub">' + esc(rel.subtitle) + '</span>' : '') + '</div>' +
+      (rel.notice ? '<p class="release-notice">' + esc(rel.notice) + '</p>' : '') +
+      renderReleaseSections(rel);
+  }
+
+  function openAnnouncementModal(
+    data: ApiResponses['/api/announcement'],
+    options: { initialTab?: 'featured' | 'latest'; markSeenOnClose?: boolean; onAfterClose?: () => void } = {}
+  ) {
+    const latest = data.latest;
+    const featured = data.featured && (!latest || data.featured.version !== latest.version) ? data.featured : null;
+    if (!latest && !featured) return;
+
+    const hasDualTabs = Boolean(featured && latest);
+    let activeTab: 'featured' | 'latest' = featured
+      ? (options.initialTab || data.initialTab || 'featured')
+      : 'latest';
+    if (activeTab === 'featured' && !featured) activeTab = 'latest';
+    if (activeTab === 'latest' && !latest) activeTab = 'featured';
+
+    const activeRel = (activeTab === 'featured' ? featured : latest) || latest || featured;
+    if (!activeRel) return;
+
+    const shownVersions = new Set<string>([
+      ...(latest ? [latest.version] : []),
+      ...(featured ? [featured.version] : [])
+    ]);
+    const past = (data.history || []).filter(item => !shownVersions.has(item.version));
     const historyHtml = past.length
       ? '<details class="release-history"><summary>往期更新记录（' + past.length + '）</summary>' +
         past.map(item =>
@@ -52,17 +105,61 @@ export function createNoticesUi({
           ' <small>' + esc(item.date || '') + '</small></h4>' + renderReleaseSections(item) + '</div>'
         ).join('') + '</details>'
       : '';
+
+    const tabsHtml = hasDualTabs && featured && latest
+      ? '<div class="release-tabs" role="tablist">' +
+        '<button type="button" role="tab" class="release-tab is-featured' +
+        (activeTab === 'featured' ? ' active' : '') + (data.featuredShouldShow ? ' has-dot' : '') +
+        '" data-rel-tab="featured" aria-selected="' + (activeTab === 'featured') + '">' +
+        esc(featured.featuredLabel || ('v' + featured.version + ' 活动')) + '</button>' +
+        '<button type="button" role="tab" class="release-tab' +
+        (activeTab === 'latest' ? ' active' : '') + (data.latestShouldShow ? ' has-dot' : '') +
+        '" data-rel-tab="latest" aria-selected="' + (activeTab === 'latest') + '">' +
+        '最新更新 v' + esc(latest.version) + '</button></div>'
+      : '';
+
     const body =
-      '<div class="release-meta"><span class="badge hot">v' + esc(rel.version) + '</span>' +
-      (rel.date ? '<small>' + esc(rel.date) + '</small>' : '') +
-      (rel.subtitle ? '<span class="release-sub">' + esc(rel.subtitle) + '</span>' : '') + '</div>' +
-      (rel.notice ? '<p class="release-notice">' + esc(rel.notice) + '</p>' : '') +
-      '<div class="release-body">' + renderReleaseSections(rel) + historyHtml + '</div>' +
+      tabsHtml +
+      '<div class="release-body" id="release-body">' +
+      '<div id="release-active-content">' + renderReleasePanel(activeRel, activeTab === 'featured') + '</div>' +
+      historyHtml + '</div>' +
       '<footer class="parking-dialog-footer"><p>随时可点击顶部「📢」或在「设置」中再次查看</p>' +
       '<button type="button" class="dialog-action" id="announcement-ack">我知道了</button></footer>';
-    openModal(rel.title || '更新公告', body);
+
+    openModal(activeRel.title || '更新公告', body);
+
+    const viewedVersions = new Set<string>([activeRel.version]);
+    if (hasDualTabs && featured && latest) {
+      document.querySelectorAll<HTMLButtonElement>('[data-rel-tab]').forEach(btn => {
+        btn.onclick = () => {
+          const nextTab = btn.dataset.relTab === 'featured' ? 'featured' : 'latest';
+          if (nextTab === activeTab) return;
+          activeTab = nextTab;
+          const nextRel = nextTab === 'featured' ? featured : latest;
+          viewedVersions.add(nextRel.version);
+          document.querySelectorAll<HTMLButtonElement>('[data-rel-tab]').forEach(b => {
+            const selected = b.dataset.relTab === nextTab;
+            b.classList.toggle('active', selected);
+            b.setAttribute('aria-selected', String(selected));
+          });
+          const titleEl = document.getElementById('modal-title');
+          if (titleEl) titleEl.textContent = nextRel.title || '更新公告';
+          const contentEl = document.getElementById('release-active-content');
+          if (contentEl) contentEl.innerHTML = renderReleasePanel(nextRel, nextTab === 'featured');
+          const scrollEl = document.getElementById('release-body');
+          if (scrollEl) scrollEl.scrollTop = 0;
+        };
+      });
+    }
+
     state.modalCloseHook = () => {
-      if (options.markSeenOnClose) markAnnouncementSeen(rel.version);
+      if (options.markSeenOnClose) {
+        const toMark = [...viewedVersions].filter(v =>
+          (latest && v === latest.version && data.latestShouldShow) ||
+          (featured && v === featured.version && data.featuredShouldShow)
+        );
+        if (toMark.length) markAnnouncementsSeen(toMark);
+      }
       if (options.onAfterClose) options.onAfterClose();
     };
     $('#announcement-ack').onclick = closeModal;
@@ -78,9 +175,11 @@ export function createNoticesUi({
     try {
       const d = await api('/api/announcement');
       state.announcementState = d;
+      syncAnnouncementBadges();
       if (state.currentTab === 'settings') renderSettings();
-      if (d.shouldShow && d.latest) {
-        openAnnouncementModal(d.latest, d.history || [], {
+      if (d.shouldShow && (d.featured || d.latest)) {
+        openAnnouncementModal(d, {
+          initialTab: d.initialTab,
           markSeenOnClose: true,
           onAfterClose: () => checkBriefing()
         });
@@ -197,8 +296,25 @@ export function createNoticesUi({
         try {
           const d = state.announcementState || await api('/api/announcement');
           state.announcementState = d;
-          if (!d.latest) return toast('暂无更新公告');
-          openAnnouncementModal(d.latest, d.history || [], { markSeenOnClose: d.shouldShow });
+          syncAnnouncementBadges();
+          if (!d.latest && !d.featured) return toast('暂无更新公告');
+          openAnnouncementModal(d, {
+            initialTab: d.initialTab,
+            markSeenOnClose: d.shouldShow
+          });
+        } catch (err) { toast(errorMessage(err), true); }
+
+    } },
+    { selector: '#btn-featured-event', run: async () => {
+        try {
+          const d = state.announcementState || await api('/api/announcement');
+          state.announcementState = d;
+          syncAnnouncementBadges();
+          if (!d.featured && !d.latest) return toast('暂无活动公告');
+          openAnnouncementModal(d, {
+            initialTab: d.featured ? 'featured' : 'latest',
+            markSeenOnClose: d.shouldShow
+          });
         } catch (err) { toast(errorMessage(err), true); }
 
     } },

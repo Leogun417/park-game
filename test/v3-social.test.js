@@ -219,9 +219,11 @@ test('版本更新公告：首次上线提示、已读后不再弹出、发新�
   await request('announcement/seen', a.token, { version: '99.99.99' }, 400);
 
   // 标记已读后，再次查询 shouldShow = false（且不影响其他玩家 B）
-  const ack = await request('announcement/seen', a.token, { version: first.latest.version });
+  const toAck = [first.latest.version, ...(first.featured ? [first.featured.version] : [])];
+  const ack = await request('announcement/seen', a.token, { versions: toAck });
   assert.equal(ack.seenVersion, first.latest.version);
   const secondA = await request('announcement', a.token);
+  assert.equal(secondA.latestShouldShow, false);
   assert.equal(secondA.shouldShow, false);
   assert.equal(secondA.seenVersion, first.latest.version);
 

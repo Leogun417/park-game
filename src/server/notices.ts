@@ -59,17 +59,46 @@ export function createNotices(services: Pick<GameServices,
   const noticeKey = (rel: { version: string; revision?: number }) =>
     (rel.revision ?? 1) > 1 ? rel.version + '#' + rel.revision : rel.version;
   const versionOfKey = (key: string) => key.split('#')[0];
+  const isFeaturedActive = (rel: { featured?: boolean; pinUntil?: string }, now: number) => {
+    if (!rel.featured) return false;
+    if (!rel.pinUntil) return true;
+    const until = Date.parse(rel.pinUntil);
+    return Number.isFinite(until) ? now <= until : true;
+  };
+  const currentReleases = (now: number) => {
+    const latest = RELEASES[0] || null;
+    const featuredCandidate = RELEASES.find(r => isFeaturedActive(r, now)) || null;
+    const featured = featuredCandidate && (!latest || featuredCandidate.version !== latest.version)
+      ? featuredCandidate
+      : null;
+    return { latest, featured };
+  };
 
   function announcement(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
-    const latest = RELEASES[0] || null;
-    const seenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
+    const { latest, featured } = currentReleases(Date.now());
+    const releaseSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
+    const featuredSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'featuredSeen:' + player.id)?.value || '';
+    const latestShouldShow = Boolean(latest && releaseSeenKey !== noticeKey(latest));
+    // 兼容历史已读：若玩家在旧版机制下已通过 releaseSeen 看过该大版本同 revision，不再重复打扰。
+    const featuredShouldShow = Boolean(
+      featured &&
+      featuredSeenKey !== noticeKey(featured) &&
+      releaseSeenKey !== noticeKey(featured)
+    );
+    const shouldShow = latestShouldShow || featuredShouldShow;
+    const initialTab: 'featured' | 'latest' = featuredShouldShow ? 'featured' : 'latest';
     return ok(res, {
       latest,
+      featured,
       history: RELEASES,
-      seenVersion: versionOfKey(seenKey),
-      shouldShow: Boolean(latest && seenKey !== noticeKey(latest))
+      seenVersion: versionOfKey(releaseSeenKey),
+      featuredSeenVersion: versionOfKey(featuredSeenKey),
+      latestShouldShow,
+      featuredShouldShow,
+      shouldShow,
+      initialTab
     });
   }
 
@@ -77,13 +106,41 @@ export function createNotices(services: Pick<GameServices,
     const player = requireUser(req, url, res);
     if (!player) return;
     const b = await readBody(req);
-    const reqVersion = String(b.version || RELEASES[0]?.version || '').trim();
-    const rel = RELEASES.find(r => r.version === reqVersion);
-    if (!reqVersion || !rel) {
+    const rawList: string[] = Array.isArray(b.versions)
+      ? b.versions.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+      : [];
+    if (!rawList.length) {
+      const single = String(b.version || RELEASES[0]?.version || '').trim();
+      if (single) rawList.push(single);
+    }
+    const targets = rawList.map(v => RELEASES.find(r => r.version === v));
+    if (!rawList.length || targets.some(r => !r)) {
       return fail(res, 400, '公告版本号无效');
     }
-    db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, noticeKey(rel));
-    return ok(res, { seenVersion: reqVersion });
+    const { latest, featured } = currentReleases(Date.now());
+    let releaseSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
+    let featuredSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'featuredSeen:' + player.id)?.value || '';
+    const markedVersions: string[] = [];
+    for (const rel of targets) {
+      if (!rel) continue;
+      const key = noticeKey(rel);
+      const isFeatured = Boolean(featured && rel.version === featured.version);
+      const isLatest = Boolean(latest && rel.version === latest.version);
+      if (isFeatured) {
+        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'featuredSeen:' + player.id, key);
+        featuredSeenKey = key;
+      }
+      if (isLatest || !isFeatured) {
+        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, key);
+        releaseSeenKey = key;
+      }
+      if (!markedVersions.includes(rel.version)) markedVersions.push(rel.version);
+    }
+    return ok(res, {
+      seenVersion: versionOfKey(releaseSeenKey),
+      featuredSeenVersion: versionOfKey(featuredSeenKey),
+      versions: markedVersions
+    });
   }
 
   return { briefing, meSeen, announcement, announcementSeen };

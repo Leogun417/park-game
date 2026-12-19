@@ -126,6 +126,12 @@ export interface Release {
   /** 同一版本号的第几次发布。>1 时会让已读过旧文案的玩家重新看到公告。 */
   revision?: number;
   date?: string;
+  /** 标记为大版本 / 重要活动公告；在 pinUntil 有效期内会优先展示并独立记录已读。 */
+  featured?: boolean;
+  /** 置顶有效期截止时间（ISO 字符串，含时区，如 '2026-12-25T23:59:59+08:00'）。过期后自动退回往期记录。 */
+  pinUntil?: string;
+  /** 置顶 Tab 与常驻胶囊上的简短标签，如 '🎄 圣诞狂欢局'。 */
+  featuredLabel?: string;
   title: string;
   subtitle?: string;
   /** 公告顶部的一行提示，例如「本次仅修订文案」。 */
@@ -234,7 +240,17 @@ export interface ApiResponses {
   '/api/admin/overview': AdminOverview;
   '/api/admin/invites': { codes: string[] };
   '/api/admin/players/batch': { count: number; giftedCount?: number; renewedCount?: number; expiresAt?: number; modelName?: string; oldUsername?: string; username?: string };
-  '/api/announcement': { latest: Release | null; history: Release[]; seenVersion: string; shouldShow: boolean };
+  '/api/announcement': {
+    latest: Release | null;
+    featured: Release | null;
+    history: Release[];
+    seenVersion: string;
+    featuredSeenVersion: string;
+    latestShouldShow: boolean;
+    featuredShouldShow: boolean;
+    shouldShow: boolean;
+    initialTab: 'featured' | 'latest';
+  };
   '/api/briefing': {
     hasUpdates: boolean;
     tickets: BriefingFine[];

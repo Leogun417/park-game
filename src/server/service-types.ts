@@ -159,7 +159,13 @@ export interface GameServices {
   };
   streams: Map<Response, { playerId: string }>;
   getAdminPin(): string;
-  RELEASES: ReadonlyArray<{ version: string }>;
+  RELEASES: ReadonlyArray<{
+    version: string;
+    revision?: number;
+    featured?: boolean;
+    pinUntil?: string;
+    featuredLabel?: string;
+  }>;
   /** 微信测试号通道配置（来自 WXP_* 环境变量，详见 src/server/wechat.ts 头注释） */
   wxCallbackToken?: string;
   wxAppId?: string;

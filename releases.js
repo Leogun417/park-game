@@ -45,6 +45,9 @@ const RELEASES = [
     version: '4.7.0',
     revision: 2,
     date: '2026-12-19',
+    featured: true,
+    pinUntil: '2026-12-25T23:59:59+08:00',
+    featuredLabel: '🎄 圣诞狂欢局',
     title: 'v4.7 圣诞狂欢局 & 10 款殿堂新车 & 闲车派遣与特殊限定车上线',
     subtitle: '雪景飘雪车场 · 圣诞限定涡轮雪橇与 6 款技能特殊车 · 10 款 T6～T7 新车 · 闲车多车齐发派遣',
     sections: [

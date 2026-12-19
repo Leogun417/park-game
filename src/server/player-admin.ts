@@ -171,6 +171,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
             db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
             db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
             db.run('DELETE FROM meta WHERE key = ?', 'releaseSeen:' + player.id);
+            db.run('DELETE FROM meta WHERE key = ?', 'featuredSeen:' + player.id);
             db.run('UPDATE feed SET actorId = NULL WHERE actorId = ?', player.id);
             db.run('UPDATE feed SET targetId = NULL WHERE targetId = ?', player.id);
             db.run('UPDATE invites SET usedBy = NULL WHERE usedBy = ?', player.id);
