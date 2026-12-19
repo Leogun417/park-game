@@ -22,7 +22,7 @@ const rich = (text: string) => esc(text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</
 
 interface ParkingUiOptions {
   view: () => {
-    token: string; me: GamePlayer | null; cars: GameCar[]; models: CarModel[]; slots: GameSlot[];
+    token: string; me: GamePlayer | null; cars: GameCar[]; models: CarModel[]; specialModels?: CarModel[]; slots: GameSlot[];
     ownerCars: Record<string, GameCar[]>; activeLotOwnerId: string; currentTab: string;
     lotCooldowns: Record<string, number>; reportCooldownUntil: number; shopState: ShopState;
     dispatchState?: DispatchState | null;
@@ -76,7 +76,7 @@ export function createParkingUi({
   }
 
   function renderHomeCars() {
-    const { cars, me, models, slots, ownerCars, activeLotOwnerId, dispatchState } = view();
+    const { cars, me, models, specialModels, slots, ownerCars, activeLotOwnerId, dispatchState } = view();
     if (!me) return;
     const lotOwnerId = activeLotOwnerId || me.id;
     const isMine = lotOwnerId === me.id;
@@ -268,16 +268,16 @@ export function createParkingUi({
       Number(b.parkedAtOwnerId === me.id) - Number(a.parkedAtOwnerId === me.id) ||
       (a.parkedAt || 0) - (b.parkedAt || 0));
 
-    const modelMap = new Map(models.map(m => [m.id, m]));
+    const modelMap = new Map([...models, ...(specialModels || [])].map(m => [m.id, m]));
     $('#home-cars').innerHTML = sortedHostCars.map(c => {
-      const carModel = c.model || modelMap.get(c.modelId) || models[0];
-      if (!carModel) return '';
       const parked = c.status === 'PARKED' && Boolean(c.parkedSlotId);
+      const hostTargetSlot = parked ? slots.find(s => s.id === c.parkedSlotId) : null;
+      const carModel = c.model || hostTargetSlot?.car?.model || modelMap.get(c.modelId) || models[0];
+      if (!carModel) return '';
       const parkedMs = parked && c.parkedAt ? Math.max(0, now - c.parkedAt) : 0;
       const shielded = Boolean(c.activeShield && c.activeShield.expiresAt > now);
       const isInMine = parked && c.parkedAtOwnerId === me.id;
       const isInSelf = parked && c.parkedAtOwnerId === lotOwnerId;
-      const hostTargetSlot = parked ? slots.find(s => s.id === c.parkedSlotId) : null;
       const isTargetPrime = Boolean(hostTargetSlot?.isPrime ?? hostTargetSlot?.index === PRIME_SLOT_INDEX);
       const targetMinMs = reportThresholds(carModel.style, isTargetPrime).minMinutes * MINUTE_MS;
       const canReport = Math.max(c.hiddenUntil || 0, c.driftUntil || 0) <= now && !hostTargetSlot?.car?.ticketPenalty?.report.immune && parked && !isInMine && !isInSelf && !shielded && parkedMs >= targetMinMs;
