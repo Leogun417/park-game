@@ -6083,6 +6083,11 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 /* 闲车副业派遣 */
 .dispatch-card { display: flex; flex-direction: column; gap: 8px; }
 .dispatch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dispatch-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dispatch-guide-wrap { display: flex; flex-direction: column; gap: 10px; }
+.dispatch-guide-rules { line-height: 1.55; }
+.dispatch-guide-h4 { margin: 4px 0 0; font-size: 13px; }
+.dispatch-tier-table tr.is-current-row td { background: rgba(59, 130, 246, 0.10); }
 .dispatch-active-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.22); flex-wrap: wrap; }
 .dispatch-active-acts { display: flex; gap: 8px; flex-shrink: 0; }
 .dispatch-hist { font-size: 12px; color: var(--muted, #6b7280); line-height: 1.5; }

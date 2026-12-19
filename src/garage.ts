@@ -1,7 +1,7 @@
 import { valetTime } from './shared/valet.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg, type VehicleModel } from './parking-scene.js';
 import { pokedexProgress } from './shared/economy.js';
-import { DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS, dispatchQuote } from './shared/dispatch.js';
+import { DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS, DISPATCH_TIERS, dispatchQuote } from './shared/dispatch.js';
 import type { ActiveEventPayload, DispatchState } from './game-api.js';
 
 export interface CarModel extends VehicleModel {
@@ -263,8 +263,9 @@ export function renderGarageView({
       : '<span class="badge idle">已满额</span>') + '</div>' +
     '<div class="card dispatch-card"><div class="dispatch-head"><strong>💼 闲车副业派遣' +
     (tierInfo ? ' <span class="badge parked">Lv.' + tierInfo.level + ' ' + esc(tierInfo.title) + '</span>' : '') + '</strong>' +
-    '<span class="badge ' + (dispatchRem > 0 ? 'parked' : 'idle') + '">今日剩余 ' + dispatchRem + ' / ' + dispatchLimit +
-    ' 次 · 进行中 ' + dispatchActive.length + ' / ' + dispatchMaxConc + ' 辆</span></div>' +
+    '<div class="dispatch-head-right"><span class="badge ' + (dispatchRem > 0 ? 'parked' : 'idle') + '">今日剩余 ' + dispatchRem + ' / ' + dispatchLimit +
+    ' 次 · 进行中 ' + dispatchActive.length + ' / ' + dispatchMaxConc + ' 辆</span>' +
+    '<button type="button" class="pokedex-view-btn" data-dispatch-guide>📋 派遣说明</button></div></div>' +
     tierNextHint + dispatchActiveHtml + dispatchHistHtml + '</div>' +
     '<div class="card pokedex-card"><div class="pokedex-head"><div><strong>车型图鉴</strong>' +
     (pokedex.current ? ' <span class="badge parked">🏅 ' + esc(pokedex.current.title) + '</span>' : '') + '</div>' +
@@ -397,6 +398,60 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
     '<p>今日剩余派遣次数：<b>' + rem + ' / ' + limit + '</b>（进行中 ' + activeCount + '/' + maxConc + ' 辆 · 每车每日限 1 次）</p>' +
     '<p class="sub">派遣期间车辆不可停车或卖出；副业收益低于停车主业，多留不同档位闲车可解锁最高 5 车齐发。</p></div></section>' +
     '<div class="dispatch-mission-list">' + items + '</div>';
+}
+
+export function renderDispatchGuideModal(dispatch?: DispatchState | null, cars: readonly OwnedCar[] = []): string {
+  const curLevel = dispatch?.tier?.level ?? 1;
+  const list = (dispatch?.missions?.length ? dispatch.missions : DISPATCH_MISSIONS) as typeof DISPATCH_MISSIONS;
+  const permCars = cars.filter(c => !c.expiresAt);
+  const usedByMission = dispatch?.usedTodayByMission || {};
+
+  const tierRows = DISPATCH_TIERS.map(t => {
+    const cond = t.minModels === 0
+      ? '默认开放'
+      : '实持 ≥' + t.minModels + ' 款不同永久车 · ≥' + t.minTiers + ' 档' + (t.minHighestTier > 0 ? '（含 T' + t.minHighestTier + '+）' : '');
+    const isCur = t.level === curLevel;
+    return '<tr class="' + (isCur ? 'is-current-row' : '') + '">' +
+      '<td><b>Lv.' + t.level + ' ' + esc(t.title) + '</b>' + (isCur ? ' <span class="badge parked">当前</span>' : '') + '</td>' +
+      '<td>' + esc(cond) + '</td>' +
+      '<td><b>' + t.maxConcurrent + ' 辆</b> / <b>' + t.dailyLimit + ' 次</b></td></tr>';
+  }).join('');
+
+  const missionCards = list.map(m => {
+    const eligibleCars = permCars.filter(c => (c.model.tier || 1) >= m.minTier);
+    let coinRangeText = '基准 8h 收益 × ' + Math.round(m.goldRatio * 100) + '%';
+    if (eligibleCars.length) {
+      const quotes = eligibleCars.map(c => dispatchQuote(m.id, c.model.price, c.model.tier || 1, list)!.rewardCoins);
+      const minC = Math.min(...quotes);
+      const maxC = Math.max(...quotes);
+      coinRangeText += '（当前车库约 +' + (minC === maxC ? minC.toLocaleString('zh-CN') : minC.toLocaleString('zh-CN') + '～' + maxC.toLocaleString('zh-CN')) + ' 金币）';
+    }
+    const quotaText = m.dailyLimit > 0
+      ? '每日限 ' + m.dailyLimit + ' 单' + (m.maxConcurrent > 1 ? '（可并发 ' + m.maxConcurrent + ' 辆）' : '') +
+        ' · 今日已用 ' + (usedByMission[m.id] || 0) + '/' + m.dailyLimit
+      : '不限次 / 可多车并发';
+    const chanceText = m.bonusBaseChance <= 0
+      ? m.bonusLabel
+      : m.bonusPerExtraTier > 0
+        ? Math.round(m.bonusBaseChance * 100) + '%～' + Math.round(m.bonusMaxChance * 100) + '%（每超 1 档 +' + Math.round(m.bonusPerExtraTier * 100) + '%）· ' + m.bonusLabel
+        : m.bonusLabel;
+    return '<div class="dispatch-mission">' +
+      '<div class="dispatch-mission-head"><strong>' + esc(m.icon) + ' ' + esc(m.name) + '</strong>' +
+      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · T' + m.minTier + '+</span></div>' +
+      '<p class="dispatch-flavor">' + esc(m.flavor) + '</p>' +
+      '<div class="dispatch-reward-line">' +
+      '<span>💰 <b>保底酬劳</b>：' + esc(coinRangeText) + '</span>' +
+      '<span>🎁 <b>额外掉落</b>：' + esc(chanceText) + '</span>' +
+      '<span>📌 <b>接单配额</b>：' + esc(quotaText) + '</span></div></div>';
+  }).join('');
+
+  return '<div class="dispatch-guide-wrap">' +
+    '<div class="sub dispatch-guide-rules">不占用同时出车名额；仅限车库空闲永久车参与（体验车禁派）；<b>每车每日限派 1 次</b>，提前召回 0 奖励且不退次数。道具背包满时按 50% 折现，已有体验车时重复掉落折现 20%。</div>' +
+    '<h4 class="dispatch-guide-h4">🏢 车行等级与多车齐发（按实时库存动态生效）</h4>' +
+    '<div class="style-table-wrap"><table class="style-table dispatch-tier-table"><thead><tr><th>等级</th><th>实持车库条件（不含体验车）</th><th>并发 / 日限</th></tr></thead><tbody>' +
+    tierRows + '</tbody></table></div>' +
+    '<h4 class="dispatch-guide-h4">📋 全部派遣项目与奖励明细</h4>' +
+    '<div class="dispatch-mission-list">' + missionCards + '</div></div>';
 }
 
 export function renderPokedexModal(models: readonly CarModel[], unlocked: ReadonlySet<string>, bonusPct: number): string {

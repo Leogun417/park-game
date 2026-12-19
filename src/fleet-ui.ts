@@ -1,6 +1,6 @@
 import { $, $$, errorMessage, setTabBadge } from './ui-dom.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg } from './parking-scene.js';
-import { renderDispatchModal, renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
+import { renderDispatchGuideModal, renderDispatchModal, renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
 import { renderMyItems, renderItemShop } from './item-shop.js';
 import { renderMarketCars } from './car-market.js';
 import { pokedexProgress } from './shared/economy.js';
@@ -175,6 +175,9 @@ export function createFleetUi({
             toast(errorMessage(err), true);
           }
         };
+    } },
+    { selector: '[data-dispatch-guide]', run: () => {
+        openModal('📋 闲车副业派遣说明', renderDispatchGuideModal(state.dispatchState, state.cars));
     } },
     { selector: '[data-dispatch-car]', run: (btn: HTMLButtonElement) => {
         const car = state.cars.find(c => c.id === btn.dataset.dispatchCar && c.status === 'IDLE');
