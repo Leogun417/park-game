@@ -3,7 +3,7 @@ import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fx
 import { isMobileUi } from './ui-dom.js';
 import { tempCarBadge, type CarModel } from './garage.js';
 import { dispatchMissionById } from './shared/dispatch.js';
-import { isNoiseTaxActive, isStinkActive, specialModsForCar } from './shared/special-cars.js';
+import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags, specialModsForCar } from './shared/special-cars.js';
 import type { createGameApi, DispatchState, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
 import type { ShopState } from './item-shop.js';
@@ -139,6 +139,12 @@ export function createParkingUi({
         '<span class="fleet-tempt-text">🚨 全部在停车已满 8h 封顶，快点「一键回库」落袋！</span></div>';
     }
     const activeDispatchByCar = new Map((dispatchState?.active || []).map(d => [d.carId, d]));
+    const dispatchedTodaySet = new Set(dispatchState?.dispatchedCarIdsToday || []);
+    const dispatchSlotsOpen = Boolean(
+      dispatchState &&
+      dispatchState.remainingToday > 0 &&
+      dispatchState.activeCount < dispatchState.maxConcurrent
+    );
     const myCarsListHtml = fleetTemptHtml + (cars.map(c => {
       const parked = c.status === 'PARKED';
       const dispatched = c.status === 'DISPATCHED';
@@ -172,12 +178,23 @@ export function createParkingUi({
           btnHtml + '</div>';
       }
       const stateText = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + ((c.slotIndex ?? 0) + 1) + ' 号位' : '待出发';
-      const action = parked ? 'data-car-details' : 'data-park-car';
       const temptChip = tip
         ? (tip.urgent
           ? '<span class="lot-car-tempt is-urgent">🚨 已满 8h · 建议回库</span>'
           : '<span class="lot-car-tempt">' + (tip.badge.startsWith('🏁') ? '🏁' : '🔥') + ' 再等' + tip.waitMinutes + 'm <b>+' + tip.deltaCoins.toLocaleString('zh-CN') + '</b></span>')
         : '';
+      const carUsedDispatch = dispatchedTodaySet.has(c.id);
+      const canQuickDispatch = !parked && !c.expiresAt && dispatchSlotsOpen && !carUsedDispatch;
+      const rightActs = parked
+        ? '<button class="lot-link" type="button" data-car-details="' + esc(c.id) + '">详情</button>'
+        : '<div class="lot-car-actions">' +
+            '<button class="lot-link" type="button" data-park-car="' + esc(c.id) + '">去停车</button>' +
+            (!c.expiresAt
+              ? '<button class="lot-link is-dispatch" type="button" data-dispatch-car="' + esc(c.id) + '"' +
+                (canQuickDispatch ? '' : ' disabled title="' + (carUsedDispatch ? '本车今日已派遣过' : '今日派遣次数或并发位已满') + '"') +
+                '>' + (carUsedDispatch ? '已派' : '派遣') + '</button>'
+              : '') +
+          '</div>';
       return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
         '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
         (full && !tip ? ' <span class="badge warn">已满载·快回库</span>' : '') + '</b><small>' + stateText + '</small>' +
@@ -186,8 +203,7 @@ export function createParkingUi({
         (c.hiddenUntil && c.hiddenUntil > nowForMine ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - nowForMine) + '</small>' : '') +
         (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
         temptChip + '</div>' +
-        '<button class="lot-link" type="button" ' + action + '="' + esc(c.id) + '">' +
-        (parked ? '详情' : '去停车') + '</button></div>';
+        rightActs + '</div>';
     }).join('') || '<p class="lot-empty">暂无车辆</p>');
 
     const myCarsCard = document.getElementById('my-cars-card');
@@ -274,8 +290,17 @@ export function createParkingUi({
       else if (canReport) badges.push('<span class="badge warn">可举报</span>');
       if (full) badges.push('<span class="badge warn">已满8h</span>');
 
+      const hostDispatchMission = dispatched && c.dispatch?.missionId
+        ? dispatchMissionById(c.dispatch.missionId, dispatchState?.missions as never)
+        : undefined;
+      const hostDispatchEnds = c.dispatch?.endsAt || 0;
+      const hostDispatchTime = hostDispatchEnds > now
+        ? ' · 约 ' + fmtDuration(hostDispatchEnds - now) + ' 后收工'
+        : hostDispatchEnds > 0 ? ' · 已收工' : '';
       const locText = dispatched
-        ? '外出副业派遣中'
+        ? (hostDispatchMission
+          ? esc(hostDispatchMission.icon) + ' ' + esc(hostDispatchMission.name) + hostDispatchTime
+          : '外出副业派遣中' + hostDispatchTime)
         : !parked
           ? '停在车库待出发'
           : isInMine
@@ -440,6 +465,9 @@ export function createParkingUi({
         else if (isPrime) parts.push('👑旺位' + PRIME_SLOT_MULTIPLIER + '×');
         if (revenge.has(ownerName)) parts.push('曾贴过我');
         parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
+        for (const fx of lotSpecialEffectTags(slots, s.ownerId)) {
+          parts.push(fx.shortTag);
+        }
       }
       const cd = cooldownSeconds(car, s);
       if (cd > 0) parts.push('冷却中 ' + fmtCooldownSec(cd));
@@ -754,7 +782,7 @@ export function createParkingUi({
     if (car.ticketPenalty?.insured) facts.push(['🧾', '投保中 · 罚单 **-60%**']);
     if (slot.ownerId !== car.playerId && car.model.id === 'sp06') {
       const stinkOn = isStinkActive(car.parkedAt || 0, now);
-      facts.push(['🗑️', stinkOn ? '臭气光环 **生效中**（全院他车 -30m / 洗车费 +15%）' : '臭气光环 **' + Math.max(1, Math.ceil((20 * MINUTE_MS - parkedMs) / MINUTE_MS)) + 'm 后生效**']);
+      facts.push(['🗑️', stinkOn ? '臭气 **生效中**（同院他车早 30m 被报 / 洗车费 +15%）' : '臭气光环 **' + Math.max(1, Math.ceil((20 * MINUTE_MS - parkedMs) / MINUTE_MS)) + 'm 后生效**']);
     }
     if (slot.ownerId !== car.playerId && car.model.id === 'sp03') {
       const noiseOn = isNoiseTaxActive(car.parkedAt || 0, now);

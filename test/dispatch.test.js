@@ -79,9 +79,13 @@ test('车辆派遣完整闭环：派车锁定、不可停车/卖出/早领、到
   assert.equal(started.state.remainingToday, 1);
   assert.equal(started.state.activeCount, 1);
 
-  // 派遣中车辆不可停车、不可卖出、不可重复派遣
+  // 派遣中车辆不可停车、不可卖出、不可重复派遣；且好友看到的 ownerCars 携带派遣任务信息
   const carsMid = await request('cars', a.token);
   assert.equal(carsMid.cars[0].status, 'DISPATCHED');
+  const slotsFromB = await request('slots', b.token);
+  const aCarSeenByB = slotsFromB.ownerCars[a.player.id].find(c => c.id === carA.id);
+  assert.equal(aCarSeenByB.status, 'DISPATCHED');
+  assert.equal(aCarSeenByB.dispatch.missionId, 'freight');
   await request('park', a.token, { carId: carA.id, slotId: slotsB[0].id }, 409);
   await request('cars/sell', a.token, { carId: carA.id }, 409);
   await request('dispatch/start', a.token, { carId: carA.id, missionId: 'freight' }, 409);

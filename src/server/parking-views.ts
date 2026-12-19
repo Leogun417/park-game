@@ -238,6 +238,11 @@ export function createParkingViews(services: Pick<GameServices,
       const lean = {
         id: row.id, playerId: row.playerId, modelId: row.modelId,
         status: row.parkedSlotId ? 'PARKED' : row.dispatchId ? 'DISPATCHED' : 'IDLE',
+        dispatch: row.dispatchId ? {
+          id: row.dispatchId,
+          missionId: row.dispatchMissionId || '',
+          endsAt: row.dispatchEndsAt || 0
+        } : null,
         driftUntil: row.driftUntil, hiddenUntil: row.hiddenUntil || 0, valetAt: row.valetAt, parkingId: row.parkingId, parkedSlotId: row.parkedSlotId || null,
         parkedAtOwnerId: row.parkedAtOwnerId || null,
         parkedAtOwner: row.parkedAtOwner || '',

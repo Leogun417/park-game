@@ -112,7 +112,7 @@ export const SPECIAL_MODEL_DEFS: readonly SpecialModelDef[] = [
       icon: '🗑️',
       name: '臭气熏天',
       category: 'prank',
-      summary: '停满 20 分钟生效（同院不叠加）：同车场其他外来车可举报、大肥鱼与雷达均提前 30 分钟（不低于 3h，不破护盾/保险免疫），挨罚加收 15% 洗车费（销毁进市政）。',
+      summary: '停满 20 分钟开始散发臭气：让同院其他好友的车更早被路人发现和举报（提前 30 分钟），被抓时多交 15% 洗车费。不影响自己，也不会破掉对方的护盾和违停险。',
       params: { activeAfterMinutes: 20, advanceMinutes: 30, washFeeRate: 0.15 }
     }
   },
@@ -199,4 +199,61 @@ export function isNoiseTaxActive(parkedAt: number, now: number): boolean {
 
 export function clampRadarMinutes(radarMinutes: number): number {
   return Math.min(CAP_MINUTES, Math.max(0, radarMinutes));
+}
+
+export interface LotEffectTag {
+  polarity: 'pos' | 'neg';
+  shortTag: string;
+  badgeText: string;
+  active: boolean;
+}
+
+export function lotSpecialEffectTags(
+  slots: readonly { ownerId: string; car: { playerId: string; model?: { id: string }; parkedAt?: number } | null }[],
+  lotOwnerId: string,
+  now = Date.now()
+): LotEffectTag[] {
+  const seen = new Set<string>();
+  const tags: LotEffectTag[] = [];
+  for (const s of slots) {
+    if (s.ownerId !== lotOwnerId || !s.car || s.car.playerId === lotOwnerId) continue;
+    const mid = s.car.model?.id;
+    if (!mid || seen.has(mid)) continue;
+    if (mid === 'sp06') {
+      seen.add(mid);
+      const active = isStinkActive(s.car.parkedAt || 0, now);
+      tags.push({
+        polarity: 'neg',
+        shortTag: active ? '⚠️臭气(早报/加罚)' : '⚠️垃圾车预热',
+        badgeText: active ? '⚠️ 臭气干扰' : '⚠️ 垃圾车预热',
+        active
+      });
+    } else if (mid === 'sp03') {
+      seen.add(mid);
+      const active = isNoiseTaxActive(s.car.parkedAt || 0, now);
+      tags.push({
+        polarity: 'neg',
+        shortTag: active ? '🔊噪音税' : '🔊音响预热',
+        badgeText: active ? '🔊 噪音干扰' : '🔊 音响预热',
+        active
+      });
+    } else if (mid === 'sp04') {
+      seen.add(mid);
+      tags.push({
+        polarity: 'pos',
+        shortTag: '🍬婚车分喜糖',
+        badgeText: '🍬 婚车喜糖',
+        active: true
+      });
+    } else if (mid === 'sp_xmas') {
+      seen.add(mid);
+      tags.push({
+        polarity: 'pos',
+        shortTag: '🛷雪橇空投礼',
+        badgeText: '🛷 雪橇空投',
+        active: true
+      });
+    }
+  }
+  return tags;
 }

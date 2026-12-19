@@ -6120,6 +6120,12 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 .detail-skill-box { margin: 8px 0 10px; line-height: 1.5; }
 .dispatch-tier-hint { line-height: 1.5; }
 .lot-link.is-claim { background: linear-gradient(180deg, #f7d474, #e2a52e); color: #3d2806; border-color: #b8811f; font-weight: 700; }
+.lot-car-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; align-items: stretch; }
+.lot-car-actions .lot-link { text-align: center; }
+.lot-link.is-dispatch { background: rgba(139, 92, 246, 0.12); color: #6d28d9; border-color: rgba(139, 92, 246, 0.32); }
+.lot-link.is-dispatch:disabled { opacity: 0.45; cursor: not-allowed; }
+.badge.effect-neg { background: rgba(254, 226, 226, 0.92); color: #991b1b; border: 1px solid rgba(220, 38, 38, 0.35); }
+.badge.effect-pos { background: rgba(220, 252, 231, 0.92); color: #166534; border: 1px solid rgba(22, 163, 74, 0.35); }
 
 /* 停车场特殊车场级效果横幅 */
 .lot-effects-banner { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }

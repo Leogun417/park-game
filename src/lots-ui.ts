@@ -1,7 +1,7 @@
 import { escapeMarkup as esc } from './parking-scene.js';
 import { $, $$, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
-import { isNoiseTaxActive, isStinkActive } from './shared/special-cars.js';
+import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags } from './shared/special-cars.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
 import type { GameSlot } from './game-api.js';
@@ -306,7 +306,7 @@ export function createLotsUi({
           cls: active ? 'is-prank' : 'is-pending',
           shortLabel: '🗑️ 臭气熏天',
           title: '🗑️ ' + slotTag + ' 臭气熏天' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）'),
-          desc: '本院其他外来车可报/大肥鱼/雷达提前 30m，挨罚 +15% 洗车费',
+          desc: '同院其他好友的车提前 30 分钟可被举报，被抓多交 15% 洗车费（不破护盾与保险）',
           carId: car.id
         });
       } else if (modelId === 'sp03') {
@@ -540,6 +540,9 @@ export function createLotsUi({
       if (f.reportable) tags.push('<span class="badge warn">可举报 ' + f.reportable + '</span>');
       if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
       if (f.isReportedMe) tags.push('<span class="badge warn">曾举报过我</span>');
+      for (const fx of lotSpecialEffectTags(f.spots, f.id)) {
+        tags.push('<span class="badge ' + (fx.polarity === 'neg' ? 'effect-neg' : 'effect-pos') + '">' + esc(fx.badgeText) + '</span>');
+      }
       const statuses = f.spots.map(s => {
         const canReport = isSlotReportable(s);
         const q = canReport ? s.car?.ticketPenalty?.report : undefined;

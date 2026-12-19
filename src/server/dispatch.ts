@@ -353,11 +353,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resCar.note);
           bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
           bonusName = resCar.tempModel?.name || '';
-          if (resCar.tempModel) {
-            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
-              `🎅 ${player.username} 帮圣诞老人派礼立大功，喜提 8 小时限定「${resCar.tempModel.name}」！`, time);
-            feedPushed = true;
-          }
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resCar.tempModel
+              ? `🎅 ${player.username} 帮圣诞老人派礼立大功，喜提 8 小时限定「${resCar.tempModel.name}」！`
+              : `🎅 ${player.username} 帮圣诞老人派礼触发限定车掉落，${resCar.note}！`, time);
+          feedPushed = true;
         } else if (roll < 2800) {
           const itemRoll = crypto.randomInt(0, 100);
           const itemId = itemRoll < 45 ? 'insure' : itemRoll < 80 ? 'bounty' : 'cone';
@@ -366,6 +366,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resItem.note);
           bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
           bonusName = resItem.grantedItem?.name || '';
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resItem.grantedItem
+              ? `🎅 ${player.username} 派 ${model.name} 帮圣诞老人派礼，顺手收获 ${resItem.grantedItem.icon}「${resItem.grantedItem.name}」×1！`
+              : `🎅 ${player.username} 派 ${model.name} 帮圣诞老人派礼，${resItem.note}！`, time);
+          feedPushed = true;
         }
       } else if (mission.id === 'night_ride') {
         if (roll < Math.round(quote.bonusChance * 10000)) {
@@ -376,6 +381,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resItem.note);
           bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
           bonusName = resItem.grantedItem?.name || '';
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resItem.grantedItem
+              ? `🚕 ${player.username} 派 ${model.name} 跑顺风接单，乘客临下车塞了一张 ${resItem.grantedItem.icon}「${resItem.grantedItem.name}」！`
+              : `🚕 ${player.username} 派 ${model.name} 跑顺风接单，${resItem.note}！`, time);
+          feedPushed = true;
         }
       } else if (mission.id === 'wedding') {
         // 2.5% 稀有护盾 + 20% 违停险（互斥）
@@ -386,11 +396,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resItem.note);
           bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
           bonusName = resItem.grantedItem?.name || '';
-          if (resItem.grantedItem?.id === 'shield') {
-            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
-              `💐 ${player.username} 派 ${model.name} 去当婚庆头车大获好评，顺手抱回「${resItem.grantedItem.name}」×1！`, time);
-            feedPushed = true;
-          }
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resItem.grantedItem
+              ? `💐 ${player.username} 派 ${model.name} 去当婚庆头车大获好评，顺手抱回 ${resItem.grantedItem.icon}「${resItem.grantedItem.name}」×1！`
+              : `💐 ${player.username} 派 ${model.name} 去当婚庆头车大获好评，${resItem.note}！`, time);
+          feedPushed = true;
         }
       } else if (mission.id === 'movie_stunt') {
         if (roll < Math.round(quote.bonusChance * 10000)) {
@@ -403,11 +413,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resCar.note);
           bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
           bonusName = resCar.tempModel?.name || '';
-          if (resCar.tempModel) {
-            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
-              `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片，片场制片回赠 8 小时「${resCar.tempModel.name}」体验车！`, time);
-            feedPushed = true;
-          }
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resCar.tempModel
+              ? `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片，片场制片回赠 8 小时「${resCar.tempModel.name}」体验车！`
+              : `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片触发体验车掉落，${resCar.note}！`, time);
+          feedPushed = true;
         }
       } else if (mission.id === 'vip_escort') {
         // 10% 8h 体验车（30% 特殊限定池 / 70% T7 常规殿堂）+ 4% 稀有护盾 + 22% 违停险
@@ -420,11 +430,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resCar.note);
           bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
           bonusName = resCar.tempModel?.name || '';
-          if (resCar.tempModel) {
-            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
-              `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，获赠 8 小时殿堂级「${resCar.tempModel.name}」体验车！`, time);
-            feedPushed = true;
-          }
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resCar.tempModel
+              ? `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，获赠 8 小时殿堂级「${resCar.tempModel.name}」体验车！`
+              : `🕶️ ${player.username} 派 ${model.name} 接神秘大佬触发神车掉落，${resCar.note}！`, time);
+          feedPushed = true;
         } else if (roll < 1400 || roll < 3600) {
           const itemId = roll < 1400 ? 'shield' : 'insure';
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
@@ -432,11 +442,11 @@ export function createDispatch(services: Pick<GameServices,
           notes.push(resItem.note);
           bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
           bonusName = resItem.grantedItem?.name || '';
-          if (resItem.grantedItem?.id === 'shield') {
-            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
-              `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，大佬随手赏了一张「${resItem.grantedItem.name}」！`, time);
-            feedPushed = true;
-          }
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resItem.grantedItem
+              ? `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，大佬随手赏了一张 ${resItem.grantedItem.icon}「${resItem.grantedItem.name}」！`
+              : `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，${resItem.note}！`, time);
+          feedPushed = true;
         }
       }
 
