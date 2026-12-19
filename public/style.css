@@ -622,7 +622,7 @@ td .btn { padding: 4px 9px; }
 /* 发现新版本顶部温和提示条（PC / 移动端通用，不打断操作） */
 .update-banner {
   position: fixed;
-  top: calc(10px + env(safe-area-inset-top, 0px));
+  top: 10px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 80;
@@ -2534,7 +2534,7 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   position: fixed;
   left: 16px;
   right: 16px;
-  top: calc(64px + env(safe-area-inset-top, 0px));
+  top: 64px;
   bottom: auto;   /* 覆盖 PC 全局块的 bottom:18px，容器高随内容 */
   display: grid;
   gap: 8px;
@@ -2581,10 +2581,16 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: 8px 10px;
-  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 6px;
+  padding: 8px 12px 6px;
   position: sticky;
   top: 0;
   z-index: 10;
+}
+/* 仅在无地址栏的全屏 PWA 模式才补偿顶部刘海安全区，避免部分安卓自带浏览器误报 env(safe-area-inset-top) 撑大顶栏 */
+@media (display-mode: standalone) {
+  .topbar { padding-top: calc(8px + min(env(safe-area-inset-top, 0px), 44px)); }
+  .update-banner { top: calc(10px + min(env(safe-area-inset-top, 0px), 44px)); }
+  .toast-stack { top: calc(64px + min(env(safe-area-inset-top, 0px), 44px)); }
 }
 /* 左侧品牌木牌：深胡桃木药丸 + 金牌车标 + 奶油主名（高辨识度品牌锁定） */
 .brand {
