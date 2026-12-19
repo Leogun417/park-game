@@ -39,6 +39,7 @@ export interface CarRow {
   dispatchId?: string | null;
   dispatchMissionId?: string | null;
   dispatchEndsAt?: number | null;
+  dispatchRewardCoins?: number | null;
   createdAt: number;
 }
 

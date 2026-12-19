@@ -6108,3 +6108,20 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 .xmas-gift-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .card.is-special-car { border: 1px solid rgba(234, 179, 8, 0.45); background: linear-gradient(180deg, rgba(254, 249, 195, 0.22), transparent); }
 .special-skill-box { padding: 6px 10px; border-radius: 8px; background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.28); margin: 6px 0; font-size: 12px; }
+.detail-skill-box { margin: 8px 0 10px; line-height: 1.5; }
+.dispatch-tier-hint { line-height: 1.5; }
+.lot-link.is-claim { background: linear-gradient(180deg, #f7d474, #e2a52e); color: #3d2806; border-color: #b8811f; font-weight: 700; }
+
+/* 停车场特殊车场级效果横幅 */
+.lot-effects-banner { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.lot-effect-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(234, 179, 8, 0.38); background: rgba(254, 249, 195, 0.88); color: #3f2d0d; font-size: 12px; text-align: left; cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease; }
+.lot-effect-chip:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+.lot-effect-chip b { font-size: 12px; font-weight: 700; }
+.lot-effect-chip span { font-size: 11px; opacity: 0.88; line-height: 1.35; }
+.lot-effect-chip.is-prank { background: rgba(254, 226, 226, 0.92); border-color: rgba(220, 38, 38, 0.38); color: #7f1d1d; }
+.lot-effect-chip.is-pending { background: rgba(243, 244, 246, 0.92); border-color: rgba(107, 114, 128, 0.35); color: #374151; }
+.lot-effect-chip.is-social { background: rgba(220, 252, 231, 0.92); border-color: rgba(22, 163, 74, 0.35); color: #14532d; }
+@media (max-width: 900px) {
+  .lot-effects-banner { position: absolute; top: 52px; left: 10px; right: 74px; z-index: 14; margin: 0; pointer-events: none; }
+  .lot-effects-banner .lot-effect-chip { pointer-events: auto; padding: 5px 8px; backdrop-filter: blur(6px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+}

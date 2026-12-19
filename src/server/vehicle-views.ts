@@ -42,7 +42,7 @@ export function displayParkName(username: string, parkName: string | null | unde
 
 export const carsWithContext = `
   SELECT c.*, (SELECT MAX(hiddenUntil) FROM report_hides h WHERE h.parkingId = c.parkingId) AS hiddenUntil,
-    d.id AS dispatchId, d.missionId AS dispatchMissionId, d.endsAt AS dispatchEndsAt,
+    d.id AS dispatchId, d.missionId AS dispatchMissionId, d.endsAt AS dispatchEndsAt, d.rewardCoins AS dispatchRewardCoins,
     owner.username AS ownerUsername, host.id AS parkedAtOwnerId, host.username AS parkedAtOwner,
     host.parkName AS parkedAtParkName, s."index" AS slotIndex
   FROM cars c JOIN players owner ON owner.id = c.playerId
@@ -57,7 +57,12 @@ export function carView(car: CarRow) {
     ownerUsername: car.ownerUsername, ownerNickname: car.ownerUsername,
     modelId: car.modelId, model: m, createdAt: car.createdAt,
     status: car.parkedSlotId ? 'PARKED' : car.dispatchId ? 'DISPATCHED' : 'IDLE',
-    dispatch: car.dispatchId ? { id: car.dispatchId, missionId: car.dispatchMissionId || '', endsAt: car.dispatchEndsAt || 0 } : null,
+    dispatch: car.dispatchId ? {
+      id: car.dispatchId,
+      missionId: car.dispatchMissionId || '',
+      endsAt: car.dispatchEndsAt || 0,
+      rewardCoins: car.dispatchRewardCoins || 0
+    } : null,
     accruedCoin: car.accruedCoin,
     settledMinutes: car.settledMinutes, factor: car.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
     boostBps: car.factor || 0, parkedAt: car.parkedAt,

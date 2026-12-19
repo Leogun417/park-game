@@ -106,38 +106,98 @@ test('车辆派遣完整闭环：派车锁定、不可停车/卖出/早领、到
   assert.ok(ledger.some(e => e.type === 'DISPATCH_REWARD' && e.amount === claimed.rewardCoins));
 });
 
-test('车辆派遣防刷机制：每日限 2 次、提前召回不退次数、体验车不可派遣', async t => {
+test('车辆派遣防刷机制：单车每日限 1 次、提前召回不退次数、体验车不可派遣', async t => {
   let now = Date.parse('2026-12-19T12:00:00+08:00');
   t.mock.method(Date, 'now', () => now);
   const { request, players: [a], batch } = await game(t);
 
-  // 赠送一辆限时体验车，验证不可派遣
+  // 赠送一辆限时体验车与第二辆 T1 永久车（海鸥），保持在 Lv.1（<3 款，1 并发 / 2 次）
   await batch('gift', [a], { modelId: 'm26', quantity: 1, expiresAt: now + 24 * 3600_000 });
+  await batch('gift', [a], { modelId: 'm02', quantity: 1 });
   const cars = (await request('cars', a.token)).cars;
-  const permCar = cars.find(c => !c.expiresAt);
+  const permCars = cars.filter(c => !c.expiresAt);
   const tempCar = cars.find(c => c.expiresAt > 0);
+  assert.equal(permCars.length, 2);
   await request('dispatch/start', a.token, { carId: tempCar.id, missionId: 'freight' }, 400);
 
-  // 第 1 次派遣后提前召回：不退当日次数
-  const d1 = await request('dispatch/start', a.token, { carId: permCar.id, missionId: 'freight' });
+  // 第 1 次派遣后提前召回：不退当日总次数，也不退该车当日名额
+  const d1 = await request('dispatch/start', a.token, { carId: permCars[0].id, missionId: 'freight' });
   const cancelled = await request('dispatch/cancel', a.token, { dispatchId: d1.dispatch.id });
   assert.equal(cancelled.state.usedToday, 1);
   assert.equal(cancelled.state.remainingToday, 1);
   assert.equal(cancelled.state.activeCount, 0);
 
-  // 第 2 次派遣并收工
-  const d2 = await request('dispatch/start', a.token, { carId: permCar.id, missionId: 'freight' });
+  // 同一辆车当日不可再次派遣
+  await request('dispatch/start', a.token, { carId: permCars[0].id, missionId: 'freight' }, 429);
+
+  // 换第 2 辆永久车跑当日第 2 次并收工
+  const d2 = await request('dispatch/start', a.token, { carId: permCars[1].id, missionId: 'freight' });
+  const midCars = await request('cars', a.token);
+  assert.equal(midCars.cars.find(c => c.id === permCars[1].id).dispatch.rewardCoins, d2.dispatch.expectedCoins);
+  assert.ok(Array.isArray(midCars.specialModels) && midCars.specialModels.length >= 6);
   now += 2 * 3600_000;
   await request('dispatch/claim', a.token, { dispatchId: d2.dispatch.id });
 
-  // 当日第 3 次被限流拦截
-  await request('dispatch/start', a.token, { carId: permCar.id, missionId: 'freight' }, 429);
-
-  // 跨北京时间午夜后重置额度
+  // 跨北京时间午夜后重置额度与单车限次
   now = Date.parse('2026-12-20T00:05:00+08:00');
-  const d3 = await request('dispatch/start', a.token, { carId: permCar.id, missionId: 'freight' });
+  const d3 = await request('dispatch/start', a.token, { carId: permCars[0].id, missionId: 'freight' });
   assert.equal(d3.state.usedToday, 1);
   assert.equal(d3.state.remainingToday, 1);
+});
+
+test('车行动态阶梯解锁、多车并发齐发、项目每日限次与卖车自动降级', async t => {
+  let now = Date.parse('2026-12-19T08:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, players: [a], batch } = await game(t);
+
+  // 初始仅 1 款 T1：Lv.1（同时 1 辆 / 每日 2 次）
+  let st = await request('dispatch', a.token);
+  assert.equal(st.tier.level, 1);
+  assert.equal(st.maxConcurrent, 1);
+  assert.equal(st.dailyLimit, 2);
+
+  // 赠 2 款不同档位永久车（T2 哈弗 + T4 奔驰 C + T4 宝马 3）：凑满 4 款覆盖 3 档，应达 Lv.2（3 款 2 档 → 同时 2 辆 / 每日 3 次）
+  await batch('gift', [a], { modelId: 'm16', quantity: 1 });
+  await batch('gift', [a], { modelId: 'm12', quantity: 1 });
+  st = await request('dispatch', a.token);
+  assert.equal(st.tier.level, 2);
+  assert.equal(st.maxConcurrent, 2);
+  assert.equal(st.dailyLimit, 3);
+
+  // 再赠 T3 汉 EV + T4 宝马 3：凑满 5 款覆盖 4 档（含 T3+），升至 Lv.3（同时 3 辆 / 每日 4 次）
+  await batch('gift', [a], { modelId: 'm06', quantity: 1 });
+  await batch('gift', [a], { modelId: 'm11', quantity: 1 });
+  st = await request('dispatch', a.token);
+  assert.equal(st.tier.level, 3);
+  assert.equal(st.maxConcurrent, 3);
+  assert.equal(st.dailyLimit, 4);
+
+  const cars = (await request('cars', a.token)).cars;
+  const cT4a = cars.find(c => c.modelId === 'm12');
+  const cT4b = cars.find(c => c.modelId === 'm11');
+  const cT3 = cars.find(c => c.modelId === 'm06');
+  const cT2 = cars.find(c => c.modelId === 'm16');
+
+  // 婚庆头车（wedding）每日限 1 单：第一辆成功，第二辆 T4 被 429 拦截
+  await request('dispatch/start', a.token, { carId: cT4a.id, missionId: 'wedding' });
+  await request('dispatch/start', a.token, { carId: cT4b.id, missionId: 'wedding' }, 429);
+
+  // 顺风接单（night_ride）允许同时 2 辆并发：可齐发至 3 辆同时派遣！
+  await request('dispatch/start', a.token, { carId: cT4b.id, missionId: 'night_ride' });
+  await request('dispatch/start', a.token, { carId: cT3.id, missionId: 'night_ride' });
+  st = await request('dispatch', a.token);
+  assert.equal(st.activeCount, 3);
+  assert.equal(st.remainingToday, 1);
+
+  // 已满 3 并发，第 4 辆同时派被 409 拦截
+  await request('dispatch/start', a.token, { carId: cT2.id, missionId: 'freight' }, 409);
+
+  // 卖掉空闲的 T2 哈弗：当前不同款降至 4 款，动态回落至 Lv.2（同时 2 辆 / 每日 3 次）
+  await request('cars/sell', a.token, { carId: cT2.id });
+  st = await request('dispatch', a.token);
+  assert.equal(st.tier.level, 2);
+  assert.equal(st.maxConcurrent, 2);
+  assert.equal(st.dailyLimit, 3);
 });
 
 test('高阶车辆派遣（T6 大佬接机）：按快照保底发薪，且掉落体验车不点亮图鉴', async t => {

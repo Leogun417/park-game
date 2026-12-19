@@ -48,6 +48,7 @@ export function createSnapshotRenderer(state: UiState, {
     state.cars = fleet.cars;
     state.dispatchState = fleet.dispatch || null;
     state.models = fleet.models;
+    state.specialModels = fleet.specialModels || [];
     state.baseRate = fleet.baseRate || 20;
     state.maxPerModel = fleet.maxPerModel || 2;
     state.sellRefundRate = fleet.sellRefundRate || 0.6;

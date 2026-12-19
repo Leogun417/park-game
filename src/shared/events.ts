@@ -30,15 +30,17 @@ export const XMAS_DISPATCH_MISSION: DispatchMission = {
   id: 'xmas_delivery' as DispatchMission['id'],
   icon: '🎅',
   name: '圣诞派礼 · 帮圣诞老人送礼物',
-  tagline: '圣诞限定 · 全车型可接 · 4 小时 · 概率掉道具 / 8h 特殊限定车',
+  tagline: '圣诞限定 · 全车型可接 · 4 小时 · 概率掉道具 / 8h 特殊限定车 · 每日限 1 单',
   flavor: '麋鹿集体请病假，圣诞老人紧急征用你的爱车钻烟囱派礼，全车型都能接！',
   minTier: 1,
   durationMinutes: 240,
-  goldRatio: 0.26,
-  bonusBaseChance: 0.35,
+  goldRatio: 0.20,
+  bonusBaseChance: 0.28,
   bonusPerExtraTier: 0,
-  bonusMaxChance: 0.35,
-  bonusLabel: '20% 常规道具 · 15% 掉 8h 随机特殊限定车（含圣诞雪橇）'
+  bonusMaxChance: 0.28,
+  bonusLabel: '16% 常规道具 · 12% 掉 8h 随机特殊限定车（含圣诞雪橇）',
+  dailyLimit: 1,
+  maxConcurrent: 1
 };
 
 export const SEASONAL_EVENTS: readonly SeasonalEvent[] = [

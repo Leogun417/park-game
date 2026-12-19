@@ -15,6 +15,8 @@ export interface CarModel extends VehicleModel {
   tier?: number;
   styleInfo?: { badge?: string };
   special?: boolean;
+  purchasable?: boolean;
+  eventOnly?: string;
   skill?: {
     id: string;
     icon: string;
@@ -29,7 +31,7 @@ export interface OwnedCar {
   modelId: string;
   model: CarModel;
   status: 'IDLE' | 'PARKED' | 'DISPATCHED';
-  dispatch?: { id: string; missionId: string; endsAt: number } | null;
+  dispatch?: { id: string; missionId: string; endsAt: number; rewardCoins?: number } | null;
   factor: number;
   settledMinutes: number;
   driftUntil?: number;
@@ -198,8 +200,24 @@ export function renderGarageView({
   const dispatchUsed = dispatch?.usedToday ?? 0;
   const dispatchLimit = dispatch?.dailyLimit ?? DISPATCH_DAILY_LIMIT;
   const dispatchRem = dispatch?.remainingToday ?? Math.max(0, dispatchLimit - dispatchUsed);
+  const dispatchMaxConc = dispatch?.maxConcurrent ?? DISPATCH_MAX_CONCURRENT;
   const dispatchActive = dispatch?.active ?? [];
-  const dispatchCanStart = dispatchRem > 0 && dispatchActive.length < (dispatch?.maxConcurrent ?? DISPATCH_MAX_CONCURRENT);
+  const dispatchCanStart = dispatchRem > 0 && dispatchActive.length < dispatchMaxConc;
+  const dispatchedTodaySet = new Set(dispatch?.dispatchedCarIdsToday || []);
+  const tierInfo = dispatch?.tier;
+  const tierNextHint = tierInfo?.next
+    ? '<div class="sub dispatch-tier-hint">当前 <b>Lv.' + tierInfo.level + ' ' + esc(tierInfo.title) +
+      '</b>（实持 ' + tierInfo.distinctModels + ' 款 · 覆盖 ' + tierInfo.distinctTiers + ' 档' +
+      (tierInfo.highestTier ? ' · 最高 T' + tierInfo.highestTier : '') +
+      '）→ 实持 <b>' + tierInfo.next.minModels + ' 款</b>不同永久车且覆盖 <b>' + tierInfo.next.minTiers +
+      ' 档（含 T' + tierInfo.next.minHighestTier + '+）</b>解锁「<b>Lv.' + tierInfo.next.level + ' ' +
+      esc(tierInfo.next.title) + '</b>」（同时 <b>' + tierInfo.next.maxConcurrent + '</b> 辆 / 每日 <b>' +
+      tierInfo.next.dailyLimit + '</b> 次）</div>'
+    : tierInfo
+      ? '<div class="sub dispatch-tier-hint">🏆 已达最高档「<b>Lv.' + tierInfo.level + ' ' + esc(tierInfo.title) +
+        '</b>」（实持 ' + tierInfo.distinctModels + ' 款 · 覆盖 ' + tierInfo.distinctTiers + ' 档）— 同时最多 <b>' +
+        dispatchMaxConc + '</b> 辆齐发，每日 <b>' + dispatchLimit + '</b> 次！</div>'
+      : '';
   const dispatchActiveHtml = dispatchActive.length
     ? dispatchActive.map(d => {
       const ready = d.ready || d.endsAt <= Date.now();
@@ -243,9 +261,11 @@ export function renderGarageView({
       ? '<button type="button" class="btn primary" id="btn-expand-fleet"' + (canAffordExpand ? '' : ' disabled') + '>' +
         (canAffordExpand ? '解锁第 ' + nextExp.next + ' 辆出车名额 (' + nextExp.price.toLocaleString('zh-CN') + ')' : '需 ' + nextExp.price.toLocaleString('zh-CN') + ' 金币') + '</button>'
       : '<span class="badge idle">已满额</span>') + '</div>' +
-    '<div class="card dispatch-card"><div class="dispatch-head"><strong>💼 闲车副业派遣</strong>' +
-    '<span class="badge ' + (dispatchRem > 0 ? 'parked' : 'idle') + '">今日剩余 ' + dispatchRem + ' / ' + dispatchLimit + ' 次 · 同时限 1 辆</span></div>' +
-    dispatchActiveHtml + dispatchHistHtml + '</div>' +
+    '<div class="card dispatch-card"><div class="dispatch-head"><strong>💼 闲车副业派遣' +
+    (tierInfo ? ' <span class="badge parked">Lv.' + tierInfo.level + ' ' + esc(tierInfo.title) + '</span>' : '') + '</strong>' +
+    '<span class="badge ' + (dispatchRem > 0 ? 'parked' : 'idle') + '">今日剩余 ' + dispatchRem + ' / ' + dispatchLimit +
+    ' 次 · 进行中 ' + dispatchActive.length + ' / ' + dispatchMaxConc + ' 辆</span></div>' +
+    tierNextHint + dispatchActiveHtml + dispatchHistHtml + '</div>' +
     '<div class="card pokedex-card"><div class="pokedex-head"><div><strong>车型图鉴</strong>' +
     (pokedex.current ? ' <span class="badge parked">🏅 ' + esc(pokedex.current.title) + '</span>' : '') + '</div>' +
     '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款 · 停车收益加成 <b>+' + bonusPct + '%</b></span></div>' +
@@ -269,9 +289,12 @@ export function renderGarageView({
           (canSell ? '' : ' disabled title="至少保留 1 辆永久车辆"') + '>' +
           (canSell ? '二手卖出 (+' + refund.toLocaleString('zh-CN') + ')' : '至少保留 1 辆') + '</button>'
         : '';
+    const carDispatchedToday = dispatchedTodaySet.has(c.id);
     const dispatchBtn = !c.expiresAt && c.status === 'IDLE'
       ? '<button type="button" class="btn" data-dispatch-car="' + esc(c.id) + '"' +
-        (dispatchCanStart ? '' : ' disabled title="今日次数已用完或已有车辆派遣中"') + '>💼 派去干活</button>'
+        (dispatchCanStart && !carDispatchedToday ? '' : ' disabled title="' +
+          (carDispatchedToday ? '这辆车今日已派遣过（每车每日限 1 次）' : '今日次数已用完或同时派遣已满') + '"') + '>' +
+        (carDispatchedToday ? '💼 今日已派' : '💼 派去干活') + '</button>'
       : '';
     const primaryAct = isDispatched && c.dispatch
       ? (dspReady
@@ -324,18 +347,42 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
   const tier = car.model.tier || 1;
   const rem = dispatch?.remainingToday ?? DISPATCH_DAILY_LIMIT;
   const limit = dispatch?.dailyLimit ?? DISPATCH_DAILY_LIMIT;
-  const busy = (dispatch?.activeCount ?? 0) >= (dispatch?.maxConcurrent ?? DISPATCH_MAX_CONCURRENT);
+  const maxConc = dispatch?.maxConcurrent ?? DISPATCH_MAX_CONCURRENT;
+  const activeCount = dispatch?.activeCount ?? 0;
+  const busy = activeCount >= maxConc;
+  const carUsedToday = Boolean(dispatch?.dispatchedCarIdsToday?.includes(car.id));
+  const usedByMission = dispatch?.usedTodayByMission || {};
+  const activeByMission = dispatch?.activeByMission || {};
   const list = (dispatch?.missions?.length ? dispatch.missions : DISPATCH_MISSIONS) as typeof DISPATCH_MISSIONS;
   const items = list.map(m => {
     const q = dispatchQuote(m.id, car.model.price, tier, list)!;
-    const canGo = q.eligible && rem > 0 && !busy;
+    const mUsed = usedByMission[m.id] || 0;
+    const mActive = activeByMission[m.id] || 0;
+    const mDailyFull = m.dailyLimit > 0 && mUsed >= m.dailyLimit;
+    const mConcFull = m.maxConcurrent > 0 && mActive >= m.maxConcurrent;
+    const canGo = q.eligible && !carUsedToday && rem > 0 && !busy && !mDailyFull && !mConcFull;
     const bonusText = q.bonusChance > 0
       ? Math.round(q.bonusChance * 100) + '% ' + m.bonusLabel
       : m.bonusLabel;
-    const lockReason = !q.eligible ? q.reason : busy ? '已有车辆派遣中' : rem <= 0 ? '今日次数已用完' : '';
-    return '<div class="dispatch-mission' + (q.eligible ? '' : ' is-locked') + '">' +
+    const quotaTag = m.dailyLimit > 0
+      ? ' · 今日 ' + mUsed + '/' + m.dailyLimit
+      : ' · 不限次';
+    const lockReason = !q.eligible
+      ? q.reason
+      : carUsedToday
+        ? '本车今日已派遣过'
+        : mDailyFull
+          ? '本项目今日已满额'
+          : mConcFull
+            ? '本项目同时派遣已满'
+            : busy
+              ? '当前派遣位已满（' + activeCount + '/' + maxConc + '）'
+              : rem <= 0
+                ? '今日总次数已用完'
+                : '';
+    return '<div class="dispatch-mission' + (canGo ? '' : ' is-locked') + '">' +
       '<div class="dispatch-mission-head"><strong>' + esc(m.icon) + ' ' + esc(m.name) + '</strong>' +
-      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · T' + m.minTier + '+</span></div>' +
+      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · T' + m.minTier + '+' + quotaTag + '</span></div>' +
       '<p class="dispatch-flavor">' + esc(m.flavor) + '</p>' +
       '<div class="dispatch-reward-line"><span>保底酬劳 <b>+' + q.rewardCoins.toLocaleString('zh-CN') + '</b> 金币</span>' +
       '<span>' + esc(bonusText) + '</span></div>' +
@@ -347,8 +394,8 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
   }).join('');
   return '<section class="vehicle-hero">' + carImg(car.model, 'vehicle-hero-art', true) +
     '<div><h3>' + esc(car.model.name) + ' <span class="badge">T' + tier + '</span></h3>' +
-    '<p>今日剩余派遣次数：<b>' + rem + ' / ' + limit + '</b>（同时限 1 辆 · 不占出车名额）</p>' +
-    '<p class="sub">派遣期间车辆不可停车或卖出；副业收益低于停车主业，适合安排车库闲置车赚外快。</p></div></section>' +
+    '<p>今日剩余派遣次数：<b>' + rem + ' / ' + limit + '</b>（进行中 ' + activeCount + '/' + maxConc + ' 辆 · 每车每日限 1 次）</p>' +
+    '<p class="sub">派遣期间车辆不可停车或卖出；副业收益低于停车主业，多留不同档位闲车可解锁最高 5 车齐发。</p></div></section>' +
     '<div class="dispatch-mission-list">' + items + '</div>';
 }
 

@@ -7,6 +7,7 @@ export type MarketFilter = 'all' | 'available' | 'unavailable';
 
 interface CarMarketData {
   models: readonly CarModel[];
+  specialModels?: readonly CarModel[];
   cars: readonly OwnedCar[];
   coins: number;
   filter: MarketFilter;
@@ -16,7 +17,7 @@ interface CarMarketData {
 }
 
 export function renderMarketCars({
-  models, cars, coins, filter, maxPerModel, sellRefundRate, modelStyleBadge
+  models, specialModels = [], cars, coins, filter, maxPerModel, sellRefundRate, modelStyleBadge
 }: CarMarketData): { count: number; cards: string } {
   const cards: string[] = [];
   for (const m of models) {
@@ -74,6 +75,53 @@ export function renderMarketCars({
             : '<span class="market-unavailable">' + reasons.join(' · ') + '</span>') +
         '</div>' +
       '</div></div>');
+  }
+
+  // 特殊限定车辆展柜：不可购买，供玩家预先查阅技能特效与按当前车库定档后的参考收益
+  if (filter !== 'available' && specialModels.length) {
+    for (const m of specialModels) {
+      const inc8h = m.inc8h || m.maxIncome;
+      const { start: rStart, end: rEnd } = incomeCurveRates(inc8h, BOOST_BPS, m.style);
+      const sourceNote = m.eventOnly ? '节日限定赠送 / 活动派遣掉落' : '副业高阶派遣 / 活动掉落';
+      const skillBox = m.skill
+        ? '<div class="special-skill-box"><b>' + esc(m.skill.icon) + ' 特殊技能 · ' + esc(m.skill.name) + '</b><div class="sub">' + esc(m.skill.summary) + '</div></div>'
+        : '';
+      if (!isMobileUi()) {
+        cards.push('<div class="card car-market-card is-special-car">' + carImg(m, 'car-thumb big') +
+          '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) +
+          '<span class="badge hot">✨特殊车辆</span></div>' +
+          skillBox +
+          '<div class="style-chips-row style-' + esc(m.style || 'B') + '">' + styleChips(m.style) + '</div>' +
+          '<div class="stat-line"><span>定档参考 <b>' + m.price.toLocaleString('zh-CN') + '</b></span>' +
+          '<span>8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b></span></div>' +
+          '<div class="sub">时薪 <b>' + rStart.toLocaleString('zh-CN') + ' → ' + rEnd.toLocaleString('zh-CN') + '</b> · 按最强永久车 1.15× 定档</div>' +
+          '<div class="sub">8h 罚金 <b>' + (m.fine8h || 0).toLocaleString('zh-CN') + '</b>（占收入 ' +
+          Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%）</div>' +
+          '<div class="actions"><span class="badge hot">不可购买</span>' +
+          '<span class="market-unavailable">' + esc(sourceNote) + '</span></div></div>');
+        continue;
+      }
+      cards.push('<div class="card car-market-row is-special-car">' +
+        '<div class="car-market-top">' +
+          carImg(m, 'car-thumb row-thumb') +
+          '<div class="car-market-head">' +
+            '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) +
+            '<span class="badge hot">✨特殊车辆</span></div>' +
+            '<div class="car-market-price-row">' +
+              '<span class="badge hot">不可购买</span>' +
+              '<span class="badge">' + esc(sourceNote) + '</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        skillBox +
+        '<div class="style-chips-row style-' + esc(m.style || 'B') + '">' + styleChips(m.style) + '</div>' +
+        '<div class="car-market-foot">' +
+          '<div class="car-market-metrics">' +
+            '<div class="sub">当前定档参考：8h 满产 <b>' + inc8h.toLocaleString('zh-CN') + '</b> · 时薪 <b>' + rStart.toLocaleString('zh-CN') + ' → ' + rEnd.toLocaleString('zh-CN') + '</b></div>' +
+            '<div class="sub">8h 罚金 <b>' + (m.fine8h || 0).toLocaleString('zh-CN') + '</b>（' + Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%）· 按最强永久车 1.15× 浮动</div>' +
+          '</div>' +
+        '</div></div>');
+    }
   }
   return { count: cards.length, cards: cards.join('') || '<p class="empty-state">暂无符合条件的车型</p>' };
 }

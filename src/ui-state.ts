@@ -7,6 +7,7 @@ export interface UiState {
   adminToken: string;
   me: GamePlayer | null;
   models: CarModel[];
+  specialModels: CarModel[];
   baseRate: number;
   maxPerModel: number;
   sellRefundRate: number;
@@ -53,6 +54,7 @@ export function createUiState(): UiState {
     adminToken: localStorage.getItem('q_admin_token') || '',
     me: null,
     models: [],
+    specialModels: [],
     baseRate: 20,
     maxPerModel: 2,
     sellRefundRate: 0.6,

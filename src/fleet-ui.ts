@@ -53,7 +53,7 @@ export function createFleetUi({
       button.setAttribute('aria-pressed', String(button.dataset.marketFilter === state.marketFilter));
     });
     const { count, cards } = renderMarketCars({
-      models: state.models, cars: state.cars, coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, modelStyleBadge
+      models: state.models, specialModels: state.specialModels, cars: state.cars, coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, modelStyleBadge
     });
     $('#market-count').textContent = '共 ' + count + ' 款';
     $('#market-cars').innerHTML = cards;

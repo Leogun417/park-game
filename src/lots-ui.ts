@@ -1,6 +1,7 @@
 import { escapeMarkup as esc } from './parking-scene.js';
 import { $, $$, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
+import { isNoiseTaxActive, isStinkActive } from './shared/special-cars.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
 import type { GameSlot } from './game-api.js';
@@ -265,6 +266,7 @@ export function createLotsUi({
       }
     }
     $('#lot-messages').classList.toggle('hidden', !isMine);
+    renderLotEffects(shown, state.activeLotOwnerId);
     parkingScene.show(state.activeLotOwnerId, shown, me.id);
     renderFriendLotNavigation(friends, activeIndex);
 
@@ -283,6 +285,44 @@ export function createLotsUi({
         '<small>' + fmt(m.createdAt) + '</small></div></div>').join('') + '</div>'
       : '<p class="lot-empty">还没有留言</p>';
     $('#home-history').innerHTML = renderHistoryItems(state.parkingHistory, 20, fmt, nickAction);
+  }
+
+  function renderLotEffects(shown: GameSlot[], lotOwnerId: string) {
+    const el = document.getElementById('lot-effects-banner');
+    if (!el) return;
+    const now = Date.now();
+    const items: string[] = [];
+    for (const slot of shown) {
+      const car = slot.car;
+      if (!car || car.playerId === lotOwnerId) continue;
+      const modelId = car.model?.id;
+      const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : 0;
+      const slotTag = (slot.index + 1) + '号位';
+      if (modelId === 'sp06') {
+        const active = isStinkActive(car.parkedAt || 0, now);
+        const leftMin = Math.max(1, Math.ceil((20 * MINUTE_MS - parkedMs) / MINUTE_MS));
+        items.push('<button type="button" class="lot-effect-chip ' + (active ? 'is-prank' : 'is-pending') + '" data-car-details="' + esc(car.id) + '">' +
+          '<b>🗑️ ' + slotTag + ' 臭气熏天' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）') + '</b>' +
+          '<span>本院其他外来车可报/大肥鱼/雷达提前 30m，挨罚 +15% 洗车费</span></button>');
+      } else if (modelId === 'sp03') {
+        const active = isNoiseTaxActive(car.parkedAt || 0, now);
+        const leftMin = Math.max(1, Math.ceil((30 * MINUTE_MS - parkedMs) / MINUTE_MS));
+        items.push('<button type="button" class="lot-effect-chip ' + (active ? 'is-prank' : 'is-pending') + '" data-car-details="' + esc(car.id) + '">' +
+          '<b>🔊 ' + slotTag + ' 凤凰传奇外放' + (active ? '（生效中）' : '（' + leftMin + 'm 后生效）') + '</b>' +
+          '<span>贴该车分成降至 65%/10%，本位贴条冷却延至 5 分钟</span></button>');
+      } else if (modelId === 'sp04') {
+        items.push('<button type="button" class="lot-effect-chip is-social" data-car-details="' + esc(car.id) + '">' +
+          '<b>🍬 ' + slotTag + ' 顺手蹭喜糖</b>' +
+          '<span>同院邻居停满 15m 助其收益 +8%/辆，被贴条时向同院邻居均分喜糖</span></button>');
+      } else if (modelId === 'sp_xmas') {
+        const ready = parkedMs >= 240 * MINUTE_MS;
+        items.push('<button type="button" class="lot-effect-chip is-social" data-car-details="' + esc(car.id) + '">' +
+          '<b>🛷 ' + slotTag + ' 烟囱空投' + (ready ? '（已达 4h）' : '') + '</b>' +
+          '<span>停满 4h 安全回库将给车位主空投 5%（上限 3,000）圣诞袜小礼</span></button>');
+      }
+    }
+    el.innerHTML = items.join('');
+    el.classList.toggle('hidden', items.length === 0);
   }
 
   function renderFriendLotNavigation(friends: FriendLot[], activeIndex: number) {
@@ -573,6 +613,10 @@ export function createLotsUi({
         openParkingLot(friend.dataset.friendId!);
         scheduleRefresh();
 
+    } },
+    { selector: '[data-go-garage]', run: () => {
+        closeModal();
+        switchTab('garage');
     } },
   ];
 

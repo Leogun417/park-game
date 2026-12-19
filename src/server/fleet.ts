@@ -1,6 +1,6 @@
 import { pokedexProgress } from '../shared/economy';
-import { computeSpecialEffectivePrice, isSpecialModelId } from '../shared/special-cars';
-import { baseIncomeForPrice } from './catalog';
+import { computeSpecialEffectivePrice, isSpecialModelId, SPECIAL_MODEL_DEFS } from '../shared/special-cars';
+import { baseIncomeForPrice, buildSpecialModel } from './catalog';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createFleet(services: Pick<GameServices,
@@ -103,8 +103,13 @@ export function createFleet(services: Pick<GameServices,
     purgeExpiredCars(Date.now());
     const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(carView);
     const maxActiveCars = player.maxActiveCars || 2;
+    const effPrice = computeSpecialEffectivePrice(bestPermanentPrice(player.id));
+    const specialModels = SPECIAL_MODEL_DEFS.map(def => ({
+      ...buildSpecialModel(def, effPrice),
+      eventOnly: def.eventOnly || ''
+    }));
     return ok(res, {
-      cars, models: MODELS, baseRate: BASE_RATE,
+      cars, models: MODELS, specialModels, baseRate: BASE_RATE,
       maxPerModel: MAX_PER_MODEL, sellRefundRate: SELL_REFUND_RATE,
       slot3Price: SLOT3_PRICE, fleetExpansions: FLEET_EXPANSIONS,
       maxActiveCars, maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,

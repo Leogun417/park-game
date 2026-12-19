@@ -1,6 +1,6 @@
 import {
-  DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS,
-  dispatchBaseIncome, dispatchMissionById, dispatchQuote, type DispatchMission
+  DISPATCH_MISSIONS, dispatchBaseIncome, dispatchMissionById, dispatchQuote,
+  evaluateDispatchTier, type DispatchMission
 } from '../shared/dispatch';
 import { SPECIAL_MODEL_DEFS, specialDefById } from '../shared/special-cars';
 import type { SeasonalEvent } from '../shared/events';
@@ -100,28 +100,52 @@ export function createDispatch(services: Pick<GameServices,
     };
   }
 
+  function playerDispatchTier(playerId: string) {
+    const rows = db.all<{ modelId: string }>('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
+    const models = rows.map(r => {
+      const m = modelOf(r);
+      return { id: m.id, tier: m.tier };
+    });
+    return evaluateDispatchTier(models);
+  }
+
   function getDispatchState(playerId: string, time = Date.now()) {
     const dayKey = localDayKey(time);
-    const usedToday = db.get<{ c: number }>(
-      'SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND dayKey = ?',
+    const tier = playerDispatchTier(playerId);
+    const todayRows = db.all<{ carId: string; missionId: string; status: string }>(
+      'SELECT carId, missionId, status FROM car_dispatches WHERE playerId = ? AND dayKey = ?',
       playerId, dayKey
-    )?.c ?? 0;
+    );
+    const usedToday = todayRows.length;
+    const dispatchedCarIdsToday = [...new Set(todayRows.map(r => r.carId))];
+    const usedTodayByMission: Record<string, number> = {};
+    for (const r of todayRows) {
+      usedTodayByMission[r.missionId] = (usedTodayByMission[r.missionId] || 0) + 1;
+    }
     const activeRows = db.all<DispatchRow>(
       "SELECT * FROM car_dispatches WHERE playerId = ? AND status = 'ACTIVE' ORDER BY startedAt ASC",
       playerId
     );
+    const activeByMission: Record<string, number> = {};
+    for (const r of activeRows) {
+      activeByMission[r.missionId] = (activeByMission[r.missionId] || 0) + 1;
+    }
     const historyRows = db.all<DispatchRow>(
       "SELECT * FROM car_dispatches WHERE playerId = ? AND status = 'CLAIMED' ORDER BY claimedAt DESC LIMIT 5",
       playerId
     );
     const active = activeRows.map(r => viewDispatchRow(r, time));
     return {
-      dailyLimit: DISPATCH_DAILY_LIMIT,
+      dailyLimit: tier.dailyLimit,
       usedToday,
-      remainingToday: Math.max(0, DISPATCH_DAILY_LIMIT - usedToday),
-      maxConcurrent: DISPATCH_MAX_CONCURRENT,
+      remainingToday: Math.max(0, tier.dailyLimit - usedToday),
+      maxConcurrent: tier.maxConcurrent,
       activeCount: active.length,
       claimableCount: active.filter(d => d.ready).length,
+      tier,
+      dispatchedCarIdsToday,
+      usedTodayByMission,
+      activeByMission,
       active,
       history: historyRows.map(r => viewDispatchRow(r, time)),
       missions: [...currentExtraMissions(time), ...DISPATCH_MISSIONS]
@@ -219,20 +243,49 @@ export function createDispatch(services: Pick<GameServices,
       const activeForCar = db.get("SELECT 1 FROM car_dispatches WHERE carId = ? AND status = 'ACTIVE'", car.id);
       if (activeForCar) throw Object.assign(new Error('这辆车已经在外出派遣中'), { status: 409 });
 
+      const usedForCarToday = db.get(
+        'SELECT 1 FROM car_dispatches WHERE playerId = ? AND carId = ? AND dayKey = ? LIMIT 1',
+        player.id, car.id, dayKey
+      );
+      if (usedForCarToday) {
+        throw Object.assign(new Error('这辆车今日已外出派遣过（每车每日限 1 次，请换其他闲置车）'), { status: 429 });
+      }
+
+      const tier = playerDispatchTier(player.id);
       const activeCount = db.get<{ c: number }>(
         "SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND status = 'ACTIVE'",
         player.id
       )?.c ?? 0;
-      if (activeCount >= DISPATCH_MAX_CONCURRENT) {
-        throw Object.assign(new Error(`同时最多派遣 ${DISPATCH_MAX_CONCURRENT} 辆车，请等待当前任务收工`), { status: 409 });
+      if (activeCount >= tier.maxConcurrent) {
+        throw Object.assign(new Error(`当前「Lv.${tier.level} ${tier.title}」同时最多派遣 ${tier.maxConcurrent} 辆车，充实更多不同档位永久车可解锁更多派遣位`), { status: 409 });
       }
 
       const usedToday = db.get<{ c: number }>(
         'SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND dayKey = ?',
         player.id, dayKey
       )?.c ?? 0;
-      if (usedToday >= DISPATCH_DAILY_LIMIT) {
-        throw Object.assign(new Error(`今日副业派遣次数已用完（每日限 ${DISPATCH_DAILY_LIMIT} 次）`), { status: 429 });
+      if (usedToday >= tier.dailyLimit) {
+        throw Object.assign(new Error(`今日副业派遣次数已用完（「Lv.${tier.level} ${tier.title}」每日限 ${tier.dailyLimit} 次）`), { status: 429 });
+      }
+
+      if (mission.dailyLimit > 0) {
+        const usedMissionToday = db.get<{ c: number }>(
+          'SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND missionId = ? AND dayKey = ?',
+          player.id, mission.id, dayKey
+        )?.c ?? 0;
+        if (usedMissionToday >= mission.dailyLimit) {
+          throw Object.assign(new Error(`「${mission.name}」今日已达接单上限（每日限 ${mission.dailyLimit} 单）`), { status: 429 });
+        }
+      }
+
+      if (mission.maxConcurrent > 0) {
+        const activeMission = db.get<{ c: number }>(
+          "SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND missionId = ? AND status = 'ACTIVE'",
+          player.id, mission.id
+        )?.c ?? 0;
+        if (activeMission >= mission.maxConcurrent) {
+          throw Object.assign(new Error(`「${mission.name}」同时最多派出 ${mission.maxConcurrent} 辆车`), { status: 409 });
+        }
       }
 
       const model = modelOf(car);
@@ -293,8 +346,8 @@ export function createDispatch(services: Pick<GameServices,
       const roll = crypto.randomInt(0, 10000);
 
       if (mission.id === 'xmas_delivery') {
-        // 15% 掉 8h 随机特殊限定车 + 20% 掉常规道具
-        if (roll < 1500) {
+        // 12% 掉 8h 随机特殊限定车 + 16% 掉常规道具
+        if (roll < 1200) {
           const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
           totalCoins += resCar.extraCoins;
           notes.push(resCar.note);
@@ -305,7 +358,7 @@ export function createDispatch(services: Pick<GameServices,
               `🎅 ${player.username} 帮圣诞老人派礼立大功，喜提 8 小时限定「${resCar.tempModel.name}」！`, time);
             feedPushed = true;
           }
-        } else if (roll < 3500) {
+        } else if (roll < 2800) {
           const itemRoll = crypto.randomInt(0, 100);
           const itemId = itemRoll < 45 ? 'insure' : itemRoll < 80 ? 'bounty' : 'cone';
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
@@ -325,8 +378,8 @@ export function createDispatch(services: Pick<GameServices,
           bonusName = resItem.grantedItem?.name || '';
         }
       } else if (mission.id === 'wedding') {
-        // 3% 稀有护盾 + 25% 违停险（互斥）
-        const itemId = roll < 300 ? 'shield' : roll < 2800 ? 'insure' : '';
+        // 2.5% 稀有护盾 + 20% 违停险（互斥）
+        const itemId = roll < 250 ? 'shield' : roll < 2250 ? 'insure' : '';
         if (itemId) {
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
           totalCoins += resItem.extraCoins;
@@ -357,8 +410,8 @@ export function createDispatch(services: Pick<GameServices,
           }
         }
       } else if (mission.id === 'vip_escort') {
-        // 12% 8h 体验车（30% 特殊限定池 / 70% T7 常规殿堂）+ 5% 稀有护盾 + 30% 违停险
-        if (roll < 1200) {
+        // 10% 8h 体验车（30% 特殊限定池 / 70% T7 常规殿堂）+ 4% 稀有护盾 + 22% 违停险
+        if (roll < 1000) {
           const useSpecial = crypto.randomInt(0, 100) < 30;
           const resCar = useSpecial
             ? grantSpecialCarOrCash(player.id, 8, baseInc, time)
@@ -372,8 +425,8 @@ export function createDispatch(services: Pick<GameServices,
               `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，获赠 8 小时殿堂级「${resCar.tempModel.name}」体验车！`, time);
             feedPushed = true;
           }
-        } else if (roll < 1700 || roll < 4700) {
-          const itemId = roll < 1700 ? 'shield' : 'insure';
+        } else if (roll < 1400 || roll < 3600) {
+          const itemId = roll < 1400 ? 'shield' : 'insure';
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
           totalCoins += resItem.extraCoins;
           notes.push(resItem.note);

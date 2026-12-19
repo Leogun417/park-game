@@ -189,12 +189,34 @@ export interface DispatchState {
   maxConcurrent: number;
   activeCount: number;
   claimableCount: number;
+  tier?: {
+    level: number;
+    title: string;
+    maxConcurrent: number;
+    dailyLimit: number;
+    distinctModels: number;
+    distinctTiers: number;
+    highestTier: number;
+    next: {
+      level: number;
+      title: string;
+      minModels: number;
+      minTiers: number;
+      minHighestTier: number;
+      maxConcurrent: number;
+      dailyLimit: number;
+    } | null;
+  };
+  dispatchedCarIdsToday?: string[];
+  usedTodayByMission?: Record<string, number>;
+  activeByMission?: Record<string, number>;
   active: DispatchEntry[];
   history: DispatchEntry[];
   missions?: readonly {
     id: string; icon: string; name: string; tagline: string; flavor: string;
     minTier: number; durationMinutes: number; goldRatio: number;
     bonusBaseChance: number; bonusPerExtraTier: number; bonusMaxChance: number; bonusLabel: string;
+    dailyLimit: number; maxConcurrent: number;
   }[];
 }
 
@@ -237,6 +259,7 @@ export interface ApiResponses {
   '/api/cars': {
     cars: GameCar[];
     models: CarModel[];
+    specialModels?: CarModel[];
     baseRate: number;
     maxPerModel: number;
     sellRefundRate: number;
