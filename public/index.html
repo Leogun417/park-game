@@ -170,7 +170,7 @@
       <span id="me-nick"></span>
       <span class="coin"><span class="pc-only">💰 </span><svg class="icon coin-icon m-only"><use href="#i-coin"/></svg> <b id="me-coins">0</b></span>
       <button id="btn-guide" class="link mute-btn" type="button" title="玩法教学" aria-label="查看玩法教学"><span class="pc-only">📖</span><svg class="icon m-only"><use href="#i-book"/></svg></button>
-      <button id="btn-featured-event" class="featured-event-pill hidden" type="button" title="查看置顶活动公告" aria-label="查看置顶活动公告"></button>
+      <button id="btn-featured-event" class="featured-event-pill pc-only hidden" type="button" title="查看置顶活动公告" aria-label="查看置顶活动公告"></button>
       <button id="btn-announcement" class="link mute-btn" type="button" title="查看更新公告" aria-label="查看更新公告"><span class="pc-only">📢</span><svg class="icon m-only"><use href="#i-mega"/></svg></button>
       <button id="btn-mute" class="link mute-btn" type="button" aria-pressed="false" title="音效开关"><span class="pc-only">🔊</span><svg class="icon icon-on m-only"><use href="#i-vol"/></svg><svg class="icon icon-off m-only"><use href="#i-vol-x"/></svg></button>
       <button id="btn-logout" class="link mute-btn" type="button" title="退出登录" aria-label="退出登录"><span class="pc-only">退出</span><svg class="icon m-only"><use href="#i-exit"/></svg></button>
@@ -235,6 +235,7 @@
               <button type="button" class="hud-btn" data-sheet-source="#lot-messages" data-sheet-title="留言与来访" style="--stagger-i:1"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-chat"/></svg></span><span class="hud-label">留言</span></button>
               <button type="button" class="hud-btn" data-sheet-source="#lot-feed-card" data-sheet-title="朋友圈动态" style="--stagger-i:2"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-feed"/></svg></span><span class="hud-label">动态</span></button>
               <button type="button" class="hud-btn" data-tab="rank" style="--stagger-i:3"><span class="hud-disc" aria-hidden="true"><svg class="icon"><use href="#i-trophy"/></svg></span><span class="hud-label">排行</span></button>
+              <button type="button" class="hud-btn hud-event-btn hidden" id="btn-featured-event-hud" style="--stagger-i:4" title="查看置顶活动公告" aria-label="查看置顶活动公告"><span class="hud-disc" id="hud-event-icon" aria-hidden="true">🎄</span><span class="hud-label" id="hud-event-label">活动</span></button>
             </div>
             <!-- 移动端定位车辆跳转后的"返回上一家"浮钮（PC 隐藏，无返回栈时隐藏） -->
             <button type="button" class="lot-back-mobile m-only hidden" id="lot-back-mobile" aria-label="返回上一个车场">← 返回</button>

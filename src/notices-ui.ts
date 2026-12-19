@@ -12,16 +12,38 @@ export function createNoticesUi({
     try { await api('/api/me/seen', { method: 'POST', body: {} }); } catch { /* ignore */ }
   }
 
+  function featuredHudParts(label?: string) {
+    const raw = (label || '').trim();
+    const m = raw.match(/^(\p{Extended_Pictographic}\uFE0F?)\s*(.*)$/u);
+    const icon = m ? m[1] : '🎉';
+    const text = (m ? m[2] : raw).trim();
+    return { icon, shortLabel: text ? text.slice(0, 4) : '活动' };
+  }
+
   function syncAnnouncementBadges() {
     const ann = state.announcementState;
     const bell = document.getElementById('btn-announcement');
     if (bell) bell.classList.toggle('has-dot', Boolean(ann?.shouldShow));
+    const feat = ann?.featured;
+    const hasFeatDot = Boolean(ann?.featuredShouldShow);
     const pill = document.getElementById('btn-featured-event');
     if (pill) {
-      const feat = ann?.featured;
       pill.classList.toggle('hidden', !feat);
-      pill.classList.toggle('has-dot', Boolean(ann?.featuredShouldShow));
+      pill.classList.toggle('has-dot', hasFeatDot);
       if (feat) pill.textContent = feat.featuredLabel || ('v' + feat.version + ' 活动');
+    }
+    const hudBtn = document.getElementById('btn-featured-event-hud');
+    if (hudBtn) {
+      hudBtn.classList.toggle('hidden', !feat);
+      hudBtn.classList.toggle('has-dot', hasFeatDot);
+      if (feat) {
+        const { icon, shortLabel } = featuredHudParts(feat.featuredLabel);
+        const iconEl = document.getElementById('hud-event-icon');
+        const labelEl = document.getElementById('hud-event-label');
+        if (iconEl) iconEl.textContent = icon;
+        if (labelEl) labelEl.textContent = shortLabel;
+        hudBtn.title = feat.featuredLabel || feat.title || '查看置顶活动公告';
+      }
     }
   }
 
@@ -305,7 +327,7 @@ export function createNoticesUi({
         } catch (err) { toast(errorMessage(err), true); }
 
     } },
-    { selector: '#btn-featured-event', run: async () => {
+    { selector: '#btn-featured-event, #btn-featured-event-hud', run: async () => {
         try {
           const d = state.announcementState || await api('/api/announcement');
           state.announcementState = d;

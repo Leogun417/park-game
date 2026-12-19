@@ -167,12 +167,26 @@ export function createUiShell(
     // 未读提醒点：有新公告或置顶大活动未读时亮金点（关闭公告后由 closeModal 重算）
     const bell = document.getElementById('btn-announcement');
     if (bell) bell.classList.toggle('has-dot', Boolean(state.announcementState?.shouldShow));
+    const feat = state.announcementState?.featured;
+    const hasFeatDot = Boolean(state.announcementState?.featuredShouldShow);
     const eventPill = document.getElementById('btn-featured-event');
     if (eventPill) {
-      const feat = state.announcementState?.featured;
       eventPill.classList.toggle('hidden', !feat);
-      eventPill.classList.toggle('has-dot', Boolean(state.announcementState?.featuredShouldShow));
+      eventPill.classList.toggle('has-dot', hasFeatDot);
       if (feat) eventPill.textContent = feat.featuredLabel || ('v' + feat.version + ' 活动');
+    }
+    const eventHud = document.getElementById('btn-featured-event-hud');
+    if (eventHud) {
+      eventHud.classList.toggle('hidden', !feat);
+      eventHud.classList.toggle('has-dot', hasFeatDot);
+      if (feat) {
+        const raw = (feat.featuredLabel || '').trim();
+        const m = raw.match(/^(\p{Extended_Pictographic}\uFE0F?)\s*(.*)$/u);
+        const iconEl = document.getElementById('hud-event-icon');
+        const labelEl = document.getElementById('hud-event-label');
+        if (iconEl) iconEl.textContent = m ? m[1] : '🎉';
+        if (labelEl) labelEl.textContent = ((m ? m[2] : raw).trim() || '活动').slice(0, 4);
+      }
     }
     if (lastCoins !== null && state.me.coins !== lastCoins) spawnCoinFloat(state.me.coins - lastCoins);
     lastCoins = state.me.coins;

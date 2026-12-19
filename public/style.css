@@ -3818,6 +3818,16 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 }
 .hud-btn .hud-disc .icon { width: var(--icon-md); height: var(--icon-md); color: #5c4120; }
 .hud-btn .hud-disc .icon.is-car { color: #c03a2b; }
+.hud-event-btn .hud-disc {
+  background: linear-gradient(180deg, #fffdf0, #fde68a);
+  border-color: rgba(217, 119, 6, .72);
+  font-size: 20px;
+  line-height: 1;
+}
+.hud-event-btn .hud-label {
+  background: linear-gradient(180deg, rgba(164, 52, 32, .92), rgba(128, 36, 22, .94));
+  color: #fff8e7;
+}
 .hud-btn:active .hud-disc { transform: scale(.9); box-shadow: 0 2px 6px rgba(34, 22, 6, .2); }
 
 /* 未读提醒点：朋友圈动态有新消息时，「动态」圆钮右上角亮红点，点开面板看过即灭 */
