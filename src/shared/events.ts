@@ -49,7 +49,7 @@ export const SEASONAL_EVENTS: readonly SeasonalEvent[] = [
     banner: '圣诞限定雪景车场 + 圣诞派礼副业 + 平安夜/圣诞节免费领 12h 涡轮雪橇！',
     themeClass: 'event-xmas',
     landscapeBg: '/art/courtyard-xmas.jpg?v=2',
-    portraitBg: '/art/bg1-courtyard-xmas.jpg?v=2',
+    portraitBg: '/art/bg1-courtyard-xmas.jpg?v=3',
     snow: true,
     startAt: Date.parse('2026-12-19T00:00:00+08:00'),
     endAt: Date.parse('2026-12-25T23:59:59+08:00'),
