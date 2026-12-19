@@ -350,7 +350,7 @@ function verifyUpgrade(db, liveDir) {
   check('保留旧积分日', db.get("SELECT value FROM meta WHERE key='reportRewardDay'").value, '2026-10-28');
 
   // 切换日的新举报在升级后写入，供跨日分红核对
-  db.run("INSERT INTO reports VALUES('cutover-new','p_b','o','h',NULL,?,1000,300)", CUT + HOUR);
+  db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES('cutover-new','p_b','o','h',NULL,?,1000,300)", CUT + HOUR);
 }
 
 function makeCommunity(db) {
