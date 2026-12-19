@@ -218,3 +218,41 @@ test('sp01 秋名山五菱·漂移版：全天候稳定甩尾，不受昼夜光�
   }).report;
   assert.equal(normalNight.driftRate, 0);
 });
+
+test('活动限定车辆仅在活动派遣掉落，不进入常驻派遣掉落池', async t => {
+  const crypto = require('node:crypto');
+  let now = Date.parse('2026-12-19T14:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+
+  // 让所有随机都命中特殊车掉落，并在权重抽样时返回最大合法值（sp_xmas 位于列表末尾）
+  const seenTotals = [];
+  t.mock.method(crypto, 'randomInt', (min, max) => {
+    if (max === 10000) return 0; // 100% 触发特殊车掉落
+    seenTotals.push(max);
+    return max - 1;
+  });
+
+  const { request, players: [a, b] } = await game(t);
+
+  // 1) 常驻派遣（freight）即使在活动期间也绝不掉落 sp_xmas
+  const carA = (await request('cars', a.token)).cars[0];
+  const startRegular = await request('dispatch/start', a.token, { carId: carA.id, missionId: 'freight' });
+  now = startRegular.dispatch.endsAt + 1000;
+  const claimRegular = await request('dispatch/claim', a.token, { dispatchId: startRegular.dispatch.id });
+  assert.equal(claimRegular.bonusType, 'temp_car');
+  assert.notEqual(claimRegular.bonusName, '圣诞老人的涡轮雪橇');
+  assert.equal((await request('cars', a.token)).cars.some(c => c.modelId === 'sp_xmas'), false);
+  const regularPoolTotal = seenTotals.pop();
+
+  // 2) 活动派遣（xmas_delivery）在活动期间可正常掉落 sp_xmas，且权重池大于常驻池
+  const carB = (await request('cars', b.token)).cars[0];
+  const startEvent = await request('dispatch/start', b.token, { carId: carB.id, missionId: 'xmas_delivery' });
+  now = startEvent.dispatch.endsAt + 1000;
+  const claimEvent = await request('dispatch/claim', b.token, { dispatchId: startEvent.dispatch.id });
+  assert.equal(claimEvent.bonusType, 'temp_car');
+  assert.equal(claimEvent.bonusName, '圣诞老人的涡轮雪橇');
+  assert.equal((await request('cars', b.token)).cars.some(c => c.modelId === 'sp_xmas'), true);
+  const eventPoolTotal = seenTotals.pop();
+
+  assert.ok(eventPoolTotal > regularPoolTotal, `预期活动池权重 ${eventPoolTotal} > 常驻池权重 ${regularPoolTotal}`);
+});

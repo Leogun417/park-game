@@ -36,9 +36,9 @@ export function createDispatch(services: Pick<GameServices,
     return services.activeEvent ? (services.activeEvent(time)?.extraMissions || []) : [];
   }
 
-  function pickWeightedSpecialId(time: number): string {
-    const ev = services.activeEvent ? services.activeEvent(time) : null;
-    const candidates = SPECIAL_MODEL_DEFS.filter(d => !d.eventOnly || d.eventOnly === ev?.id);
+  function pickWeightedSpecialId(time: number, includeEventCars = false): string {
+    const ev = includeEventCars && services.activeEvent ? services.activeEvent(time) : null;
+    const candidates = SPECIAL_MODEL_DEFS.filter(d => !d.eventOnly || (includeEventCars && d.eventOnly === ev?.id));
     const total = candidates.reduce((s, d) => s + d.weight, 0);
     let r = crypto.randomInt(0, total);
     for (const d of candidates) {
@@ -48,7 +48,7 @@ export function createDispatch(services: Pick<GameServices,
     return candidates[0].id;
   }
 
-  function grantSpecialCarOrCash(playerId: string, hours: number, baseInc: number, time: number): {
+  function grantSpecialCarOrCash(playerId: string, hours: number, baseInc: number, time: number, includeEventCars = false): {
     tempModel?: CarModel;
     extraCoins: number;
     note: string;
@@ -61,7 +61,7 @@ export function createDispatch(services: Pick<GameServices,
         note: `限定体验券（当前已有体验车，自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
       };
     }
-    const specialId = pickWeightedSpecialId(time);
+    const specialId = pickWeightedSpecialId(time, includeEventCars);
     createCar(playerId, specialId, time, time + hours * 3600_000);
     const def = specialDefById(specialId)!;
     const model = modelOf({ modelId: specialId });
@@ -362,7 +362,7 @@ export function createDispatch(services: Pick<GameServices,
       } else if (mission.id === 'xmas_delivery') {
         // 18% 掉 8h 随机特殊限定车 + 16% 掉常规道具
         if (roll < 1800) {
-          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
+          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time, true);
           totalCoins += resCar.extraCoins;
           notes.push(resCar.note);
           bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
