@@ -149,10 +149,30 @@ export function createAdminUi({
       credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } : null;
   }
 
+  function renderAdminEvents() {
+    const box = $('#adm-events');
+    if (!box) return;
+    const list = state.overview?.events || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="empty-state">暂无配置活动</div>';
+      return;
+    }
+    box.innerHTML = list.map(ev => {
+      const statusText = ev.activeNow ? '🟢 进行中' : ev.enabled ? '⏳ 未到时段/已结束' : '⛔ 已手动关闭';
+      return '<div class="dispatch-active-row" style="margin:6px 0"><div><strong>' + esc(ev.name) + '</strong> ' +
+        '<span class="badge ' + (ev.activeNow ? 'parked' : 'idle') + '">' + statusText + '</span>' +
+        '<div class="sub">' + esc(ev.banner) + '</div>' +
+        '<div class="sub">时段：' + esc(formatDateTime(ev.startAt)) + ' ～ ' + esc(formatDateTime(ev.endAt)) + '</div></div>' +
+        '<button type="button" class="btn ' + (ev.enabled ? 'danger' : 'primary') + '" data-toggle-event="' + esc(ev.id) + '" data-event-next="' + (ev.enabled ? '0' : '1') + '">' +
+        (ev.enabled ? '暂停/关闭活动' : '开启活动') + '</button></div>';
+    }).join('');
+  }
+
   function renderAdminPage() {
     const codesBox = $('#adm-codes');
     const playersBox = $('#adm-players');
     renderWxTemplates();
+    renderAdminEvents();
     if (!state.overview) {
       state.adminSelected.clear();
       $<HTMLButtonElement>('#adm-copy-unused').disabled = true;
@@ -431,6 +451,19 @@ export function createAdminUi({
           await refreshAdminView();
         } catch (err) { toast(errorMessage(err), true); }
 
+    } },
+    { selector: '[data-toggle-event]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        const eventId = btn.dataset.toggleEvent!;
+        const enabled = btn.dataset.eventNext === '1';
+        try {
+          await api('/api/admin/events/toggle', { method: 'POST', body: { eventId, enabled } });
+          toast(enabled ? '已开启活动' : '已关闭活动');
+          await loadAdmin();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
     } },
     { selector: '#adm-wx-qr-gen', run: async () => {
         try {

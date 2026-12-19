@@ -160,9 +160,9 @@ test('批量删号可清理举报记录，并结算未被删除玩家的停车�
 test('新增车型奔驰大G与管理员限时赠送体验车：不可卖出、不虚增资产与商店物价、到期自动结算回收', async t => {
   const { request, players: [a, b], batch, db } = await game(t);
 
-  // 1. 验证奔驰大G（m26）存在且参数正确
+  // 1. 验证奔驰大G（m26）及扩充后的 36 款目录存在且参数正确
   const carsRes = await request('cars', a.token);
-  assert.equal(carsRes.models.length, 26);
+  assert.equal(carsRes.models.length, 36);
   const gClass = carsRes.models.find(m => m.id === 'm26');
   assert.ok(gClass);
   assert.equal(gClass.name, '奔驰大G');
@@ -170,6 +170,13 @@ test('新增车型奔驰大G与管理员限时赠送体验车：不可卖出、�
   assert.equal(gClass.tier, 6);
   assert.equal(gClass.style, 'A');
   assert.ok(gClass.image.startsWith('/art/cars/m26.webp'));
+  const l5 = carsRes.models.find(m => m.id === 'm32');
+  assert.ok(l5);
+  assert.equal(l5.name, '红旗国礼 L5');
+  assert.equal(l5.price, 13000000);
+  assert.equal(l5.tier, 7);
+  assert.equal(l5.style, 'S');
+  assert.ok(l5.image.startsWith('/art/cars/m32.webp'));
 
   const assetBefore = (await request('leaderboard', a.token)).asset.find(r => r.id === a.player.id).asset;
   const shopBefore = await request('shop', a.token);

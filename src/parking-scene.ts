@@ -68,7 +68,35 @@ const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
 // 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 道路漆面标线），避免 cover 裁切错位。
 const PORTRAIT_BACKGROUNDS = ['/art/bg1-courtyard.jpg?v=2'] as const;
 
+let activeSeasonalVisual: { landscapeBg?: string; portraitBg?: string; snow?: boolean; themeClass?: string } | null = null;
+
+export function setActiveSeasonalVisual(ev: { landscapeBg?: string; portraitBg?: string; snow?: boolean; themeClass?: string } | null): void {
+  activeSeasonalVisual = ev;
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('event-xmas', Boolean(ev?.themeClass === 'event-xmas'));
+    const existing = document.getElementById('xmas-snow-layer');
+    if (ev?.snow) {
+      if (!existing) {
+        const layer = document.createElement('div');
+        layer.id = 'xmas-snow-layer';
+        layer.className = 'xmas-snow-layer';
+        layer.setAttribute('aria-hidden', 'true');
+        layer.innerHTML = Array.from({ length: 18 }, (_, i) =>
+          `<i class="xmas-flake" style="--x:${(i * 37 + 5) % 98}%;--d:${(i % 6) * 1.4}s;--s:${7 + (i % 5) * 2}s;--sz:${3 + (i % 4)}px"></i>`
+        ).join('');
+        document.body.appendChild(layer);
+      }
+    } else if (existing) {
+      existing.remove();
+    }
+  }
+}
+
 function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
+  if (activeSeasonalVisual) {
+    const seasonal = orient === 'portrait' ? activeSeasonalVisual.portraitBg : activeSeasonalVisual.landscapeBg;
+    if (seasonal) return seasonal;
+  }
   const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
   if (pool.length < 2) return pool[0];
   let hash = 5381;

@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 15) throw new Error('数据库版本比当前程序更新');
-      if (version === 15) return;
+      if (version < 0 || version > 17) throw new Error('数据库版本比当前程序更新');
+      if (version === 17) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -417,12 +417,49 @@ function openStore(dir) {
           }
         }
       }
+      function upgradeDispatches(v) {
+        if (v < 16) {
+          connection.exec(`CREATE TABLE IF NOT EXISTS car_dispatches (
+            id TEXT PRIMARY KEY,
+            playerId TEXT NOT NULL REFERENCES players(id),
+            carId TEXT NOT NULL,
+            missionId TEXT NOT NULL,
+            dayKey TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'CLAIMED', 'CANCELLED')),
+            startedAt INTEGER NOT NULL,
+            endsAt INTEGER NOT NULL,
+            claimedAt INTEGER NOT NULL DEFAULT 0,
+            rewardCoins INTEGER NOT NULL DEFAULT 0,
+            rewardSummary TEXT NOT NULL DEFAULT ''
+          ) STRICT`);
+          connection.exec('CREATE INDEX IF NOT EXISTS car_dispatches_player ON car_dispatches(playerId, dayKey, status)');
+          connection.exec('CREATE INDEX IF NOT EXISTS car_dispatches_car ON car_dispatches(carId, status)');
+          connection.exec("CREATE UNIQUE INDEX IF NOT EXISTS car_dispatches_active_car ON car_dispatches(carId) WHERE status = 'ACTIVE'");
+        }
+      }
+      function upgradeSpecialCars(v) {
+        if (v < 17) {
+          const carCols = db.all('PRAGMA table_info(cars)').map(c => c.name);
+          if (!carCols.includes('effectivePrice')) {
+            connection.exec('ALTER TABLE cars ADD COLUMN effectivePrice INTEGER NOT NULL DEFAULT 0');
+          }
+          if (!carCols.includes('driftCount')) {
+            connection.exec('ALTER TABLE cars ADD COLUMN driftCount INTEGER NOT NULL DEFAULT 0');
+          }
+          const playerCols = db.all('PRAGMA table_info(players)').map(c => c.name);
+          if (!playerCols.includes('specialUnlocked')) {
+            connection.exec("ALTER TABLE players ADD COLUMN specialUnlocked TEXT NOT NULL DEFAULT ''");
+          }
+        }
+      }
       if (version >= 10) {
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
-        connection.exec('PRAGMA user_version = 15');
+        upgradeDispatches(version);
+        upgradeSpecialCars(version);
+        connection.exec('PRAGMA user_version = 17');
         return;
       }
       if (version === 0) {
@@ -440,7 +477,9 @@ function openStore(dir) {
         upgradeWechat(version);
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
-        connection.exec('PRAGMA user_version = 15');
+        upgradeDispatches(version);
+        upgradeSpecialCars(version);
+        connection.exec('PRAGMA user_version = 17');
         return;
       }
       if (version < 2) {
@@ -506,7 +545,9 @@ function openStore(dir) {
       upgradeWechat(version);
       upgradeEconomyIndex(version);
       upgradePlayerStats(version);
-      connection.exec('PRAGMA user_version = 15');
+      upgradeDispatches(version);
+      upgradeSpecialCars(version);
+      connection.exec('PRAGMA user_version = 17');
     });
     return db;
   } catch (error) {

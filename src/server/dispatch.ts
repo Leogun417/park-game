@@ -1,0 +1,435 @@
+import {
+  DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS,
+  dispatchBaseIncome, dispatchMissionById, dispatchQuote, type DispatchMission
+} from '../shared/dispatch';
+import { SPECIAL_MODEL_DEFS, specialDefById } from '../shared/special-cars';
+import type { SeasonalEvent } from '../shared/events';
+import type { CarModel, GameServices, Request, Response, ShopItem } from './service-types';
+
+interface DispatchRow {
+  id: string;
+  playerId: string;
+  carId: string;
+  missionId: string;
+  dayKey: string;
+  status: 'ACTIVE' | 'CLAIMED' | 'CANCELLED';
+  startedAt: number;
+  endsAt: number;
+  claimedAt: number;
+  rewardCoins: number;
+  rewardSummary: string;
+}
+
+export function createDispatch(services: Pick<GameServices,
+  'ITEM_MAP' | 'LEDGER_MAX_ROWS' | 'MAX_PER_MODEL' | 'MODELS' | 'countCars' | 'createCar' | 'crypto'
+  | 'db' | 'fail' | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'localDayKey' | 'modelOf' | 'ok'
+  | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'readBody' | 'requireUser' | 'sendSse'
+  | 'trimHistory' | 'uid'
+> & { activeEvent?: (time?: number) => SeasonalEvent | null }) {
+  const {
+    ITEM_MAP, LEDGER_MAX_ROWS, MAX_PER_MODEL, MODELS, countCars, createCar, crypto, db, fail,
+    fleetEconomyIndex, itemPriceForPlayer, localDayKey, modelOf, ok, purgeExpiredCars,
+    pushFeed, pushLedger, readBody, requireUser, sendSse, trimHistory, uid
+  } = services;
+
+  function currentExtraMissions(time: number): readonly DispatchMission[] {
+    return services.activeEvent ? (services.activeEvent(time)?.extraMissions || []) : [];
+  }
+
+  function pickWeightedSpecialId(time: number): string {
+    const ev = services.activeEvent ? services.activeEvent(time) : null;
+    const candidates = SPECIAL_MODEL_DEFS.filter(d => !d.eventOnly || d.eventOnly === ev?.id);
+    const total = candidates.reduce((s, d) => s + d.weight, 0);
+    let r = crypto.randomInt(0, total);
+    for (const d of candidates) {
+      if (r < d.weight) return d.id;
+      r -= d.weight;
+    }
+    return candidates[0].id;
+  }
+
+  function grantSpecialCarOrCash(playerId: string, hours: number, baseInc: number, time: number): {
+    tempModel?: CarModel;
+    extraCoins: number;
+    note: string;
+  } {
+    const hasTemp = Boolean(db.get('SELECT 1 FROM cars WHERE playerId = ? AND expiresAt > ? LIMIT 1', playerId, time));
+    if (hasTemp) {
+      const cash = Math.max(1000, Math.round((baseInc * 0.20) / 100) * 100);
+      return {
+        extraCoins: cash,
+        note: `限定体验券（当前已有体验车，自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
+      };
+    }
+    const specialId = pickWeightedSpecialId(time);
+    createCar(playerId, specialId, time, time + hours * 3600_000);
+    const def = specialDefById(specialId)!;
+    const model = modelOf({ modelId: specialId });
+    return {
+      tempModel: model,
+      extraCoins: 0,
+      note: `喜提 ${hours} 小时特殊限定车 ${def.skill.icon}「${def.name}」`
+    };
+  }
+
+  function viewDispatchRow(row: DispatchRow, time: number) {
+    const extra = currentExtraMissions(time);
+    const mission = dispatchMissionById(row.missionId, extra);
+    const car = db.get<{ id: string; modelId: string; effectivePrice?: number }>('SELECT id, modelId, effectivePrice FROM cars WHERE id = ?', row.carId);
+    const model = car ? modelOf(car) : null;
+    const quote = model && mission ? dispatchQuote(mission.id, model.price, model.tier, extra) : null;
+    return {
+      id: row.id,
+      carId: row.carId,
+      modelId: model?.id || '',
+      modelName: model?.name || '已售车辆',
+      missionId: row.missionId,
+      missionName: mission?.name || row.missionId,
+      missionIcon: mission?.icon || '💼',
+      status: row.status,
+      startedAt: row.startedAt,
+      endsAt: row.endsAt,
+      claimedAt: row.claimedAt,
+      ready: row.status === 'ACTIVE' && time >= row.endsAt,
+      remainingMs: row.status === 'ACTIVE' ? Math.max(0, row.endsAt - time) : 0,
+      expectedCoins: quote ? quote.rewardCoins : row.rewardCoins,
+      bonusChance: quote ? quote.bonusChance : 0,
+      bonusLabel: mission?.bonusLabel || '',
+      rewardCoins: row.rewardCoins,
+      rewardSummary: row.rewardSummary
+    };
+  }
+
+  function getDispatchState(playerId: string, time = Date.now()) {
+    const dayKey = localDayKey(time);
+    const usedToday = db.get<{ c: number }>(
+      'SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND dayKey = ?',
+      playerId, dayKey
+    )?.c ?? 0;
+    const activeRows = db.all<DispatchRow>(
+      "SELECT * FROM car_dispatches WHERE playerId = ? AND status = 'ACTIVE' ORDER BY startedAt ASC",
+      playerId
+    );
+    const historyRows = db.all<DispatchRow>(
+      "SELECT * FROM car_dispatches WHERE playerId = ? AND status = 'CLAIMED' ORDER BY claimedAt DESC LIMIT 5",
+      playerId
+    );
+    const active = activeRows.map(r => viewDispatchRow(r, time));
+    return {
+      dailyLimit: DISPATCH_DAILY_LIMIT,
+      usedToday,
+      remainingToday: Math.max(0, DISPATCH_DAILY_LIMIT - usedToday),
+      maxConcurrent: DISPATCH_MAX_CONCURRENT,
+      activeCount: active.length,
+      claimableCount: active.filter(d => d.ready).length,
+      active,
+      history: historyRows.map(r => viewDispatchRow(r, time)),
+      missions: [...currentExtraMissions(time), ...DISPATCH_MISSIONS]
+    };
+  }
+
+  function grantItemOrCash(playerId: string, itemId: string, priceBasis: number): {
+    grantedItem?: ShopItem;
+    extraCoins: number;
+    note: string;
+  } {
+    const item = ITEM_MAP[itemId];
+    if (!item) return { extraCoins: 0, note: '' };
+    const price = itemPriceForPlayer(item, priceBasis);
+    const inv = db.get<{ qty: number }>('SELECT qty FROM player_items WHERE playerId = ? AND itemId = ?', playerId, item.id);
+    const curQty = inv?.qty || 0;
+    if (curQty >= item.bagCap) {
+      const cash = Math.max(500, Math.round((price * 0.5) / 100) * 100);
+      return {
+        extraCoins: cash,
+        note: `获赠「${item.name}」（背包已满自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
+      };
+    }
+    // 免费掉落的护盾记 lastPaidPrice = 0，避免触发护盾时凭空印出高额安慰金供好友互刷。
+    const recordPrice = item.id === 'shield' ? 0 : price;
+    db.run(`INSERT INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, ?, 1, ?)
+      ON CONFLICT(playerId, itemId) DO UPDATE SET qty = qty + 1,
+        lastPaidPrice = CASE WHEN qty = 0 THEN excluded.lastPaidPrice ELSE lastPaidPrice END`,
+      playerId, item.id, recordPrice);
+    if (item.id === 'bounty') {
+      db.run(`UPDATE player_items SET bountyPrices = json_insert(bountyPrices, '$[#]', CAST(? AS INTEGER))
+        WHERE playerId = ? AND itemId = 'bounty'`, price, playerId);
+    }
+    return {
+      grantedItem: item,
+      extraCoins: 0,
+      note: `额外掉落 ${item.icon}「${item.name}」×1`
+    };
+  }
+
+  function grantTempCarOrCash(playerId: string, targetTier: number, hours: number, baseInc: number, time: number): {
+    tempModel?: CarModel;
+    extraCoins: number;
+    note: string;
+  } {
+    const hasTemp = Boolean(db.get('SELECT 1 FROM cars WHERE playerId = ? AND expiresAt > ? LIMIT 1', playerId, time));
+    const pool = MODELS.filter(m => m.tier === targetTier && countCars(playerId, m.id) < MAX_PER_MODEL);
+    if (hasTemp || !pool.length) {
+      const cash = Math.max(1000, Math.round((baseInc * 0.20) / 100) * 100);
+      return {
+        extraCoins: cash,
+        note: hasTemp
+          ? `豪车体验券（当前已有体验车，自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
+          : `豪车体验券（折现 +${cash.toLocaleString('zh-CN')} 金币）`
+      };
+    }
+    const picked = pool[crypto.randomInt(0, pool.length)];
+    createCar(playerId, picked.id, time, time + hours * 3600_000);
+    return {
+      tempModel: picked,
+      extraCoins: 0,
+      note: `喜提 ${hours} 小时限时体验车「${picked.name}」`
+    };
+  }
+
+  function dispatchOverview(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    purgeExpiredCars(Date.now());
+    return ok(res, getDispatchState(player.id, Date.now()));
+  }
+
+  async function dispatchStart(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const carId = String(b.carId || '');
+    const missionId = String(b.missionId || '');
+    const time = Date.now();
+    const extra = currentExtraMissions(time);
+    const mission = dispatchMissionById(missionId, extra);
+    if (!mission) return fail(res, 400, '派遣项目不存在');
+    purgeExpiredCars(time);
+    const dayKey = localDayKey(time);
+
+    const created = db.transaction(() => {
+      const car = db.get<{ id: string; playerId: string; modelId: string; parkedSlotId: string | null; expiresAt: number }>(
+        'SELECT id, playerId, modelId, parkedSlotId, expiresAt FROM cars WHERE id = ? AND playerId = ?',
+        carId, player.id
+      );
+      if (!car) throw Object.assign(new Error('没有这辆车'), { status: 400 });
+      if (car.expiresAt > 0) throw Object.assign(new Error('限时体验车不可外出派遣'), { status: 400 });
+      if (car.parkedSlotId) throw Object.assign(new Error('车辆正在停放中，请先开回车库再派遣'), { status: 409 });
+
+      const activeForCar = db.get("SELECT 1 FROM car_dispatches WHERE carId = ? AND status = 'ACTIVE'", car.id);
+      if (activeForCar) throw Object.assign(new Error('这辆车已经在外出派遣中'), { status: 409 });
+
+      const activeCount = db.get<{ c: number }>(
+        "SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND status = 'ACTIVE'",
+        player.id
+      )?.c ?? 0;
+      if (activeCount >= DISPATCH_MAX_CONCURRENT) {
+        throw Object.assign(new Error(`同时最多派遣 ${DISPATCH_MAX_CONCURRENT} 辆车，请等待当前任务收工`), { status: 409 });
+      }
+
+      const usedToday = db.get<{ c: number }>(
+        'SELECT count(*) AS c FROM car_dispatches WHERE playerId = ? AND dayKey = ?',
+        player.id, dayKey
+      )?.c ?? 0;
+      if (usedToday >= DISPATCH_DAILY_LIMIT) {
+        throw Object.assign(new Error(`今日副业派遣次数已用完（每日限 ${DISPATCH_DAILY_LIMIT} 次）`), { status: 429 });
+      }
+
+      const model = modelOf(car);
+      const quote = dispatchQuote(mission.id, model.price, model.tier, extra)!;
+      if (!quote.eligible) {
+        throw Object.assign(new Error(`${mission.name} 需要 T${mission.minTier}+ 车型（当前 ${model.name} 为 T${model.tier}）`), { status: 400 });
+      }
+
+      const id = uid('dsp');
+      const endsAt = time + quote.durationMs;
+      db.run(`INSERT INTO car_dispatches (id, playerId, carId, missionId, dayKey, status, startedAt, endsAt, rewardCoins)
+        VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
+        id, player.id, car.id, mission.id, dayKey, time, endsAt, quote.rewardCoins);
+      return { id, carId: car.id, modelName: model.name, missionId: mission.id, missionName: mission.name, startedAt: time, endsAt, expectedCoins: quote.rewardCoins };
+    });
+
+    return ok(res, { dispatch: created, state: getDispatchState(player.id, time) });
+  }
+
+  async function dispatchClaim(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const dispatchId = String(b.dispatchId || '');
+    const time = Date.now();
+    purgeExpiredCars(time);
+
+    let feedPushed = false;
+    const result = db.transaction(() => {
+      const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
+      const row = db.get<DispatchRow>(
+        'SELECT * FROM car_dispatches WHERE id = ? AND playerId = ?',
+        dispatchId, player.id
+      );
+      if (!row || row.status !== 'ACTIVE') {
+        throw Object.assign(new Error('该派遣任务不存在或已结算'), { status: 409 });
+      }
+      if (time < row.endsAt) {
+        const leftMin = Math.ceil((row.endsAt - time) / 60_000);
+        throw Object.assign(new Error(`还在干活中，还剩约 ${leftMin} 分钟收工`), { status: 409 });
+      }
+
+      const car = db.get<{ id: string; modelId: string; effectivePrice?: number }>('SELECT id, modelId, effectivePrice FROM cars WHERE id = ?', row.carId);
+      const model = car ? modelOf(car) : MODELS[0];
+      const extra = currentExtraMissions(time);
+      const mission = dispatchMissionById(row.missionId, extra) || DISPATCH_MISSIONS[0];
+      const quote = dispatchQuote(mission.id, model.price, model.tier, extra)!;
+      const baseInc = dispatchBaseIncome(model.price);
+      // 定价基准取 min(车队 E, 派出车 baseInc)，避免低价门槛车塞满背包蹭顶配车队 E 折现。
+      const itemPriceBasis = Math.min(eValue, baseInc);
+      const baseCoins = row.rewardCoins > 0 ? row.rewardCoins : quote.rewardCoins;
+
+      let totalCoins = baseCoins;
+      const notes: string[] = [`保底酬劳 +${baseCoins.toLocaleString('zh-CN')} 金币`];
+      let bonusType: 'none' | 'item' | 'temp_car' | 'cash_convert' = 'none';
+      let bonusName = '';
+
+      const roll = crypto.randomInt(0, 10000);
+
+      if (mission.id === 'xmas_delivery') {
+        // 15% 掉 8h 随机特殊限定车 + 20% 掉常规道具
+        if (roll < 1500) {
+          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
+          totalCoins += resCar.extraCoins;
+          notes.push(resCar.note);
+          bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
+          bonusName = resCar.tempModel?.name || '';
+          if (resCar.tempModel) {
+            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+              `🎅 ${player.username} 帮圣诞老人派礼立大功，喜提 8 小时限定「${resCar.tempModel.name}」！`, time);
+            feedPushed = true;
+          }
+        } else if (roll < 3500) {
+          const itemRoll = crypto.randomInt(0, 100);
+          const itemId = itemRoll < 45 ? 'insure' : itemRoll < 80 ? 'bounty' : 'cone';
+          const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
+          totalCoins += resItem.extraCoins;
+          notes.push(resItem.note);
+          bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
+          bonusName = resItem.grantedItem?.name || '';
+        }
+      } else if (mission.id === 'night_ride') {
+        if (roll < Math.round(quote.bonusChance * 10000)) {
+          const itemRoll = crypto.randomInt(0, 100);
+          const itemId = itemRoll < 45 ? 'insure' : itemRoll < 80 ? 'bounty' : 'cone';
+          const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
+          totalCoins += resItem.extraCoins;
+          notes.push(resItem.note);
+          bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
+          bonusName = resItem.grantedItem?.name || '';
+        }
+      } else if (mission.id === 'wedding') {
+        // 3% 稀有护盾 + 25% 违停险（互斥）
+        const itemId = roll < 300 ? 'shield' : roll < 2800 ? 'insure' : '';
+        if (itemId) {
+          const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
+          totalCoins += resItem.extraCoins;
+          notes.push(resItem.note);
+          bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
+          bonusName = resItem.grantedItem?.name || '';
+          if (resItem.grantedItem?.id === 'shield') {
+            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+              `💐 ${player.username} 派 ${model.name} 去当婚庆头车大获好评，顺手抱回「${resItem.grantedItem.name}」×1！`, time);
+            feedPushed = true;
+          }
+        }
+      } else if (mission.id === 'movie_stunt') {
+        if (roll < Math.round(quote.bonusChance * 10000)) {
+          // 25% 抽特殊限定车池 / 75% 抽常规高一档豪车
+          const useSpecial = crypto.randomInt(0, 100) < 25;
+          const resCar = useSpecial
+            ? grantSpecialCarOrCash(player.id, 8, baseInc, time)
+            : grantTempCarOrCash(player.id, Math.min(7, model.tier + 1), 8, baseInc, time);
+          totalCoins += resCar.extraCoins;
+          notes.push(resCar.note);
+          bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
+          bonusName = resCar.tempModel?.name || '';
+          if (resCar.tempModel) {
+            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+              `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片，片场制片回赠 8 小时「${resCar.tempModel.name}」体验车！`, time);
+            feedPushed = true;
+          }
+        }
+      } else if (mission.id === 'vip_escort') {
+        // 12% 8h 体验车（30% 特殊限定池 / 70% T7 常规殿堂）+ 5% 稀有护盾 + 30% 违停险
+        if (roll < 1200) {
+          const useSpecial = crypto.randomInt(0, 100) < 30;
+          const resCar = useSpecial
+            ? grantSpecialCarOrCash(player.id, 8, baseInc, time)
+            : grantTempCarOrCash(player.id, 7, 8, baseInc, time);
+          totalCoins += resCar.extraCoins;
+          notes.push(resCar.note);
+          bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
+          bonusName = resCar.tempModel?.name || '';
+          if (resCar.tempModel) {
+            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+              `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，获赠 8 小时殿堂级「${resCar.tempModel.name}」体验车！`, time);
+            feedPushed = true;
+          }
+        } else if (roll < 1700 || roll < 4700) {
+          const itemId = roll < 1700 ? 'shield' : 'insure';
+          const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
+          totalCoins += resItem.extraCoins;
+          notes.push(resItem.note);
+          bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
+          bonusName = resItem.grantedItem?.name || '';
+          if (resItem.grantedItem?.id === 'shield') {
+            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+              `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，大佬随手赏了一张「${resItem.grantedItem.name}」！`, time);
+            feedPushed = true;
+          }
+        }
+      }
+
+      const summary = notes.join(' · ');
+      const updated = db.run(
+        "UPDATE car_dispatches SET status = 'CLAIMED', claimedAt = ?, rewardCoins = ?, rewardSummary = ? WHERE id = ? AND status = 'ACTIVE'",
+        time, totalCoins, summary, row.id
+      );
+      if (!updated.changes) throw Object.assign(new Error('该派遣任务已结算'), { status: 409 });
+
+      const fresh = db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)!;
+      const coins = fresh.coins + totalCoins;
+      db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
+      pushLedger(player.id, 'DISPATCH_REWARD', totalCoins, mission.id, time);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+
+      return {
+        coins,
+        rewardCoins: totalCoins,
+        bonusType,
+        bonusName,
+        summary,
+        missionName: mission.name,
+        modelName: model.name
+      };
+    });
+
+    if (feedPushed) sendSse({ type: 'feed' });
+    return ok(res, { ...result, state: getDispatchState(player.id, time) });
+  }
+
+  async function dispatchCancel(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const dispatchId = String(b.dispatchId || '');
+    const time = Date.now();
+    db.transaction(() => {
+      const updated = db.run(
+        "UPDATE car_dispatches SET status = 'CANCELLED', claimedAt = ? WHERE id = ? AND playerId = ? AND status = 'ACTIVE'",
+        time, dispatchId, player.id
+      );
+      if (!updated.changes) throw Object.assign(new Error('该派遣任务不存在或已结束'), { status: 409 });
+    });
+    return ok(res, { state: getDispatchState(player.id, time) });
+  }
+
+  return { getDispatchState, dispatchOverview, dispatchStart, dispatchClaim, dispatchCancel };
+}

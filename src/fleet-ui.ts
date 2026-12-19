@@ -1,6 +1,6 @@
 import { $, $$, errorMessage, setTabBadge } from './ui-dom.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg } from './parking-scene.js';
-import { renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
+import { renderDispatchModal, renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
 import { renderMyItems, renderItemShop } from './item-shop.js';
 import { renderMarketCars } from './car-market.js';
 import { pokedexProgress } from './shared/economy.js';
@@ -21,10 +21,11 @@ export function createFleetUi({
   function renderGarage() {
     if (!state.me) return;
     const unlocked = unlockedModelSet();
-    const pdx = pokedexProgress(unlocked.size, state.models.length || 26, state.me.pokedexClaimed || []);
-    setTabBadge('garage', pdx.claimableCount);
+    const pdx = pokedexProgress(unlocked.size, state.models.length || 36, state.me.pokedexClaimed || []);
+    const eventBadge = state.activeEvent?.loginGiftClaimable ? 1 : 0;
+    setTabBadge('garage', pdx.claimableCount + (state.dispatchState?.claimableCount || 0) + eventBadge);
     $('#tab-garage').innerHTML = renderGarageView({
-      me: state.me, cars: state.cars, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, isCarFull, modelStyleBadge
+      me: state.me, cars: state.cars, dispatch: state.dispatchState, activeEvent: state.activeEvent, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, isCarFull, modelStyleBadge
     });
   }
 
@@ -141,6 +142,96 @@ export function createFleetUi({
         openSellModal(sellCar.dataset.sellCar!);
 
     } },
+    { selector: '[data-claim-event-gift]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        try {
+          const d = await api('/api/event/claim-gift', { method: 'POST', body: {} });
+          toast('🎅 领取成功！+' + d.giftCoins.toLocaleString('zh-CN') + ' 金币，获赠 ' + d.tempCarHours + 'h「' + d.tempCarName + '」！');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
+    { selector: '[data-abandon-temp]', run: (btn: HTMLButtonElement) => {
+        const carId = btn.dataset.abandonTemp!;
+        const car = state.cars.find(c => c.id === carId && c.expiresAt > 0 && c.status === 'IDLE');
+        if (!car) return toast('只能放弃空闲中的体验车', true);
+        openModal('确认折现放弃体验车',
+          '<p>放弃 <b>' + esc(car.model.name) + '</b> 后，该体验车将立即回收并按等效基础收益的 20% 折现为金币，方便继续通过派遣获取其他体验车。</p>' +
+          '<footer class="parking-dialog-footer"><button type="button" class="btn" id="abandon-no">先留着</button>' +
+          '<button type="button" class="dialog-action" id="abandon-yes">确认折现放弃</button></footer>');
+        $('#abandon-no').onclick = closeModal;
+        const yes = $<HTMLButtonElement>('#abandon-yes');
+        yes.onclick = async () => {
+          yes.disabled = true;
+          try {
+            const d = await api('/api/cars/abandon-temp', { method: 'POST', body: { carId } });
+            closeModal();
+            toast('已折现放弃 ' + d.modelName + '，获得 +' + d.refund.toLocaleString('zh-CN') + ' 金币');
+            await loadAll();
+          } catch (err) {
+            yes.disabled = false;
+            toast(errorMessage(err), true);
+          }
+        };
+    } },
+    { selector: '[data-dispatch-car]', run: (btn: HTMLButtonElement) => {
+        const car = state.cars.find(c => c.id === btn.dataset.dispatchCar && c.status === 'IDLE');
+        if (!car) return toast('只能派遣空闲车辆', true);
+        if (car.expiresAt) return toast('限时体验车不可外出派遣', true);
+        openModal('💼 选择副业派遣项目', renderDispatchModal(car, state.dispatchState));
+    } },
+    { selector: '[data-dispatch-start]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        try {
+          const d = await api('/api/dispatch/start', {
+            method: 'POST',
+            body: { carId: btn.dataset.dispatchCarId!, missionId: btn.dataset.dispatchStart! }
+          });
+          closeModal();
+          toast('已派出 ' + d.dispatch.modelName + ' 执行「' + d.dispatch.missionName + '」');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
+    { selector: '[data-dispatch-claim]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        try {
+          const d = await api('/api/dispatch/claim', {
+            method: 'POST',
+            body: { dispatchId: btn.dataset.dispatchClaim! }
+          });
+          toast('🎉 ' + d.modelName + ' 收工！' + d.summary);
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
+    { selector: '[data-dispatch-cancel]', run: (btn: HTMLButtonElement) => {
+        const dispatchId = btn.dataset.dispatchCancel!;
+        openModal('确认提前召回',
+          '<p>提前召回后车辆将立刻恢复空闲，但<b>不会获得任何酬劳</b>，且<b>今日派遣次数不退还</b>。</p>' +
+          '<footer class="parking-dialog-footer"><button type="button" class="btn" id="dsp-cancel-no">继续干活</button>' +
+          '<button type="button" class="dialog-action danger" id="dsp-cancel-yes">确认召回</button></footer>');
+        $('#dsp-cancel-no').onclick = closeModal;
+        const yes = $<HTMLButtonElement>('#dsp-cancel-yes');
+        yes.onclick = async () => {
+          yes.disabled = true;
+          try {
+            await api('/api/dispatch/cancel', { method: 'POST', body: { dispatchId } });
+            closeModal();
+            toast('已提前召回车辆');
+            await loadAll();
+          } catch (err) {
+            yes.disabled = false;
+            toast(errorMessage(err), true);
+          }
+        };
+    } },
     { selector: '[data-buy]', run: (buy: HTMLButtonElement) => {
         const model = state.models.find(m => m.id === buy.dataset.buy);
         if (!model) return toast('车型不存在', true);
@@ -192,7 +283,7 @@ export function createFleetUi({
     { selector: '[data-pokedex-view]', run: () => {
         if (!state.me) return;
         const unlocked = unlockedModelSet();
-        const pdx = pokedexProgress(unlocked.size, state.models.length || 26, state.me.pokedexClaimed || []);
+        const pdx = pokedexProgress(unlocked.size, state.models.length || 36, state.me.pokedexClaimed || []);
         openModal('车型图鉴', renderPokedexModal(state.models, unlocked, pdx.bonusPct));
     } },
     { selector: '#btn-my-items', run: () => {

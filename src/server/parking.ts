@@ -3,6 +3,9 @@ import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
   daylightMinutes, enforcementQuote, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
 } from '../shared/economy';
+import {
+  SPECIAL_MODEL_MAP, isNoiseTaxActive, isStinkActive, specialModsForCar
+} from '../shared/special-cars';
 
 import type { CarRow, SlotRow } from './service-types';
 
@@ -102,7 +105,7 @@ interface ParkingDependencies {
   getActiveCarEffect(carId: string, time: number): CarEffect;
   modelOf(car: CarRow): CarModel;
   getTopRival(playerId: string): { id: string } | null;
-  pushLedger(playerId: string, type: 'TICKET_FINE' | 'REPORT_FINE' | 'REPORT_REWARD' | 'REPORT_FAILURE' | 'REPORT_COMPENSATION', amount: number, carId: string, time: number, counterparty: string | null): void;
+  pushLedger(playerId: string, type: 'TICKET_FINE' | 'REPORT_FINE' | 'REPORT_REWARD' | 'REPORT_FAILURE' | 'REPORT_COMPENSATION' | 'SKILL_BONUS', amount: number, carId: string, time: number, counterparty?: string | null): void;
   pushFeed(type: string, actorId: string, actorName: string, targetId: string | null, targetName: string | null, text: string, time: number): void;
 }
 
@@ -116,10 +119,62 @@ export function createParkingActions({
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, modelOf,
   getTopRival, pushLedger, pushFeed
 }: ParkingDependencies) {
+  function lotHasActiveStink(hostId: string, time: number): boolean {
+    const row = db.get<{ parkedAt: number }>(
+      `SELECT c.parkedAt FROM cars c JOIN slots s ON s.id = c.parkedSlotId
+       WHERE s.playerId = ? AND c.modelId = 'sp06' AND c.playerId != s.playerId LIMIT 1`,
+      hostId
+    );
+    return Boolean(row && isStinkActive(row.parkedAt, time));
+  }
+
+  function applyReturnSkillBonus(car: CarRow, slot: SlotRow, income: number, time: number, username: string): number {
+    if (income <= 0 || slot.playerId === car.playerId) return 0;
+    const parkedMin = Math.floor((time - car.parkedAt) / MINUTE_MS);
+    if (car.modelId === 'sp02') {
+      const p = SPECIAL_MODEL_MAP.sp02.skill.params;
+      if (parkedMin >= p.escortMinMinutes) {
+        const bonus = Math.floor(income * p.escortBonusRate);
+        if (bonus > 0) {
+          db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
+          pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp02-escort', time);
+          return bonus;
+        }
+      }
+    } else if (car.modelId === 'sp_xmas') {
+      const p = SPECIAL_MODEL_MAP.sp_xmas.skill.params;
+      if (parkedMin >= p.minMinutes) {
+        const dayKey = localDayKey(time);
+        const usedKey = `xmasAirdrop:${car.playerId}:${dayKey}`;
+        const used = Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', usedKey)?.value || 0);
+        if (used < p.dailyLimit) {
+          db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', usedKey, String(used + 1));
+          const bonus = Math.floor(income * p.ownerBonusRate);
+          const hostGift = Math.min(p.hostGiftCap, Math.floor(income * p.hostGiftRate));
+          if (bonus > 0) {
+            db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
+            pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', time);
+          }
+          if (hostGift > 0) {
+            const hostName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', slot.playerId)?.username || '好友';
+            db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostGift, slot.playerId);
+            pushLedger(slot.playerId, 'SKILL_BONUS', hostGift, 'sp_xmas-socks', time, username);
+            pushFeed('SPECIAL_SKILL', car.playerId, username, slot.playerId, hostName,
+              `🎅 ${username} 开着涡轮雪橇从 ${hostName} 家烟囱塞进一笔 +${hostGift.toLocaleString('zh-CN')} 金币的圣诞袜小礼！`, time);
+          }
+          return bonus;
+        }
+      }
+    }
+    return 0;
+  }
+
   function unparkCar(car: CarRow, time: number, username: string, skipHistoryTrim = false) {
     const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
     if (!slot) throw new Error('车辆引用的车位不存在');
-    const income = settleToWallet(car, time);
+    const baseIncome = settleToWallet(car, time);
+    const skillBonus = applyReturnSkillBonus(car, slot, baseIncome, time, username);
+    const income = baseIncome + skillBonus;
     if (slot.playerId !== car.playerId) {
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, username, time, income, 0, 'unpark', skipHistoryTrim);
@@ -147,6 +202,9 @@ export function createParkingActions({
       if (!fromSlot) reject(409, '停放状态已变化，请刷新');
       if (fromSlot.playerId === slot.playerId) reject(400, '已在同一车场，请先开回车库再重新停车');
     } else if (car.parkedSlotId) reject(409, '这辆车已经停着了');
+    if (db.get("SELECT 1 FROM car_dispatches WHERE carId = ? AND status = 'ACTIVE'", car.id)) {
+      reject(409, '这辆车正在外出派遣中，请等待收工或先提前召回');
+    }
     if (db.get('SELECT 1 FROM cars WHERE parkedSlotId = ?', slot.id)) reject(409, '车位已被占用');
     const cone = getActiveSlotCone(slot.id, time);
     if (cone) reject(409, '该车位已被路霸反光锥锁定：「' + cone.message + '」');
@@ -162,12 +220,21 @@ export function createParkingActions({
     const today = localDayKey(time);
     const left = valetRemaining(player, today);
     let valetAt = 0;
+    let useFreeSp02Valet = false;
+    const sp02ValetKey = `sp02Valet:${car.id}:${today}`;
     if (input.valetHours !== undefined) {
       if (self) reject(400, '只能在朋友车位预约代驾');
       if (typeof input.valetHours !== 'number' || !VALET_HOURS.includes(input.valetHours)) {
         reject(400, '代驾仅支持 4、6 或 8 小时');
       }
-      if (!left) reject(409, '今日代驾次数已用完');
+      const sp02Used = car.modelId === 'sp02'
+        ? Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', sp02ValetKey)?.value || 0)
+        : 999;
+      if (car.modelId === 'sp02' && sp02Used < SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily) {
+        useFreeSp02Valet = true;
+      } else if (!left) {
+        reject(409, '今日代驾次数已用完');
+      }
       valetAt = time + input.valetHours * 60 * MINUTE_MS;
       if (car.expiresAt && car.expiresAt <= valetAt) reject(400, '体验车剩余有效期必须长于预约时长');
     }
@@ -183,7 +250,16 @@ export function createParkingActions({
     } else if (car.lastSlotId === slot.id && time - car.lastParkAt < limits.parkCooldownMs) {
       reject(400, '同一车位 60 秒冷却中');
     }
-    const bonusPct = playerPokedexBonus(player.unlockedModels);
+    let bonusPct = playerPokedexBonus(player.unlockedModels);
+    if (!self && car.modelId === 'sp04') {
+      const p = SPECIAL_MODEL_MAP.sp04.skill.params;
+      const neighbors = db.get<{ c: number }>(
+        `SELECT count(*) AS c FROM cars c JOIN slots s ON s.id = c.parkedSlotId
+         WHERE s.playerId = ? AND c.playerId != ? AND c.playerId != ? AND c.parkedAt <= ?`,
+        slot.playerId, player.id, slot.playerId, time - p.neighborMinMinutes * MINUTE_MS
+      )?.c ?? 0;
+      bonusPct += Math.min(p.maxBonusPct, neighbors * p.bonusPerNeighborPct);
+    }
     const isHotspot = !self && isHotspotHost(slot.playerId, time);
     const isPrime = !self && slot.index === PRIME_SLOT_INDEX;
     const factor = self ? 0 : parkingBoostBps(slotMultiplier(isHotspot, isPrime), bonusPct);
@@ -198,7 +274,12 @@ export function createParkingActions({
         outEvent = returned.event;
       }
       if (valetAt) {
-        db.run('UPDATE players SET valetDay = ?, valetUsed = ? WHERE id = ?', today, VALET_LIMIT - left + 1, player.id);
+        if (useFreeSp02Valet) {
+          const cur = Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', sp02ValetKey)?.value || 0);
+          db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', sp02ValetKey, String(cur + 1));
+        } else {
+          db.run('UPDATE players SET valetDay = ?, valetUsed = ? WHERE id = ?', today, VALET_LIMIT - left + 1, player.id);
+        }
       }
       db.run(`UPDATE cars SET valetAt = ?, parkingId = ?, parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
         accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ? WHERE id = ?`,
@@ -270,13 +351,20 @@ export function createParkingActions({
       const leftMin = Math.max(1, Math.ceil((activeEffect.expiresAt - time) / MINUTE_MS));
       reject(409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫贴条与举报（还剩约 ' + leftMin + ' 分钟满 8h）');
     }
-    const safeMin = safeParkMinutes(modelOf(car).style);
+    const carMods = specialModsForCar(car.modelId, lotHasActiveStink(slot.playerId, time));
+    const safeMin = carMods.safeMinutesOverride ?? safeParkMinutes(modelOf(car).style);
     if (time - car.parkedAt < safeMin * MINUTE_MS) {
       const left = Math.ceil((safeMin * MINUTE_MS - (time - car.parkedAt)) / MINUTE_MS);
       reject(400, '落位保护期内（' + safeMin + ' 分钟）不可贴条，还差 ' + left + ' 分钟');
     }
-    if (slot.lastTicketAt && time - slot.lastTicketAt < limits.ticketCooldownMs) {
-      const leftSec = Math.ceil((limits.ticketCooldownMs - (time - slot.lastTicketAt)) / 1000);
+    const noiseCd = db.get<{ expiresAt: number }>(
+      "SELECT expiresAt FROM active_effects WHERE scopeType = 'slot' AND targetId = ? AND effectType = 'NOISE_TICKET_CD' AND expiresAt > ?",
+      slot.id, time
+    )?.expiresAt ?? 0;
+    const baseCdUntil = slot.lastTicketAt ? slot.lastTicketAt + limits.ticketCooldownMs : 0;
+    const cdUntil = Math.max(baseCdUntil, noiseCd);
+    if (cdUntil > time) {
+      const leftSec = Math.ceil((cdUntil - time) / 1000);
       reject(400, '贴条冷却中（还剩 ' + leftSec + ' 秒）');
     }
     const msg = String(input.message || '').trim().slice(0, 80);
@@ -290,11 +378,42 @@ export function createParkingActions({
       const income = settleToWallet(car, time);
       const { hostFine: amount, insured } = enforcementQuote({
         ...modelOf(car), parkedMs: time - car.parkedAt, boostBps: car.factor, income,
-        insured: activeEffect?.effectType === 'INSURE'
+        insured: activeEffect?.effectType === 'INSURE', mods: carMods
       });
-      const hostReward = ticketHostReward(amount, prevTicketCount);
+      const noiseActive = car.modelId === 'sp03' && isNoiseTaxActive(car.parkedAt, time);
+      const sp03p = SPECIAL_MODEL_MAP.sp03.skill.params;
+      const hostReward = noiseActive
+        ? ticketHostReward(amount, prevTicketCount, TICKET_DAILY_FULL_LIMIT, sp03p.hostFullShare, sp03p.hostExtraShare)
+        : ticketHostReward(amount, prevTicketCount);
       const taxBurned = Math.max(0, amount - hostReward);
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
+      if (noiseActive) {
+        db.run("DELETE FROM active_effects WHERE scopeType = 'slot' AND targetId = ? AND effectType = 'NOISE_TICKET_CD'", slot.id);
+        db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
+          VALUES (?, 'slot', ?, ?, 'NOISE_TICKET_CD', '{}', ?, ?)`,
+          uid('ef'), slot.id, car.playerId, time + sp03p.slotCooldownMinutes * MINUTE_MS, time);
+        pushFeed('SPECIAL_SKILL', car.playerId, carOwner?.username || '好友', player.id, player.username,
+          `🔊 广场舞大巴在 ${player.username} 院子里外放神曲，${player.username} 顶着噪音贴条多交了噪音税且本车位冷却延至 5 分钟！`, time);
+      }
+      if (car.modelId === 'sp04' && amount > 0) {
+        const tax15 = Math.floor(amount * 0.15);
+        const neighbors = db.all<{ playerId: string }>(
+          `SELECT DISTINCT c.playerId FROM cars c JOIN slots s ON s.id = c.parkedSlotId
+           WHERE s.playerId = ? AND c.playerId != ? AND c.playerId != ?`,
+          slot.playerId, car.playerId, slot.playerId
+        );
+        if (neighbors.length && tax15 > 0) {
+          const per = Math.min(SPECIAL_MODEL_MAP.sp04.skill.params.candyCapPerNeighbor, Math.floor(tax15 / neighbors.length));
+          if (per > 0) {
+            for (const n of neighbors) {
+              db.run('UPDATE players SET coins = coins + ? WHERE id = ?', per, n.playerId);
+              pushLedger(n.playerId, 'SKILL_BONUS', per, 'sp04-candy', time, carOwner?.username ?? null);
+            }
+            pushFeed('SPECIAL_SKILL', car.playerId, carOwner?.username || '好友', player.id, player.username,
+              `🍬 ${carOwner?.username || '好友'} 的加长林肯婚车被贴条，从基础市政税池（${tax15.toLocaleString('zh-CN')}）向同院 ${neighbors.length} 位邻居各发 +${per} 喜糖！`, time);
+          }
+        }
+      }
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time, player.username);
@@ -365,7 +484,11 @@ export function createParkingActions({
     const parkedMs = time - car.parkedAt;
     const isPrime = slot.index === PRIME_SLOT_INDEX;
     const carModel = modelOf(car);
-    const thresholds = reportThresholds(carModel.style, isPrime);
+    const activeEffect = getActiveCarEffect(car.id, time);
+    const hasShieldEffect = activeEffect?.effectType === 'SHIELD' || activeEffect?.effectType === 'SHIELD_ACTIVE';
+    const hasInsureImmune = activeEffect?.effectType === 'INSURE' && parkedMs < INSURE_REPORT_IMMUNE_MINUTES * MINUTE_MS;
+    const carMods = specialModsForCar(car.modelId, !hasShieldEffect && !hasInsureImmune && lotHasActiveStink(slot.playerId, time));
+    const thresholds = reportThresholds(carModel.style, isPrime, carMods);
     const minParkedMs = thresholds.minMinutes * MINUTE_MS;
     if (parkedMs < minParkedMs) {
       const left = Math.ceil((minParkedMs - parkedMs) / MINUTE_MS);
@@ -373,7 +496,6 @@ export function createParkingActions({
       const tags = [carModel.style === 'S' ? '🛡️稳健车' : '', !isPrime ? '🌿低调位' : ''].filter(Boolean).join('+');
       reject(400, (tags ? tags + '保护中，' : '') + '该车需停满 ' + minH + ' 小时才可举报（还差 ' + left + ' 分钟）');
     }
-    const activeEffect = getActiveCarEffect(car.id, time);
     if (activeEffect?.effectType === 'SHIELD_ACTIVE') {
       const leftMin = Math.max(1, Math.ceil((activeEffect.expiresAt - time) / MINUTE_MS));
       reject(409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫贴条与举报（还剩约 ' + leftMin + ' 分钟满 8h）');
@@ -413,6 +535,7 @@ export function createParkingActions({
       player.id, dayStartMs)?.c ?? 0;
     const quoteOpts = {
       ...carModel, lightMinutes: daylightMinutes(time), driftUsed: car.driftUntil > 0,
+      driftCount: car.driftCount || (car.driftUntil > 0 ? 1 : 0), mods: carMods,
       reporterIndex: fleetEconomyIndex(player.id, player.maxActiveCars), parkedMs, isPrime,
       boostBps: car.factor, insured: activeEffect?.effectType === 'INSURE'
     };
@@ -436,13 +559,16 @@ export function createParkingActions({
     const roll = pendingShield ? -1 : randomInt(0, 10000) / 10000;
     if (roll >= 1 - previewQuote.driftRate) {
       const ownerName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId)?.username || '好友';
-      const driftUntil = time + 60 * MINUTE_MS;
+      const immuneMin = carMods.driftImmuneMinutes ?? 60;
+      const driftUntil = time + immuneMin * MINUTE_MS;
       const reportCooldownUntil = time + 15 * MINUTE_MS;
       db.transaction(() => {
-        db.run('UPDATE cars SET driftUntil = ? WHERE id = ?', driftUntil, car.id);
+        db.run('UPDATE cars SET driftUntil = ?, driftCount = driftCount + 1 WHERE id = ?', driftUntil, car.id);
         setAttemptCooldown(reportCooldownUntil);
-        pushFeed('REPORT_DRIFT', player.id, player.username, car.playerId, ownerName,
-          `${player.username} 举报时，${ownerName} 的${carModel.name} 甩尾成功，免疫免费举报 60 分钟。`, time);
+        const driftText = car.modelId === 'sp01'
+          ? `🌀 ${ownerName} 的秋名山五菱一把排水渠过弯甩掉了 ${player.username} 的举报，免疫免费举报 ${immuneMin} 分钟！`
+          : `${player.username} 举报时，${ownerName} 的${carModel.name} 甩尾成功，免疫免费举报 ${immuneMin} 分钟。`;
+        pushFeed('REPORT_DRIFT', player.id, player.username, car.playerId, ownerName, driftText, time);
       });
       sendSse({ type: 'refresh' });
       sendSse({ type: 'feed' });
@@ -455,8 +581,13 @@ export function createParkingActions({
       const ownerName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId)?.username || '好友';
       const compensation = Math.floor(failureFine / 2);
       const poolDeposit = failureFine - compensation;
-      const failUntil = time + limits.reportFailCooldownMs;
-      const feedText = `${player.username} 举报 ${ownerName} 的${carModel.name}失败，罚款 ${failureFine}，车主获补偿 ${compensation}，奖池增加 ${poolDeposit}。`;
+      const failCdMs = car.modelId === 'sp05'
+        ? SPECIAL_MODEL_MAP.sp05.skill.params.failCooldownMinutes * MINUTE_MS
+        : limits.reportFailCooldownMs;
+      const failUntil = time + failCdMs;
+      const feedText = car.modelId === 'sp05'
+        ? `🛸 ${player.username} 对着空气盲点举报，原来是 ${ownerName} 的幽灵概念车开了光学迷彩（冷却延至 35 分钟，罚款 ${failureFine}）！`
+        : `${player.username} 举报 ${ownerName} 的${carModel.name}失败，罚款 ${failureFine}，车主获补偿 ${compensation}，奖池增加 ${poolDeposit}。`;
       const parkingId = car.parkingId;
       const hiddenUntil = db.transaction(() => {
         const used = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM report_hides WHERE parkingId = ?', parkingId);

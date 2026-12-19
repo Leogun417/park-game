@@ -1,9 +1,10 @@
 import { valetFee } from '../shared/valet';
+import { SPECIAL_MODEL_MAP } from '../shared/special-cars';
 import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
 export function clearParking(db: GameServices['db'], carId: string) {
-  db.run(`UPDATE cars SET driftUntil = 0, valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+  db.run(`UPDATE cars SET driftUntil = 0, driftCount = 0, valetAt = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
     settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
   db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
 }
@@ -85,9 +86,27 @@ export function createVehicleSettlement(services: Pick<GameServices,
           const slot = db.get<SlotRow>('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
           if (slot && car.valetAt && (!car.expiresAt || car.valetAt < car.expiresAt)) {
             const gross = settleToWallet(car, car.valetAt);
-            const fee = valetFee(gross);
-            db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
-            pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
+            const isFreeValet = car.modelId === 'sp02';
+            const fee = isFreeValet ? 0 : valetFee(gross);
+            if (fee > 0) {
+              db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
+              pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
+            }
+            const parkedMin = Math.floor((car.valetAt - car.parkedAt) / 60000);
+            let bonus = 0;
+            if (car.modelId === 'sp02' && slot.playerId !== car.playerId && parkedMin >= SPECIAL_MODEL_MAP.sp02.skill.params.escortMinMinutes && gross > 0) {
+              bonus = Math.floor(gross * SPECIAL_MODEL_MAP.sp02.skill.params.escortBonusRate);
+              if (bonus > 0) {
+                db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
+                pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp02-escort', car.valetAt);
+              }
+            } else if (car.modelId === 'sp_xmas' && slot.playerId !== car.playerId && parkedMin >= SPECIAL_MODEL_MAP.sp_xmas.skill.params.minMinutes && gross > 0) {
+              bonus = Math.floor(gross * SPECIAL_MODEL_MAP.sp_xmas.skill.params.ownerBonusRate);
+              if (bonus > 0) {
+                db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
+                pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', car.valetAt);
+              }
+            }
             recordExitCooldown(car.playerId, slot.playerId, car.valetAt);
             recordParkingHistory(slot, car, car.ownerUsername || '好友', car.valetAt, gross, 0, 'valet', false, fee);
             releaseCar(car.id);

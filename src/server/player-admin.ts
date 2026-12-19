@@ -1,3 +1,5 @@
+import { ALL_MODELS } from './catalog';
+import { SEASONAL_EVENTS } from '../shared/events';
 import type { CarModel, PlayerRow, GameServices, Request, RequestBody, Response } from './service-types';
 
 const MAX_TEMP_CAR_DEADLINE_MS = 366 * 24 * 3600000;
@@ -27,6 +29,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
     db.run('DELETE FROM item_returns WHERE playerId = ?', playerId);
     db.run('DELETE FROM player_items WHERE playerId = ?', playerId);
     db.run('DELETE FROM shop_purchases WHERE playerId = ?', playerId);
+    db.run('DELETE FROM car_dispatches WHERE playerId = ?', playerId);
     db.run('DELETE FROM cars WHERE playerId = ?', playerId);
     db.run('DELETE FROM slots WHERE playerId = ?', playerId);
     db.run('DELETE FROM ledger WHERE playerId = ?', playerId);
@@ -70,7 +73,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
         return fail(res, 400, '请输入有效的非零整数金额');
       }
     } else if (action === 'gift') {
-      model = MODELS.find(m => m.id === body.modelId);
+      model = ALL_MODELS.find(m => m.id === body.modelId);
       quantity = Number(body.quantity ?? 1);
       const rawExpiresAt = body.expiresAt;
       expiresAt = (rawExpiresAt === undefined || rawExpiresAt === null || rawExpiresAt === '') ? 0 : Number(rawExpiresAt);
@@ -96,7 +99,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
         '的同款车型将超过 ' + MAX_PER_MODEL + ' 辆，本次未赠送任何车辆');
     } else if (action === 'renew') {
       const rawModelId = String(body.modelId ?? '');
-      model = rawModelId ? MODELS.find(m => m.id === rawModelId) : undefined;
+      model = rawModelId ? ALL_MODELS.find(m => m.id === rawModelId) : undefined;
       if (rawModelId && !model) return fail(res, 400, '请选择存在的车型');
       if (body.expiresAt === undefined && body.durationHours !== undefined) {
         return fail(res, 400, '续期已改为选择截止时间，请刷新管理台后重试');
@@ -242,7 +245,19 @@ export function createPlayerAdmin(services: Pick<GameServices,
       (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
       FROM players p ORDER BY p.createdAt, p.id`);
     const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());
-    return ok(res, { players, slots: allSlots(), invites, models: MODELS, maxPerModel: MAX_PER_MODEL });
+    const disabledRaw = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'disabledSeasonalEvents'")?.value || '';
+    const disabledSet = new Set(disabledRaw.split(',').map(s => s.trim()).filter(Boolean));
+    const now = Date.now();
+    const events = SEASONAL_EVENTS.map(ev => ({
+      id: ev.id,
+      name: ev.name,
+      banner: ev.banner,
+      startAt: ev.startAt,
+      endAt: ev.endAt,
+      enabled: !disabledSet.has(ev.id),
+      activeNow: !disabledSet.has(ev.id) && now >= ev.startAt && now <= ev.endAt
+    }));
+    return ok(res, { players, slots: allSlots(), invites, models: ALL_MODELS, maxPerModel: MAX_PER_MODEL, events });
   }
 
   function adminSettle(req: Request, res: Response, url: URL) {

@@ -6073,3 +6073,32 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   #sheet-body .visit-line { font-size: var(--fs-sm); line-height: 1.5; }
   #sheet-body .ledger-amount { font-size: var(--fs-base); font-weight: 700; }
 }
+
+/* 闲车副业派遣 */
+.dispatch-card { display: flex; flex-direction: column; gap: 8px; }
+.dispatch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dispatch-active-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.22); flex-wrap: wrap; }
+.dispatch-active-acts { display: flex; gap: 8px; flex-shrink: 0; }
+.dispatch-hist { font-size: 12px; color: var(--muted, #6b7280); line-height: 1.5; }
+.badge.dispatched { background: rgba(139, 92, 246, 0.16); color: #7c3aed; border: 1px solid rgba(139, 92, 246, 0.3); }
+.dispatch-mission-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-height: 55vh; overflow-y: auto; }
+.dispatch-mission { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, rgba(0, 0, 0, 0.1)); background: var(--card-bg, #fff); display: flex; flex-direction: column; gap: 6px; }
+.dispatch-mission.is-locked { opacity: 0.65; }
+.dispatch-mission-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dispatch-flavor { margin: 0; font-size: 12px; color: var(--muted, #6b7280); }
+.dispatch-reward-line { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.dispatch-mission-foot { display: flex; justify-content: flex-end; margin-top: 2px; }
+
+/* 圣诞特别活动与飘雪氛围 + 特殊限定车 */
+.xmas-snow-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.xmas-flake { position: absolute; top: -12px; left: var(--x, 50%); width: var(--sz, 5px); height: var(--sz, 5px); border-radius: 50%; background: rgba(255, 255, 255, 0.88); box-shadow: 0 0 6px rgba(255, 255, 255, 0.9); animation: xmasFall var(--s, 9s) linear var(--d, 0s) infinite; }
+@keyframes xmasFall {
+  0% { transform: translate3d(0, -10px, 0); opacity: 0; }
+  10% { opacity: 0.92; }
+  90% { opacity: 0.85; }
+  100% { transform: translate3d(28px, 102vh, 0); opacity: 0; }
+}
+.xmas-event-card { background: linear-gradient(135deg, rgba(220, 38, 38, 0.10), rgba(22, 163, 74, 0.10)); border: 1px solid rgba(220, 38, 38, 0.28); display: flex; flex-direction: column; gap: 8px; }
+.xmas-gift-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.card.is-special-car { border: 1px solid rgba(234, 179, 8, 0.45); background: linear-gradient(180deg, rgba(254, 249, 195, 0.22), transparent); }
+.special-skill-box { padding: 6px 10px; border-radius: 8px; background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.28); margin: 6px 0; font-size: 12px; }

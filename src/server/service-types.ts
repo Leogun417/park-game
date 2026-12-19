@@ -29,11 +29,16 @@ export interface CarRow {
   accruedCoin: number;
   factor: number;
   expiresAt: number;
+  effectivePrice?: number;
+  driftCount?: number;
   ownerUsername?: string;
   parkedAtOwnerId?: string | null;
   parkedAtOwner?: string | null;
   parkedAtParkName?: string | null;
   slotIndex?: number | null;
+  dispatchId?: string | null;
+  dispatchMissionId?: string | null;
+  dispatchEndsAt?: number | null;
   createdAt: number;
 }
 
@@ -83,6 +88,16 @@ export interface CarModel {
   style: string;
   image: string;
   showcaseImage: string;
+  purchasable?: boolean;
+  special?: boolean;
+  skill?: {
+    id: string;
+    icon: string;
+    name: string;
+    category: 'buff' | 'prank' | 'social';
+    summary: string;
+    params: Readonly<Record<string, number>>;
+  };
 }
 
 export interface ShopItem {
@@ -116,6 +131,8 @@ type TicketPenalty = ReturnType<typeof enforcementQuote>;
 type CarView = Pick<CarRow, 'id' | 'playerId' | 'modelId' | 'parkedAt'> & {
   boostBps: number;
   driftUntil: number;
+  driftCount?: number;
+  effectivePrice?: number;
   hiddenUntil?: number;
   ticketPenalty?: TicketPenalty;
   myEffect?: { type: string; expiresAt: number } | null;

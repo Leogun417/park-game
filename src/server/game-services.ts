@@ -7,6 +7,8 @@ import { beijingDayStartMs, beijingWeekStartMs, carView, carsWithContext, displa
 import { createParkingRecords } from './parking-records';
 import { createVehicleSettlement } from './vehicle-settlement';
 import { createFleet } from './fleet';
+import { createDispatch } from './dispatch';
+import { createEvents } from './events';
 import { createShop, SHOP_ITEMS, ITEM_MAP } from './shop';
 import { createItemEffects } from './item-effects';
 import { createParkingViews } from './parking-views';
@@ -54,14 +56,21 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   };
 
   const vehicles = createVehicleSettlement(base);
-  const fleet = createFleet({ ...base, ...vehicles });
   const shop = createShop(base);
+  let dispatchRef: ReturnType<typeof createDispatch> | null = null;
+  const fleet = createFleet({
+    ...base, ...vehicles,
+    getDispatchState: (playerId, time) => dispatchRef?.getDispatchState(playerId, time)
+  });
+  const events = createEvents({ ...base, ...fleet, ...shop });
+  const dispatch = createDispatch({ ...base, ...vehicles, ...fleet, ...shop, activeEvent: events.activeEvent });
+  dispatchRef = dispatch;
   const items = createItemEffects({ ...base, ...vehicles, ...shop });
   const community = createCommunity({ ...base, ...vehicles });
   const views = createParkingViews({ ...base, ...vehicles, ...shop, dividendEstimate: community.dividendEstimate });
   const accounts = createAccounts({
     ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
-    getAdminPin: () => startup.pin
+    getAdminPin: () => startup.pin, eventPayloadForPlayer: events.eventPayloadForPlayer
   });
   const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });
   const notices = createNotices(base);
@@ -99,5 +108,5 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
   });
 
-  return { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup, wechat };
+  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, notices, parking, startup, wechat };
 }

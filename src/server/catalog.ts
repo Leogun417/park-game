@@ -1,4 +1,5 @@
 import { CAP_MINUTES, pokedexBonusForCount } from '../shared/economy';
+import { SPECIAL_MODEL_DEFS, specialDefById, type SpecialModelDef } from '../shared/special-cars';
 import { BASE_INC8H_ANCHOR, BASE_PRICE_ANCHOR, BASE_RATE, FLEET_EXPANSIONS, INCOME_ALPHA, SELL_REFUND_RATE } from './rules';
 
 const CAR_STYLES = {
@@ -11,7 +12,7 @@ export function baseIncomeForPrice(price: number) {
   return BASE_INC8H_ANCHOR * Math.pow(price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
 }
 
-// 全公式驱动 25 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T7/T8+ 只需往后加行）
+// 全公式驱动 36 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T8+ 只需往后加行）
 function car(id: string, name: string, tier: number, style: keyof typeof CAR_STYLES, price: number, imgVer = '') {
   const styleInfo = CAR_STYLES[style];
   const baseInc = baseIncomeForPrice(price);
@@ -53,9 +54,34 @@ export const MODELS = [
   car('m23', '奔驰 S 级', 5, 'S', 1400000),
   car('m14', '保时捷 911', 5, 'A', 1880000),
   car('m26', '奔驰大G', 6, 'A', 2380000, '2'),
+  car('m27', '兰博基尼 Urus', 6, 'B', 3000000),
   car('m25', '宾利飞驰', 6, 'S', 3800000),
-  car('m15', '劳斯莱斯幻影', 6, 'B', 10000000)
+  car('m28', '迈凯伦 720S', 6, 'A', 4600000),
+  car('m29', '法拉利 Purosangue', 6, 'B', 5800000),
+  car('m30', '劳斯莱斯库里南', 6, 'S', 7000000),
+  car('m31', '兰博基尼 Revuelto', 6, 'A', 8500000),
+  car('m15', '劳斯莱斯幻影', 6, 'B', 10000000),
+  car('m32', '红旗国礼 L5', 7, 'S', 13000000),
+  car('m33', '法拉利拉法', 7, 'A', 16500000),
+  car('m34', '帕加尼风神', 7, 'B', 20000000),
+  car('m35', '劳斯莱斯浮影', 7, 'S', 25000000),
+  car('m36', '布加迪 Chiron', 7, 'A', 32000000)
 ];
+
+export function buildSpecialModel(def: SpecialModelDef, effectivePrice: number) {
+  const price = Math.max(BASE_PRICE_ANCHOR, effectivePrice || 1_280_000);
+  const base = car(def.id, def.name, price >= 13_000_000 ? 7 : price >= 2_380_000 ? 6 : 5, def.style, price);
+  return {
+    ...base,
+    purchasable: false,
+    special: true,
+    sellRefund: 0,
+    skill: def.skill
+  };
+}
+
+export const SPECIAL_MODELS = SPECIAL_MODEL_DEFS.map(def => buildSpecialModel(def, 1_280_000));
+export const ALL_MODELS = [...MODELS, ...SPECIAL_MODELS];
 
 function baseFineRatioForPrice(price: number) {
   const octaves = Math.max(0, Math.log2(price / BASE_PRICE_ANCHOR));
@@ -79,8 +105,12 @@ export function fleetLicenseAssetValue(maxActiveCars: number) {
   return total;
 }
 
-export function modelOf(car: { modelId: string }) {
-  return MODELS.find(m => m.id === car.modelId) || MODELS[0];
+export function modelOf(carObj: { modelId: string; effectivePrice?: number }) {
+  const specialDef = specialDefById(carObj.modelId);
+  if (specialDef) {
+    return buildSpecialModel(specialDef, carObj.effectivePrice || 1_280_000);
+  }
+  return MODELS.find(m => m.id === carObj.modelId) || MODELS[0];
 }
 
 // 统一回库专用，保留旧目录系数、运算顺序和浮点舍入。

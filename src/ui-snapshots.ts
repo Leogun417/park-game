@@ -1,5 +1,6 @@
 import { setTabBadge } from './ui-dom.js';
 import { pokedexProgress } from './shared/economy.js';
+import { setActiveSeasonalVisual } from './parking-scene.js';
 import type { CoreSnapshot, GameSnapshot, GameSlot, TicketRule } from './game-api.js';
 import type { UiState } from './ui-state.js';
 import type { createLotsUi } from './lots-ui.js';
@@ -34,14 +35,18 @@ export function createSnapshotRenderer(state: UiState, {
     setTabBadge('home', foreignCount);
     const unlocked = new Set(me.unlockedModels || []);
     for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
-    const pdx = pokedexProgress(unlocked.size, state.models.length || 26, me.pokedexClaimed || []);
-    setTabBadge('garage', pdx.claimableCount);
+    const pdx = pokedexProgress(unlocked.size, state.models.length || 36, me.pokedexClaimed || []);
+    const eventBadge = state.activeEvent?.loginGiftClaimable ? 1 : 0;
+    setTabBadge('garage', pdx.claimableCount + (state.dispatchState?.claimableCount || 0) + eventBadge);
   }
 
   function applyCoreSnapshot({ account, fleet, lots }: CoreSnapshot) {
     state.me = account.player;
     state.topRival = account.topRival || null;
+    state.activeEvent = account.activeEvent || null;
+    setActiveSeasonalVisual(state.activeEvent);
     state.cars = fleet.cars;
+    state.dispatchState = fleet.dispatch || null;
     state.models = fleet.models;
     state.baseRate = fleet.baseRate || 20;
     state.maxPerModel = fleet.maxPerModel || 2;

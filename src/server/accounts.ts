@@ -6,7 +6,7 @@ export function createAccounts(services: Pick<GameServices,
   | 'purgeExpiredCars' | 'TOKEN_TTL' | 'closeStream' | 'createStarter' | 'crypto' | 'db' | 'displayParkName' | 'fail'
   | 'getToken' | 'getTopRival' | 'localDayKey' | 'nextFleetExpansion' | 'ok' | 'parseUnlocked'
   | 'pokedexBonusPct' | 'pushFeed' | 'readBody' | 'requireUser' | 'sendSse' | 'uid' | 'getAdminPin'
->) {
+> & { eventPayloadForPlayer?: (playerId: string, time?: number) => unknown }) {
   const {
     MAX_ACTIVE_CARS_LIMIT, MODELS, PARK_NAME_COOLDOWN, SLOT3_PRICE, TICKET_DAILY_FULL_LIMIT, TOKEN_TTL,
     purgeExpiredCars, closeStream, createStarter, crypto, db, displayParkName, fail, getToken, getTopRival, localDayKey,
@@ -177,7 +177,13 @@ export function createAccounts(services: Pick<GameServices,
 
   function me(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
-    if (player) return ok(res, { player: publicPlayer(player), topRival: getTopRival(player.id) });
+    if (player) {
+      return ok(res, {
+        player: publicPlayer(player),
+        topRival: getTopRival(player.id),
+        activeEvent: services.eventPayloadForPlayer ? services.eventPayloadForPlayer(player.id, Date.now()) : null
+      });
+    }
     return;
   }
 

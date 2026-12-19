@@ -1,4 +1,6 @@
 import { pokedexProgress } from '../shared/economy';
+import { computeSpecialEffectivePrice, isSpecialModelId } from '../shared/special-cars';
+import { baseIncomeForPrice } from './catalog';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createFleet(services: Pick<GameServices,
@@ -6,7 +8,7 @@ export function createFleet(services: Pick<GameServices,
   | 'MODELS' | 'SELL_REFUND_RATE' | 'SLOT3_PRICE' | 'SLOT_PER_PLAYER' | 'carView' | 'carsWithContext' | 'db'
   | 'fail' | 'modelOf' | 'nextFleetExpansion' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'requireUser' | 'sendSse' | 'trimHistory' | 'uid'
->) {
+> & { getDispatchState?: (playerId: string, time?: number) => unknown }) {
   const {
     BASE_RATE, FLEET_EXPANSIONS, LEDGER_MAX_ROWS, MAX_ACTIVE_CARS_LIMIT, MAX_PER_MODEL, MODELS,
     SELL_REFUND_RATE, SLOT3_PRICE, SLOT_PER_PLAYER, carView, carsWithContext, db, fail, modelOf,
@@ -19,7 +21,7 @@ export function createFleet(services: Pick<GameServices,
   }
 
   function unlockModel(playerId: string, modelId: string) {
-    if (!modelId) return;
+    if (!modelId || isSpecialModelId(modelId)) return;
     const row = db.get('SELECT unlockedModels FROM players WHERE id = ?', playerId);
     if (!row) return;
     const list = parseUnlocked(row.unlockedModels);
@@ -29,11 +31,35 @@ export function createFleet(services: Pick<GameServices,
     }
   }
 
+  function unlockSpecialModel(playerId: string, modelId: string) {
+    if (!isSpecialModelId(modelId)) return;
+    const row = db.get<{ specialUnlocked?: string }>('SELECT specialUnlocked FROM players WHERE id = ?', playerId);
+    if (!row) return;
+    const list = parseUnlocked(row.specialUnlocked);
+    if (!list.includes(modelId)) {
+      list.push(modelId);
+      db.run('UPDATE players SET specialUnlocked = ? WHERE id = ?', list.join(','), playerId);
+    }
+  }
+
+  function bestPermanentPrice(playerId: string): number {
+    const rows = db.all<{ modelId: string }>('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
+    let best = 32_800;
+    for (const r of rows) {
+      const p = modelOf(r).price;
+      if (p > best) best = p;
+    }
+    return best;
+  }
+
   function createCar(playerId: string, modelId: string, time: number, expiresAt = 0) {
-    const exp = expiresAt > 0 ? Math.trunc(expiresAt) : 0;
-    db.run('INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)',
-      uid('car'), playerId, modelId, time, exp);
-    if (!exp) unlockModel(playerId, modelId);
+    const isSpecial = isSpecialModelId(modelId);
+    const exp = expiresAt > 0 ? Math.trunc(expiresAt) : isSpecial ? Math.trunc(time + 12 * 3600_000) : 0;
+    const effPrice = isSpecial ? computeSpecialEffectivePrice(bestPermanentPrice(playerId)) : 0;
+    db.run('INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt, effectivePrice) VALUES (?, ?, ?, ?, ?, ?)',
+      uid('car'), playerId, modelId, time, exp, effPrice);
+    if (isSpecial) unlockSpecialModel(playerId, modelId);
+    else if (!exp) unlockModel(playerId, modelId);
   }
 
   function countCars(playerId: string, modelId: string) {
@@ -82,7 +108,8 @@ export function createFleet(services: Pick<GameServices,
       maxPerModel: MAX_PER_MODEL, sellRefundRate: SELL_REFUND_RATE,
       slot3Price: SLOT3_PRICE, fleetExpansions: FLEET_EXPANSIONS,
       maxActiveCars, maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
-      nextExpansion: nextFleetExpansion(maxActiveCars)
+      nextExpansion: nextFleetExpansion(maxActiveCars),
+      dispatch: services.getDispatchState ? services.getDispatchState(player.id, Date.now()) : null
     });
   }
 
@@ -90,6 +117,7 @@ export function createFleet(services: Pick<GameServices,
     const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
+    if (isSpecialModelId(String(b.modelId || ''))) return fail(res, 400, '特殊限定车型不可直接购买');
     const model = MODELS.find(m => m.id === b.modelId);
     if (!model) return fail(res, 400, '车型不存在');
     if (countCars(player.id, model.id) >= MAX_PER_MODEL) return fail(res, 400, '同一种车最多拥有 ' + MAX_PER_MODEL + ' 辆');
@@ -118,6 +146,9 @@ export function createFleet(services: Pick<GameServices,
       if (!car) throw Object.assign(new Error('没有这辆车'), { status: 400 });
       if (car.expiresAt > 0) throw Object.assign(new Error('活动体验车不可二手卖出'), { status: 400 });
       if (car.parkedSlotId) throw Object.assign(new Error('车辆正在停放中，请先开回车库再卖出'), { status: 409 });
+      if (db.get("SELECT 1 FROM car_dispatches WHERE carId = ? AND status = 'ACTIVE'", car.id)) {
+        throw Object.assign(new Error('车辆正在外出派遣中，请等待收工或召回后再卖出'), { status: 409 });
+      }
       const totalPermanent = db.get('SELECT count(*) AS count FROM cars WHERE playerId = ? AND expiresAt = 0', player.id).count;
       if (totalPermanent <= 1) throw Object.assign(new Error('至少保留 1 辆永久车辆，无法卖出'), { status: 400 });
       const model = modelOf(car);
@@ -179,5 +210,30 @@ export function createFleet(services: Pick<GameServices,
     return ok(res, result);
   }
 
-  return { parseUnlocked, unlockModel, createCar, countCars, createStarter, meExpandFleet, cars, carsBuy, carsSell, pokedexClaim };
+  async function carsAbandonTemp(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const carId = String(b.carId || '');
+    const time = Date.now();
+    const result = db.transaction(() => {
+      const car = db.get<{ id: string; modelId: string; expiresAt: number; parkedSlotId: string | null; effectivePrice?: number }>(
+        'SELECT id, modelId, expiresAt, parkedSlotId, effectivePrice FROM cars WHERE id = ? AND playerId = ?', carId, player.id
+      );
+      if (!car) throw Object.assign(new Error('没有这辆车'), { status: 400 });
+      if (!car.expiresAt) throw Object.assign(new Error('仅限对限时体验车执行折现放弃'), { status: 400 });
+      if (car.parkedSlotId) throw Object.assign(new Error('车辆正在停放中，请先开回车库再放弃'), { status: 409 });
+      const model = modelOf(car);
+      const refund = Math.max(1000, Math.round((baseIncomeForPrice(model.price) * 0.20) / 100) * 100);
+      const coins = db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)!.coins + refund;
+      db.run('DELETE FROM cars WHERE id = ?', car.id);
+      db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
+      pushLedger(player.id, 'TEMP_ABANDON', refund, model.id, time);
+      trimHistory('ledger', LEDGER_MAX_ROWS);
+      return { coins, refund, modelName: model.name };
+    });
+    return ok(res, result);
+  }
+
+  return { parseUnlocked, unlockModel, createCar, countCars, createStarter, meExpandFleet, cars, carsBuy, carsSell, carsAbandonTemp, pokedexClaim };
 }

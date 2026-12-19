@@ -1,4 +1,5 @@
 import { reportPoolBasis } from './report-pool.js';
+import type { SpecialEnforcementMods } from './special-cars.js';
 
 export const MINUTE_MS = 60_000;
 export const BOOST_BPS = 10_000;
@@ -87,18 +88,28 @@ export function incomeCurveRates(inc8h: number, boostBps = BOOST_BPS, style?: st
   return { total, start, mid, end };
 }
 
-export function reportThresholds(style?: string, isPrime = true) {
+export function reportThresholds(style?: string, isPrime = true, mods?: SpecialEnforcementMods) {
   const steadyBonus = style === 'S' ? REPORT_STEADY_BONUS_MINUTES : 0;
   const quietBonus = isPrime ? 0 : REPORT_QUIET_SLOT_BONUS_MINUTES;
-  const minMinutes = REPORT_MIN_MINUTES + steadyBonus + quietBonus;
-  const fullMinutes = Math.min(REPORT_BIG_FISH_CAP_MINUTES, REPORT_FULL_FINE_MINUTES + (style === 'A' ? 60 : steadyBonus) + quietBonus);
-  const radarMinutes = style === 'A' ? minMinutes + 120 : isPrime ? minMinutes : Math.max(minMinutes, REPORT_QUIET_SLOT_RADAR_MINUTES);
+  const adv = mods?.thresholdAdvanceMinutes ?? 0;
+  const delay = mods?.radarDelayMinutes ?? 0;
+  let minMinutes = REPORT_MIN_MINUTES + steadyBonus + quietBonus;
+  let fullMinutes = Math.min(REPORT_BIG_FISH_CAP_MINUTES, REPORT_FULL_FINE_MINUTES + (style === 'A' ? 60 : steadyBonus) + quietBonus);
+  let radarMinutes = style === 'A' ? minMinutes + 120 : isPrime ? minMinutes : Math.max(minMinutes, REPORT_QUIET_SLOT_RADAR_MINUTES);
+  if (adv > 0) {
+    minMinutes = Math.max(BOUNTY_MIN_MINUTES, minMinutes - adv);
+    fullMinutes = Math.max(minMinutes + 60, fullMinutes - adv);
+    radarMinutes = Math.max(minMinutes, radarMinutes - adv);
+  }
+  if (delay > 0) {
+    radarMinutes = Math.min(CAP_MINUTES, radarMinutes + delay);
+  }
   return { minMinutes, fullMinutes, radarMinutes, steadyBonus, quietBonus };
 }
 
-export function reportQuote(rawFine: number, parkedMs: number, options?: { style?: string; isPrime?: boolean }) {
+export function reportQuote(rawFine: number, parkedMs: number, options?: { style?: string; isPrime?: boolean; mods?: SpecialEnforcementMods }) {
   const minutes = Math.floor(Math.max(0, parkedMs) / MINUTE_MS);
-  const { minMinutes, fullMinutes, radarMinutes } = reportThresholds(options?.style, options?.isPrime ?? true);
+  const { minMinutes, fullMinutes, radarMinutes } = reportThresholds(options?.style, options?.isPrime ?? true, options?.mods);
   const reportable = minutes >= minMinutes;
   const isBigFish = minutes >= fullMinutes;
   const span = isBigFish ? CAP_MINUTES - fullMinutes : fullMinutes - minMinutes;
@@ -131,10 +142,10 @@ function reportRewards(fine: number, rewardUnits: number, creditUnits: number, d
   return { instantReward, poolBasis, poolCredit: Math.round(poolBasis * creditUnits / denominator) };
 }
 
-export function parkingFine(fine8h: number, elapsedMs: number, style?: string) {
+export function parkingFine(fine8h: number, elapsedMs: number, style?: string, safeMinutesOverride?: number) {
   const parkedMs = Math.max(0, elapsedMs);
   const minutes = Math.floor(parkedMs / MINUTE_MS);
-  const safeMin = safeParkMinutes(style);
+  const safeMin = safeMinutesOverride ?? safeParkMinutes(style);
   if (minutes < safeMin) {
     const safeLeftMs = safeMin * MINUTE_MS - parkedMs;
     return { amount: 0, refreshInMs: safeLeftMs, inSafeWindow: true, safeLeftMs, safeMinutes: safeMin, isOvertime: false };
@@ -162,6 +173,8 @@ export function daylightMinutes(time: number) {
 interface EnforcementParams {
   parkedMs: number; inc8h: number; fine8h: number; boostBps: number; style?: string;
   driftUsed?: boolean;
+  driftCount?: number;
+  mods?: SpecialEnforcementMods;
   reporterIndex?: number;
   bountyPrice?: number;
   insured?: boolean; income?: number; isPrime?: boolean;
@@ -170,10 +183,15 @@ interface EnforcementParams {
 }
 
 function charge(raw: number, income: number, role: 'host' | 'bystander', overtime: number, params: EnforcementParams) {
-  const { insured, fine8h, lightMinutes = 60 } = params;
+  const { insured, fine8h, lightMinutes = 60, mods } = params;
   const percent = role === 'host' ? 75 : 60;
   const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
-  const discounted = insured ? Math.round(Math.min(raw, fine8h) * 0.40) + Math.max(0, raw - fine8h) : raw;
+  const washScaled = mods?.washFeeRate ? Math.round(raw * (1 + mods.washFeeRate)) : raw;
+  const normalPart = Math.min(washScaled, fine8h);
+  const overtimePart = Math.max(0, washScaled - fine8h);
+  const insureMult = insured ? 0.40 : 1;
+  const skillMult = mods?.fineDiscountRate ? (1 - mods.fineDiscountRate) : 1;
+  const discounted = Math.round(normalPart * insureMult * skillMult) + overtimePart;
   const limit = Math.floor(income * (percent * span + (100 - percent) * overtime) / (100 * span));
   const capped = Math.min(discounted, limit);
   return role === 'host' ? capped : Math.round(capped * (180 + lightMinutes) / 240);
@@ -183,8 +201,11 @@ function charge(raw: number, income: number, role: 'host' | 'bystander', overtim
 const reliefCurves = new Map<string, { peak: number; relief: number[] }>();
 
 function reportRelief(params: EnforcementParams, first: number, minutes: number) {
-  const { inc8h, fine8h, boostBps, style, insured = false, isPrime = true } = params;
-  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60].join('/');
+  const { inc8h, fine8h, boostBps, style, insured = false, isPrime = true, mods } = params;
+  const modKey = mods
+    ? [mods.safeMinutesOverride ?? 0, mods.fineDiscountRate ?? 0, mods.washFeeRate ?? 0, mods.thresholdAdvanceMinutes ?? 0].join(',')
+    : '0';
+  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60, modKey].join('/');
   let curve = reliefCurves.get(key);
   if (!curve) {
     if (reliefCurves.size >= 512) reliefCurves.delete(reliefCurves.keys().next().value!);
@@ -193,7 +214,7 @@ function reportRelief(params: EnforcementParams, first: number, minutes: number)
   }
   for (let m = first + curve.relief.length; m <= Math.min(minutes, CAP_MINUTES); m++) {
     const income = parkingIncomeAt(inc8h, boostBps, m, style);
-    const raw = parkingFine(fine8h, m * MINUTE_MS, style).amount;
+    const raw = parkingFine(fine8h, m * MINUTE_MS, style, mods?.safeMinutesOverride).amount;
     const fine = reportQuote(raw, m * MINUTE_MS, params).fine;
     const net = income - charge(fine, income, 'bystander', 0, params);
     curve.peak = Math.max(curve.peak, net);
@@ -205,10 +226,10 @@ function reportRelief(params: EnforcementParams, first: number, minutes: number)
 }
 
 export function enforcementQuote(params: EnforcementParams) {
-  const { parkedMs, inc8h, fine8h, boostBps, style, insured = false } = params;
+  const { parkedMs, inc8h, fine8h, boostBps, style, insured = false, mods } = params;
   const minutes = Math.floor(parkedMs / MINUTE_MS);
   const income = params.income ?? parkingIncomeAt(inc8h, boostBps, minutes, style);
-  const penalty = parkingFine(fine8h, parkedMs, style);
+  const penalty = parkingFine(fine8h, parkedMs, style, mods?.safeMinutesOverride);
   const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
   const overtime = Math.min(span, Math.max(0, minutes - CAP_MINUTES));
   const quote = reportQuote(penalty.amount, parkedMs, params);
@@ -220,12 +241,19 @@ export function enforcementQuote(params: EnforcementParams) {
   const light = params.lightMinutes ?? 60;
   const nightMultiplier = (180 + light) / 240;
   const reportable = quote.reportable && !immune;
-  const driftRate = quote.isBigFish && style === 'A' && !params.driftUsed ? light / 240 : 0;
+  const maxDrifts = mods?.maxDrifts ?? 1;
+  const usedDrifts = params.driftCount ?? (params.driftUsed ? 1 : 0);
+  const canDrift = usedDrifts < maxDrifts;
+  const bigDriftRate = mods?.bigDriftRate ?? 0.25;
+  const earlyDriftRate = mods?.earlyDriftRate ?? 0;
+  const driftRate = !reportable || !canDrift ? 0
+    : quote.isBigFish && style === 'A' ? (light * bigDriftRate / 60)
+    : !quote.isBigFish && earlyDriftRate > 0 ? (light * earlyDriftRate / 60) : 0;
   const nightFailure = (60 - light) * 45 / 6000;
   const successRate = !reportable ? 0 : quote.isBigFish
-    ? 1 - driftRate - nightFailure
-    : Math.min(quote.successRate, 1 - nightFailure);
-  const failureRate = !reportable ? 0 : quote.isBigFish ? nightFailure : 1 - successRate;
+    ? Math.max(0, 1 - driftRate - nightFailure)
+    : Math.max(0, Math.min(quote.successRate, 1 - nightFailure - driftRate));
+  const failureRate = !reportable ? 0 : quote.isBigFish ? nightFailure : Math.max(0, 1 - successRate - driftRate);
   const report = {
     ...quote, fine, immune, successRate, failureRate, driftRate, nightMultiplier,
     failureFine: failureRate > 0 && params.reporterIndex
@@ -483,7 +511,7 @@ export function pokedexMilestones(totalModels: number): PokedexMilestone[] {
   return list;
 }
 
-export function pokedexBonusForCount(unlockedCount: number, totalModels = 26): number {
+export function pokedexBonusForCount(unlockedCount: number, totalModels = 36): number {
   let bonus = 0;
   for (const m of pokedexMilestones(Math.max(totalModels, unlockedCount))) {
     if (unlockedCount >= m.count) bonus = m.bonusPct;

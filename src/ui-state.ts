@@ -1,4 +1,4 @@
-import type { ApiResponses, GamePlayer, GameCar, GameSlot, TicketRule } from './game-api.js';
+import type { ActiveEventPayload, ApiResponses, DispatchState, GamePlayer, GameCar, GameSlot, TicketRule } from './game-api.js';
 import type { CarModel } from './garage.js';
 import type { MarketFilter } from './car-market.js';
 
@@ -12,6 +12,8 @@ export interface UiState {
   sellRefundRate: number;
   slot3Price: number;
   cars: GameCar[];
+  dispatchState: DispatchState | null;
+  activeEvent: ActiveEventPayload | null;
   slots: GameSlot[];
   ownerCars: Record<string, GameCar[]>;
   ticketedMeIds: string[];
@@ -56,6 +58,8 @@ export function createUiState(): UiState {
     sellRefundRate: 0.6,
     slot3Price: 120000,
     cars: [],
+    dispatchState: null,
+    activeEvent: null,
     slots: [],
     ownerCars: {},
     ticketedMeIds: [],

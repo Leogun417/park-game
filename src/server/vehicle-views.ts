@@ -42,10 +42,12 @@ export function displayParkName(username: string, parkName: string | null | unde
 
 export const carsWithContext = `
   SELECT c.*, (SELECT MAX(hiddenUntil) FROM report_hides h WHERE h.parkingId = c.parkingId) AS hiddenUntil,
+    d.id AS dispatchId, d.missionId AS dispatchMissionId, d.endsAt AS dispatchEndsAt,
     owner.username AS ownerUsername, host.id AS parkedAtOwnerId, host.username AS parkedAtOwner,
     host.parkName AS parkedAtParkName, s."index" AS slotIndex
   FROM cars c JOIN players owner ON owner.id = c.playerId
-  LEFT JOIN slots s ON s.id = c.parkedSlotId LEFT JOIN players host ON host.id = s.playerId`;
+  LEFT JOIN slots s ON s.id = c.parkedSlotId LEFT JOIN players host ON host.id = s.playerId
+  LEFT JOIN car_dispatches d ON d.carId = c.id AND d.status = 'ACTIVE'`;
 
 export function carView(car: CarRow) {
   const m = modelOf(car);
@@ -54,10 +56,12 @@ export function carView(car: CarRow) {
     id: car.id, playerId: car.playerId, ownerId: car.playerId,
     ownerUsername: car.ownerUsername, ownerNickname: car.ownerUsername,
     modelId: car.modelId, model: m, createdAt: car.createdAt,
-    status: car.parkedSlotId ? 'PARKED' : 'IDLE', accruedCoin: car.accruedCoin,
+    status: car.parkedSlotId ? 'PARKED' : car.dispatchId ? 'DISPATCHED' : 'IDLE',
+    dispatch: car.dispatchId ? { id: car.dispatchId, missionId: car.dispatchMissionId || '', endsAt: car.dispatchEndsAt || 0 } : null,
+    accruedCoin: car.accruedCoin,
     settledMinutes: car.settledMinutes, factor: car.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
     boostBps: car.factor || 0, parkedAt: car.parkedAt,
-    driftUntil: car.driftUntil, hiddenUntil: car.hiddenUntil || 0, valetAt: car.valetAt, parkingId: car.parkingId, parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
+    driftUntil: car.driftUntil, driftCount: car.driftCount || 0, effectivePrice: car.effectivePrice || 0, hiddenUntil: car.hiddenUntil || 0, valetAt: car.valetAt, parkingId: car.parkingId, parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
     parkedAtOwner: car.parkedAtOwner || '',
     parkedAtParkName: car.parkedAtOwner ? displayParkName(car.parkedAtOwner, car.parkedAtParkName) : '',
     slotIndex: car.slotIndex,

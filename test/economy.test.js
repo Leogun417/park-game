@@ -279,7 +279,10 @@ test('低调位幻影 8 小时的减免在随后 240 分钟线性消退，前后
 
 test('全目录逐分钟对照未保护结果，固定车位、光照和保险时免费举报到手保持峰值', () => {
   const { MODELS } = require('../runtime/server/catalog');
-  assert.equal(MODELS.length, 26);
+  assert.equal(MODELS.length, 36);
+  for (let i = 1; i < MODELS.length; i++) {
+    assert.ok(MODELS[i].price > MODELS[i - 1].price, '目录按价格严格递增: ' + MODELS[i].id);
+  }
   for (const model of MODELS) for (const isPrime of [true, false]) {
     const boostBps = isPrime ? 11500 : 10000;
     const { minMinutes } = economy.reportThresholds(model.style, isPrime);

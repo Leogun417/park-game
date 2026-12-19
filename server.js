@@ -179,7 +179,7 @@ function closeStream(token) {
 
 // ---------------- 路由 ----------------
 
-const { vehicles, fleet, shop, items, views, community, accounts, admin, notices, parking, startup, wechat } = createGameServices({
+const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, notices, parking, startup, wechat } = createGameServices({
   db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
   wxCallbackToken: process.env.WXP_TOKEN,
   wxAppId: process.env.WXP_APPID,
@@ -259,7 +259,15 @@ const routes = new Map([
   ['GET /api/cars', fleet.cars],
   ['POST /api/cars/buy', fleet.carsBuy],
   ['POST /api/cars/sell', fleet.carsSell],
+  ['POST /api/cars/abandon-temp', fleet.carsAbandonTemp],
   ['POST /api/pokedex/claim', fleet.pokedexClaim],
+  ['GET /api/event', events.eventOverview],
+  ['POST /api/event/claim-gift', events.eventClaimGift],
+  ['POST /api/admin/events/toggle', events.adminToggleEvent],
+  ['GET /api/dispatch', dispatch.dispatchOverview],
+  ['POST /api/dispatch/start', dispatch.dispatchStart],
+  ['POST /api/dispatch/claim', dispatch.dispatchClaim],
+  ['POST /api/dispatch/cancel', dispatch.dispatchCancel],
   ['GET /api/leaderboard', community.leaderboard],
   ['GET /api/feed', community.feed],
   ['GET /api/ledger', community.ledger],
@@ -407,6 +415,8 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.wav': 'audio/wav',
   '.ico': 'image/x-icon'

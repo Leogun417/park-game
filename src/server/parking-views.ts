@@ -1,4 +1,5 @@
-import { BOUNTY_EARLY_RATE, daylightMinutes, enforcementQuote, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, daylightMinutes, enforcementQuote, MINUTE_MS, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { isStinkActive, specialModsForCar } from '../shared/special-cars';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
@@ -129,8 +130,14 @@ export function createParkingViews(services: Pick<GameServices,
       WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, viewerId)?.price : undefined;
     const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
-    const parked = new Map(db.all(carsWithContext + " WHERE c.parkedSlotId IS NOT NULL AND owner.status = 'active'")
-      .map(car => [car.parkedSlotId, carView(car)]));
+    const parkedRows = db.all(carsWithContext + " WHERE c.parkedSlotId IS NOT NULL AND owner.status = 'active'");
+    const stinkLots = new Set<string>();
+    for (const c of parkedRows) {
+      if (c.modelId === 'sp06' && c.parkedAtOwnerId && c.playerId !== c.parkedAtOwnerId && isStinkActive(c.parkedAt, time)) {
+        stinkLots.add(c.parkedAtOwnerId);
+      }
+    }
+    const parked = new Map(parkedRows.map(car => [car.parkedSlotId, carView(car)]));
     const cones = new Map();
     for (const row of db.all("SELECT * FROM active_effects WHERE scopeType = 'slot' AND effectType = 'CONE' AND expiresAt > ?", time)) {
       let payload: { byUsername?: string; message?: string } = {};
@@ -155,11 +162,18 @@ export function createParkingViews(services: Pick<GameServices,
       FROM slots s JOIN players p ON p.id = s.playerId WHERE p.status = 'active' ORDER BY p.username, s."index"`)
       .map(slot => {
         const car = parked.get(slot.id) || null;
-        if (car && car.playerId !== slot.ownerId) car.ticketPenalty = enforcementQuote({
-          bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !activeShields.has(car.id) ? bountyPrice : undefined,
-          ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
-          insured: insuredCars.has(car.id), isPrime: slot.index === PRIME_SLOT_INDEX
-        });
+        if (car && car.playerId !== slot.ownerId) {
+          const isInsured = insuredCars.has(car.id);
+          const hasShield = activeShields.has(car.id);
+          const stink = !hasShield && !(isInsured && time - car.parkedAt < 360 * MINUTE_MS) && stinkLots.has(slot.ownerId);
+          const mods = specialModsForCar(car.modelId, stink);
+          car.ticketPenalty = enforcementQuote({
+            bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
+            ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
+            lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
+            insured: isInsured, isPrime: slot.index === PRIME_SLOT_INDEX
+          });
+        }
         if (car) {
           const bounty = car.ticketPenalty?.bounty;
           if (bounty && estimate) bounty.estimatedDividendDelta = estimate(bounty.poolBasis, bounty.poolCredit);

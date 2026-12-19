@@ -136,6 +136,66 @@ export interface AdminOverview {
   players: { id: string; nickname: string; status?: string; coins: number; carCount: number; tempCarCount: number; tempCarMaxExpiresAt: number; usedSlots: number }[];
   models: CarModel[];
   maxPerModel: number;
+  events?: { id: string; name: string; banner: string; startAt: number; endAt: number; enabled: boolean; activeNow: boolean }[];
+}
+
+export interface DispatchEntry {
+  id: string;
+  carId: string;
+  modelId: string;
+  modelName: string;
+  missionId: string;
+  missionName: string;
+  missionIcon: string;
+  status: 'ACTIVE' | 'CLAIMED' | 'CANCELLED';
+  startedAt: number;
+  endsAt: number;
+  claimedAt: number;
+  ready: boolean;
+  remainingMs: number;
+  expectedCoins: number;
+  bonusChance: number;
+  bonusLabel: string;
+  rewardCoins: number;
+  rewardSummary: string;
+}
+
+export interface ActiveEventPayload {
+  id: string;
+  name: string;
+  shortBadge: string;
+  banner: string;
+  themeClass: string;
+  landscapeBg: string;
+  portraitBg: string;
+  snow: boolean;
+  startAt: number;
+  endAt: number;
+  loginGiftClaimed: boolean;
+  loginGiftClaimable: boolean;
+  loginGift: {
+    startAt: number;
+    endAt: number;
+    title: string;
+    desc: string;
+    inWindow: boolean;
+  } | null;
+}
+
+export interface DispatchState {
+  dailyLimit: number;
+  usedToday: number;
+  remainingToday: number;
+  maxConcurrent: number;
+  activeCount: number;
+  claimableCount: number;
+  active: DispatchEntry[];
+  history: DispatchEntry[];
+  missions?: readonly {
+    id: string; icon: string; name: string; tagline: string; flavor: string;
+    minTier: number; durationMinutes: number; goldRatio: number;
+    bonusBaseChance: number; bonusPerExtraTier: number; bonusMaxChance: number; bonusLabel: string;
+  }[];
 }
 
 export interface ApiResponses {
@@ -164,7 +224,8 @@ export interface ApiResponses {
   '/api/admin/wx-templates': { ok: boolean; types?: string[]; templates?: Record<string, string>;
     credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } };
   '/api/admin/wx-qrcode': { ok: boolean; url: string };
-  '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null };
+  '/api/admin/events/toggle': { eventId: string; enabled: boolean; disabled: string[] };
+  '/api/me': { player: GamePlayer; topRival: (ParkOwner & { count: number; totalFine: number }) | null; activeEvent?: ActiveEventPayload | null };
   '/api/bootstrap': {
     account: ApiResponses['/api/me'];
     fleet: ApiResponses['/api/cars'];
@@ -180,6 +241,7 @@ export interface ApiResponses {
     maxPerModel: number;
     sellRefundRate: number;
     slot3Price: number;
+    dispatch?: DispatchState | null;
   };
   '/api/slots': {
     slots: GameSlot[];
@@ -264,7 +326,14 @@ export interface ApiResponses {
   '/api/slots/unlock': { fee: number; coins: number };
   '/api/cars/buy': { coins: number };
   '/api/cars/sell': { coins: number; refund: number; modelName: string };
+  '/api/cars/abandon-temp': { coins: number; refund: number; modelName: string };
+  '/api/event': { event: ActiveEventPayload | null };
+  '/api/event/claim-gift': { coins: number; giftCoins: number; tempCarName: string; tempCarHours: number; event: ActiveEventPayload | null };
   '/api/pokedex/claim': { coins: number; reward: number; claimedCounts: number[]; pokedexClaimed: number[]; highestTitle: string; bonusPct: number };
+  '/api/dispatch': DispatchState;
+  '/api/dispatch/start': { dispatch: { id: string; modelName: string; missionName: string; endsAt: number; expectedCoins: number }; state: DispatchState };
+  '/api/dispatch/claim': { coins: number; rewardCoins: number; bonusType: string; bonusName: string; summary: string; missionName: string; modelName: string; state: DispatchState };
+  '/api/dispatch/cancel': { state: DispatchState };
   '/api/me/expand-fleet': { coins: number; maxActiveCars: number; nextExpansion: FleetExpansion | null };
   '/api/shop/claim': { itemName: string };
   '/api/shop/buy': { coins: number; price: number; qty: number; itemName: string };
