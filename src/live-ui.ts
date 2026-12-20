@@ -102,7 +102,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     if (event.direction === 'in') {
       if (slot.car || myCar?.parkingId) return false;
       slot.car = {
-        id: event.carId, valetAt: event.valetAt || 0, parkingId: event.parkingId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
+        id: event.carId, valetAt: event.valetAt || 0, expiresAt: event.expiresAt || myCar?.expiresAt || 0, parkingId: event.parkingId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
         accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
         parkedAt: Date.now(), settledMinutes: 0
       };

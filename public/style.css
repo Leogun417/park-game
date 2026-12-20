@@ -1172,6 +1172,14 @@ td .btn { padding: 4px 9px; }
   color: #366412;
   font-weight: 800;
 }
+.friend-slot .slot-temp {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 700;
+}
 .friend-avatar-wrap {
   position: relative;
   display: inline-flex;
@@ -3241,6 +3249,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 .bay-status.is-alert { background: var(--red); }
 .bay-status.is-warn { background: #d96b27; }
 .bay-status.is-safe { background: #3f7879; }
+.bay-status.is-temp { background: #c27803; color: #fffbeb; }
 .bay-status.is-prime {
   background: linear-gradient(180deg, #b8560a, #8a3806);
   color: #fff9e6;
@@ -3268,6 +3277,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 .slot-tag.is-alert { background: var(--red-tint); color: var(--red); }
 .slot-tag.is-warn { background: #fff0e0; color: #b84c14; }
 .slot-tag.is-safe { background: var(--blue-tint); color: var(--blue); }
+.slot-tag.is-temp { background: #fef3c7; color: #b45309; border: 1px solid rgba(245, 158, 11, .45); }
 .slot-tag.is-prime { background: #fef3c7; color: #b45309; border: 1px solid rgba(245, 158, 11, .4); }
 .slot-tag.is-quiet { background: var(--brand-tint); color: var(--green); border: 1px solid rgba(168, 191, 120, .5); }
 .lot-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -5884,6 +5894,14 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   color: #366412;
   font-weight: 800;
 }
+.friend-slot .slot-temp {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 700;
+}
 
 /* =====================================================================
  * 移动端全站视觉标准化层（统一材质、圆角、边框、按钮、筛选条、卡片与输入框）
@@ -6110,6 +6128,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   }
   #sheet-body .friend-slot strong { font-size: var(--fs-sm); font-weight: 700; line-height: 1.3; }
   #sheet-body .friend-slot .slot-owner { font-size: var(--fs-xs); font-weight: 600; line-height: 1.35; }
+  #sheet-body .friend-slot .slot-temp { font-size: var(--fs-micro); font-weight: 700; line-height: 1.35; }
   #sheet-body .friend-slot .slot-report { font-size: var(--fs-micro); line-height: 1.35; }
   #sheet-body .friend-slot.is-vacant {
     border: 1px dashed rgba(88, 134, 34, .62);

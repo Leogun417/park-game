@@ -1,5 +1,5 @@
 import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds, safeParkMinutes, slotMultiplier } from './shared/economy.js';
-import { isMobileUi } from './ui-dom.js';
+import { formatTempRemaining, isMobileUi } from './ui-dom.js';
 
 export interface VehicleModel {
   name: string;
@@ -41,6 +41,7 @@ export interface SceneSlot {
     ticketPenalty?: { report: { immune: boolean } };
     driftUntil?: number;
     hiddenUntil?: number;
+    expiresAt?: number;
     activeShield?: { expiresAt: number } | null;
   } | null;
 }
@@ -350,6 +351,10 @@ export class ParkingScene {
       const isFull = Boolean(car.factor > 0 &&
         ((car.settledMinutes ?? 0) >= CAP_MINUTES || (car.parkedAt && parkedMs >= CAP_MINUTES * MINUTE_MS)));
       if (isFull) return { text: '已满 8h', short: '满8h', kind: 'warn' };
+      if (car.expiresAt && car.expiresAt > 0) {
+        const leftText = formatTempRemaining(car.expiresAt, now);
+        return { text: '⏳体验剩 ' + leftText, short: '⏳' + leftText, kind: 'temp' };
+      }
       return null;
     };
 
@@ -395,14 +400,18 @@ export class ParkingScene {
             ? `满 1h 安全离开 +10% 奖励 · ${escapeMarkup(cone.message)}`
             : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
       const action = isBlockCone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : isWelcomeCone ? (slot.ownerId === currentUserId ? '管理迎宾牌' : '去迎宾位停车') : '停车';
+      const tempLeft = car && car.expiresAt && car.expiresAt > 0 ? formatTempRemaining(car.expiresAt, now) : '';
       if (!isMobileUi()) {
         // PC：沿用 main 的文字行详情（序号 + 状态徽标 + 名称 + 信息 + 动作）
         const tag = slotTag(slot);
         const slotBadge = isPrime
           ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>`
           : '<span class="slot-tag is-quiet">🌿低调位</span>';
+        const tempTag = tempLeft && tag?.kind !== 'temp'
+          ? ` <span class="slot-tag is-temp">⏳体验剩 ${escapeMarkup(tempLeft)}</span>`
+          : '';
         return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
-        <span class="detail-index">${slot.index + 1}号位 ${slotBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}</span>
+        <span class="detail-index">${slot.index + 1}号位 ${slotBadge}${tag ? ` <span class="slot-tag is-${tag.kind}">${tag.text}</span>` : ''}${tempTag}</span>
         <span class="detail-name">${subject}</span><small>${info}</small>
         <span class="detail-action">${action} <span aria-hidden="true">↗</span></span>
       </button>`;
@@ -414,10 +423,11 @@ export class ParkingScene {
       const primeChip = isPrime
         ? `<i class="detail-prime">${isHotspot ? '🔥' : '👑'}${isHotspot ? slotMultiplier(true, true).toFixed(2) : PRIME_SLOT_MULTIPLIER}×</i>`
         : '';
+      const mobileTempTag = tempLeft ? ` <span class="slot-tag is-temp">⏳剩${escapeMarkup(tempLeft)}</span>` : '';
       return `<button type="button" class="parking-detail${isPrime ? ' is-prime-detail' : ''}" data-scene-slot="${escapeMarkup(slot.id)}">
         <span class="detail-art" aria-hidden="true">${art}<i class="detail-no">${slot.index + 1}</i>${primeChip}</span>
         <span class="detail-body">
-          <span class="detail-name"><b class="detail-subject">${subject}</b></span>
+          <span class="detail-name"><b class="detail-subject">${subject}</b>${mobileTempTag}</span>
           <small>${info}</small>
         </span>
         <span class="detail-action">${action} <span aria-hidden="true">↗</span></span>

@@ -784,7 +784,14 @@ export function createParkingUi({
     if (car.valetAt) {
       facts.push(['⏰', valetClock(car.valetAt) + ' 回库 · 扣 **12%** 约 **' + money(valetFee(car.accruedCoin)) + '**']);
     }
-    if (car.expiresAt && car.expiresAt > 0) facts.push(['⏳', '**' + fmt(car.expiresAt) + '** 到期回收']);
+    const tempBadgeEl = document.getElementById('vehicle-detail-temp-badge');
+    if (tempBadgeEl) tempBadgeEl.innerHTML = tempCarBadge(car, now);
+    if (car.expiresAt && car.expiresAt > 0) {
+      const leftMs = car.expiresAt - now;
+      facts.push(['⏳', leftMs > 0
+        ? '体验剩余 **' + fmtDuration(leftMs) + '**（' + fmt(car.expiresAt) + ' 到期回收）'
+        : '体验车 **即将到期回收**（' + fmt(car.expiresAt) + '）']);
+    }
     if (isShieldActive && car.activeShield) {
       facts.push(['🛡️', '护盾还有 **' + fmtDuration(car.activeShield.expiresAt - now) + '**']);
     }
@@ -1107,7 +1114,9 @@ export function createParkingUi({
     openModal('车辆详情',
       '<section class="vehicle-hero">' + fxCarImg(car.model, 'vehicle-hero-art', true) +
       '<div><h3>' + esc(car.model.name) + ' ' + modelStyleBadge(car.model) +
-      (car.model.special ? ' <span class="badge hot">✨特殊车辆</span>' : '') + '</h3><p>车主 · ' + nickAction(car.playerId, car.ownerNickname) + '</p>' +
+      (car.model.special ? ' <span class="badge hot">✨特殊车辆</span>' : '') +
+      '<span id="vehicle-detail-temp-badge">' + tempCarBadge(car, now) + '</span>' +
+      '</h3><p>车主 · ' + nickAction(car.playerId, car.ownerNickname) + '</p>' +
       '<p>' + nickAction(slot.ownerId, slot.ownerNickname, slotLabel(slot)) + '</p></div></section>' +
       detailSkillBox +
       '<div id="vehicle-detail-stats" aria-live="polite"></div>' +

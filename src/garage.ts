@@ -1,5 +1,6 @@
 import { valetTime } from './shared/valet.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg, type VehicleModel } from './parking-scene.js';
+import { formatTempRemaining } from './ui-dom.js';
 import { pokedexProgress } from './shared/economy.js';
 import { DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS, DISPATCH_TIERS, dispatchMissionById, dispatchQuote } from './shared/dispatch.js';
 import type { ActiveEventPayload, DispatchState } from './game-api.js';
@@ -146,16 +147,9 @@ export function carStyleDesc(style?: string): string {
   return styleChips(style);
 }
 
-export function tempCarBadge(car: OwnedCar): string {
-  if (!car?.expiresAt) return '';
-  const leftMs = Math.max(0, car.expiresAt - Date.now());
-  const leftH = Math.floor(leftMs / 3600000);
-  const leftM = Math.ceil((leftMs % 3600000) / 60000);
-  const text = leftH >= 24
-    ? Math.floor(leftH / 24) + '天' + (leftH % 24 ? (leftH % 24) + '时' : '')
-    : leftH > 0 ? leftH + 'h' + (leftM && leftM < 60 ? leftM + 'm' : '')
-      : Math.max(1, leftM) + 'm';
-  return ' <span class="badge hot">⏳体验剩 ' + text + '</span>';
+export function tempCarBadge(car: { expiresAt?: number } | null | undefined, now = Date.now()): string {
+  if (!car?.expiresAt || car.expiresAt <= 0) return '';
+  return ' <span class="badge hot">⏳体验剩 ' + formatTempRemaining(car.expiresAt, now) + '</span>';
 }
 
 function formatDispatchLeft(ms: number): string {

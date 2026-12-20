@@ -48,6 +48,23 @@ export function formatDateTime(timestamp: number): string {
   });
 }
 
+/** 格式化体验车剩余时间（如 "2天3时" / "7h30m" / "15m" / "即将到期"）。 */
+export function formatTempRemaining(expiresAt: number, now = Date.now()): string {
+  if (!expiresAt || expiresAt <= 0) return '';
+  const leftMs = expiresAt - now;
+  if (leftMs <= 0) return '即将到期';
+  const totalMin = Math.max(1, Math.ceil(leftMs / 60000));
+  const leftH = Math.floor(totalMin / 60);
+  const leftM = totalMin % 60;
+  if (leftH >= 24) {
+    const days = Math.floor(leftH / 24);
+    const remH = leftH % 24;
+    return days + '天' + (remH ? remH + '时' : '');
+  }
+  if (leftH > 0) return leftH + 'h' + (leftM ? leftM + 'm' : '');
+  return totalMin + 'm';
+}
+
 interface ClickAction {
   selector: string;
   run(control: HTMLButtonElement): void | Promise<void>;

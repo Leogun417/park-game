@@ -1,5 +1,5 @@
 import { escapeMarkup as esc } from './parking-scene.js';
-import { $, $$, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
+import { $, $$, formatTempRemaining, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
 import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags } from './shared/special-cars.js';
 import { renderHistoryItems } from './parking-history.js';
@@ -530,6 +530,7 @@ export function createLotsUi({
       return;
     }
 
+    const now = Date.now();
     list.innerHTML = items.map(f => {
       const initial = [...f.name][0] || '';
       const tags = [];
@@ -557,10 +558,13 @@ export function createLotsUi({
           ? '<small class="slot-owner' + (isMineCar ? ' is-mine-car' : '') + '">' +
             (isMineCar ? '★ 我停的' : '👤 ' + esc(s.car.ownerNickname)) + '</small>'
           : '';
+        const tempInfo = s.car && s.car.expiresAt && s.car.expiresAt > 0
+          ? '<small class="slot-temp">⏳体验剩 ' + esc(formatTempRemaining(s.car.expiresAt, now)) + '</small>'
+          : '';
         // 不标 1/2/3 号位，也不按旺位/商圈特殊化车位格——商圈朋友整卡背景已是金调；
         // 空位显示可停，占用显示车型与车主
         const body = s.car
-          ? '<strong>' + esc(s.car.model.name) + '</strong>' + owner
+          ? '<strong>' + esc(s.car.model.name) + '</strong>' + owner + tempInfo
           : s.cone
             ? '<strong>🚧 施工中</strong>'
             : '<strong>可停</strong>';
