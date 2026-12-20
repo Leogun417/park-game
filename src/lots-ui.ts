@@ -70,10 +70,14 @@ export function createLotsUi({
     return state.slots.filter(s => s.ownerId === ownerId).sort((a, b) => a.index - b.index);
   }
 
+  function isBlockingCone(slot: GameSlot) {
+    return Boolean(slot.cone && slot.cone.mode !== 'welcome');
+  }
+
   // PC（main 布局）的车位统计文案；移动端名牌用 chip 呈现同一数据
   function lotCount(list: GameSlot[]) {
-    const locked = list.filter(s => !s.car && s.cone).length;
-    const free = list.filter(s => !s.car && !s.cone).length;
+    const locked = list.filter(s => !s.car && isBlockingCone(s)).length;
+    const free = list.filter(s => !s.car && !isBlockingCone(s)).length;
     return free + ' 个空位 / ' + list.length + ' 个车位' + (locked ? '（' + locked + ' 个施工锁）' : '');
   }
 
@@ -190,8 +194,8 @@ export function createLotsUi({
       $('#lot-title').innerHTML = '<span class="lot-name-text">' + esc(titleText) + '</span>' +
         (isLotHot ? '<span class="lot-hot-tag">🔥' + HOTSPOT_MULTIPLIER + '×</span>' : '');
       // 信息 chip 化：图标 + 数字，少文字
-      const lockedCount = shown.filter(s => !s.car && s.cone).length;
-      const freeCount = shown.filter(s => !s.car && !s.cone).length;
+      const lockedCount = shown.filter(s => !s.car && isBlockingCone(s)).length;
+      const freeCount = shown.filter(s => !s.car && !isBlockingCone(s)).length;
       $('#lot-count').innerHTML =
         (isMine ? '' : '<span class="lot-meta-chip lot-meta-chip-owner">👑 <span class="chip-text">' + esc(visited.name) + '</span></span>') +
         '<span class="lot-meta-chip"><i class="chip-p" aria-hidden="true">P</i>' + freeCount + ' / ' + shown.length + '</span>' +
@@ -460,8 +464,8 @@ export function createLotsUi({
       const parkName = spots[0].ownerParkName || '';
       const displayParkName = spots[0].ownerDisplayParkName || (parkName || name + '的停车场');
       const initial = [...name][0] || '';
-      const available = spots.filter(s => !s.car && !s.cone).length;
-      const primeVacant = Boolean(spots[0] && !spots[0].car && !spots[0].cone);
+      const available = spots.filter(s => !s.car && !isBlockingCone(s)).length;
+      const primeVacant = Boolean(spots[0] && !spots[0].car && !isBlockingCone(spots[0]));
       const myParked = spots.filter(s => s.car?.playerId === me.id).length;
       const reportable = spots.filter(isSlotReportable).length;
       const isHotspot = spots.some(s => s.isHotspot);
@@ -551,7 +555,9 @@ export function createLotsUi({
           ? '<small class="slot-report">' + (q.isBigFish ? '🐟 大肥鱼' : '早举报') + ' ' + Math.round(q.successRate * 100) +
             '% · 赏金 +' + q.instantReward + '</small>'
           : '';
-        const slotState = s.car ? 'is-occupied' : s.cone ? 'is-locked' : 'is-vacant';
+        const isWelcome = Boolean(!s.car && s.cone?.mode === 'welcome');
+        const isBlocked = Boolean(!s.car && isBlockingCone(s));
+        const slotState = s.car ? 'is-occupied' : isBlocked ? 'is-locked' : 'is-vacant';
         // 车位上有车时标出车主：自己的车高亮显示「★ 我停的」，别人的车显示车主名
         const isMineCar = Boolean(s.car && s.car.playerId === state.me?.id);
         const owner = s.car
@@ -565,9 +571,11 @@ export function createLotsUi({
         // 空位显示可停，占用显示车型与车主
         const body = s.car
           ? '<strong>' + esc(s.car.model.name) + '</strong>' + owner + tempInfo
-          : s.cone
+          : isBlocked
             ? '<strong>🚧 施工中</strong>'
-            : '<strong>可停</strong>';
+            : isWelcome
+              ? '<strong>🏮 迎宾</strong>'
+              : '<strong>可停</strong>';
         return '<span class="friend-slot ' + slotState +
           (canReport ? ' is-reportable' : '') + '" data-no="' + (s.index + 1) + '">' + body + details + '</span>';
       }).join('');
