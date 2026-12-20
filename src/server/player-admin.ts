@@ -102,7 +102,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
       model = rawModelId ? ALL_MODELS.find(m => m.id === rawModelId) : undefined;
       if (rawModelId && !model) return fail(res, 400, '请选择存在的车型');
       if (body.expiresAt === undefined && body.durationHours !== undefined) {
-        return fail(res, 400, '续期已改为选择截止时间，请刷新管理台后重试');
+        return fail(res, 400, '体验车时间重设已改为选择截止时间，请刷新管理台后重试');
       }
       expiresAt = Number(body.expiresAt);
       if (!Number.isSafeInteger(expiresAt) || expiresAt <= time) {
@@ -112,20 +112,15 @@ export function createPlayerAdmin(services: Pick<GameServices,
         return fail(res, 400, '新的截止时间不能超过一年后');
       }
       const missing: string[] = [];
-      const tooEarly: string[] = [];
       for (const player of targets) {
         const cars = model
           ? db.all<{ id: string; expiresAt: number }>('SELECT id, expiresAt FROM cars WHERE playerId = ? AND expiresAt > ? AND modelId = ?', player.id, time, model.id)
           : db.all<{ id: string; expiresAt: number }>('SELECT id, expiresAt FROM cars WHERE playerId = ? AND expiresAt > ?', player.id, time);
         if (!cars.length) missing.push(player.username);
-        else if (cars.some(car => car.expiresAt >= expiresAt)) tooEarly.push(player.username);
         else renewCars.set(player.id, cars);
       }
       if (missing.length) {
-        return fail(res, 409, missing.join('、') + (model ? '没有「' + model.name + '」的限时体验车' : '没有限时体验车') + '，本次未续期');
-      }
-      if (tooEarly.length) {
-        return fail(res, 409, tooEarly.join('、') + '的新截止时间必须晚于现有体验车到期时间，本次未续期');
+        return fail(res, 409, missing.join('、') + (model ? '没有「' + model.name + '」的限时体验车' : '没有限时体验车') + '，本次未重设');
       }
     }
 

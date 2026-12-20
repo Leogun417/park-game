@@ -18,7 +18,7 @@ export function createAdminUi({
     { id: 'rename', label: '修改用户名', hint: '管理员可无限制帮单个玩家修改登录用户名（不消耗其自助改名机会，原 4 位 PIN 不变）。' },
     { id: 'adjust', label: '调整金币', hint: '给每位玩家应用同一个金币增减数额。' },
     { id: 'gift', label: '送车', hint: '车辆直接入库，金币保持原值；支持永久赠送或选择截止时间发放限时体验车（到期自动结算收益并回收，不可卖出）。' },
-    { id: 'renew', label: '体验车续期', hint: '为所选玩家现有的限时体验车设置新的截止时间；可指定车型，新截止时间需晚于每辆车当前的到期时间。' },
+    { id: 'renew', label: '体验车时间重设', hint: '为所选玩家现有的限时体验车重新设置截止时间（可提前也可延后）；可指定车型，新截止时间需晚于当前时间。' },
     { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
     { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
     { id: 'archive', label: '封存账号', hint: '封存后保留该玩家全部数据，但其他玩家将无法访问其车场与榜单；该玩家重新登录上线后会自动解封恢复正常。' },
@@ -268,11 +268,11 @@ export function createAdminUi({
           '<option value="' + esc(model.id) + '">' + esc(model.name) + '</option>').join('') +
         '</select></label>' +
         (latestTempExpiry > 0
-          ? '<p class="admin-action-hint">所选玩家现有体验车最晚到期：' + formatDateTime(latestTempExpiry) + '。</p>'
+          ? '<p class="admin-action-hint">所选玩家现有体验车最晚到期：' + formatDateTime(latestTempExpiry) + '（可设为更早或更晚，但须晚于当前时间）。</p>'
           : '<p class="admin-action-hint">所选玩家当前没有限时体验车。</p>') +
         '<label class="dialog-field">新的截止时间<input type="datetime-local" name="expiresAt" value="' +
-        localDateTimeValue(Math.max(now + 86400000, latestTempExpiry + 86400000)) +
-        '" min="' + localDateTimeValue(Math.max(now, latestTempExpiry) + 60000) + '" required></label>';
+        localDateTimeValue(latestTempExpiry > now ? latestTempExpiry : now + 86400000) +
+        '" min="' + localDateTimeValue(now + 60000) + '" required></label>';
     } else if (isDelete) {
       fields = '<label class="dialog-field">输入「' + esc(expected) +
         '」确认删除<input name="confirmation" autocomplete="off" required></label>';
@@ -347,7 +347,7 @@ export function createAdminUi({
         toast(isRename ? '已将「' + result.oldUsername + '」改名为「' + result.username + '」'
           : isGift ? ('已给 ' + result.count + ' 位玩家赠送 ' + result.giftedCount + ' 辆' +
             ((result.expiresAt ?? 0) > 0 ? '体验车（有效期至 ' + formatDateTime(result.expiresAt!) + '）' : '永久车'))
-            : isRenew ? ('已为 ' + result.count + ' 位玩家的 ' + result.renewedCount + ' 辆体验车续期至 ' +
+            : isRenew ? ('已将 ' + result.count + ' 位玩家的 ' + result.renewedCount + ' 辆体验车截止时间重设为 ' +
               formatDateTime(result.expiresAt!) + (result.modelName ? '（' + result.modelName + '）' : ''))
               : action.label + '完成 · ' + result.count + ' 位玩家');
         await refreshAdminView();

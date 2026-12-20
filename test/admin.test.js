@@ -79,7 +79,7 @@ test('批量送车统一检查同款上限，成功时直接入库且不扣金�
   for (const player of [a, b]) assert.equal((await request('me', player.token)).player.coins, 0);
 });
 
-test('管理员按截止时间赠送与续期限时体验车，支持车型筛选且不影响停车状态', async t => {
+test('管理员按截止时间赠送与重设限时体验车，支持提前或延后、车型筛选且不影响停车状态', async t => {
   const { request, players: [a, b], batch, db } = await game(t);
   const now = Date.now();
   await batch('renew', [b], { expiresAt: now + 6 * 3600000 }, 409);
@@ -119,8 +119,17 @@ test('管理员按截止时间赠送与续期限时体验车，支持车型筛�
   assert.equal(byModel(afterFilter, 'm02').expiresAt, renewDeadline);
   assert.equal(byModel(afterFilter, 'm03').expiresAt, filteredDeadline);
 
-  await batch('renew', [a], { expiresAt: filteredDeadline }, 409);
-  await batch('renew', [a], { expiresAt: renewDeadline + 3600000 }, 409);
+  // 支持将截止时间提前（缩短）或设为相同时间，但仍须晚于当前时间
+  const shortenedDeadline = now + 2 * 3600000;
+  const shortened = await batch('renew', [a], { expiresAt: shortenedDeadline });
+  assert.equal(shortened.renewedCount, 2);
+  assert.equal(shortened.expiresAt, shortenedDeadline);
+  for (const car of tempCars()) {
+    assert.equal(car.expiresAt, shortenedDeadline);
+  }
+  const sameDeadline = await batch('renew', [a], { expiresAt: shortenedDeadline });
+  assert.equal(sameDeadline.renewedCount, 2);
+  assert.equal(sameDeadline.expiresAt, shortenedDeadline);
   await batch('renew', [a], { expiresAt: Date.now() - 1000 }, 400);
   await batch('renew', [a], { expiresAt: 'not-a-time' }, 400);
   await batch('renew', [a], { expiresAt: Date.now() + 367 * 24 * 3600000 }, 400);

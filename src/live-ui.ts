@@ -77,8 +77,8 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
         ? '收到管理员限时体验车 ' + d.name + ' × ' + d.count + '（有效期至 ' + formatDateTime(d.expiresAt) + '），快去停进车位赚金币！'
         : '收到管理员赠送的 ' + d.name + ' × ' + d.count + '，已入库', false, 7000);
     } else if (d.type === 'renew') {
-      toast('管理员为你的' + (d.name ? '「' + d.name + '」' : '') + '体验车 × ' + d.count +
-        ' 续期至 ' + formatDateTime(d.expiresAt), false, 7000);
+      toast('管理员将你的' + (d.name ? '「' + d.name + '」' : '') + '体验车 × ' + d.count +
+        ' 的到期时间调整至 ' + formatDateTime(d.expiresAt), false, 7000);
     } else if (d.type === 'car-expired') {
       sync.invalidateLots();
       toast('活动体验车「' + d.modelName + '」已到期自动回收' +
