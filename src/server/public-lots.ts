@@ -42,8 +42,15 @@ function lotIndexOf(id: string): number {
   return Number.isInteger(n) && n > 0 ? n : 999;
 }
 
-export function createPublicLots(services: Pick<GameServices, 'db' | 'sendSse'>) {
-  const { db, sendSse } = services;
+function formatLotNames(ids: string[]): string {
+  const sorted = [...ids].sort((a, b) => lotIndexOf(a) - lotIndexOf(b));
+  const indices = sorted.map(lotIndexOf);
+  if (indices.length === 1) return publicLotNameForIndex(indices[0]);
+  return '市政公共车场 ' + indices.map(n => n + ' 号').join('、');
+}
+
+export function createPublicLots(services: Pick<GameServices, 'db' | 'pushFeed' | 'sendSse'>) {
+  const { db, pushFeed, sendSse } = services;
 
   function collectMetrics(now: number): PublicLotDemandMetrics {
     const activePlayers = db.get<{ c: number }>(
@@ -173,6 +180,8 @@ export function createPublicLots(services: Pick<GameServices, 'db' | 'sendSse'>)
     const openedIds: string[] = [];
     const drainingIds: string[] = [];
     const closedIds: string[] = [];
+    const drainedClosedIds: string[] = [];
+    const directClosedIds: string[] = [];
 
     const summary = db.transaction(() => {
       // 1) 清理已完全清空的 draining 公共车场 -> closed
@@ -189,6 +198,7 @@ export function createPublicLots(services: Pick<GameServices, 'db' | 'sendSse'>)
         if (row.parkedCount === 0) {
           db.run('UPDATE players SET status = ? WHERE id = ?', PUBLIC_LOT_STATUS_CLOSED, row.id);
           closedIds.push(row.id);
+          drainedClosedIds.push(row.id);
         }
       }
 
@@ -241,6 +251,7 @@ export function createPublicLots(services: Pick<GameServices, 'db' | 'sendSse'>)
           if (row.parkedCount === 0) {
             db.run('UPDATE players SET status = ? WHERE id = ?', PUBLIC_LOT_STATUS_CLOSED, row.id);
             closedIds.push(row.id);
+            directClosedIds.push(row.id);
           } else {
             db.run('UPDATE players SET status = ? WHERE id = ?', PUBLIC_LOT_STATUS_DRAINING, row.id);
             drainingIds.push(row.id);
@@ -250,7 +261,60 @@ export function createPublicLots(services: Pick<GameServices, 'db' | 'sendSse'>)
       }
 
       const finalMetrics = collectMetrics(now);
-      return buildSummary(now, plan, finalMetrics);
+      const nextSummary = buildSummary(now, plan, finalMetrics);
+
+      // 5) 将动态扩容 / 缩容变化写入社区动态，让全体玩家都能看到
+      const openedSet = new Set(openedIds);
+      const effectiveDrainedClosed = drainedClosedIds.filter(id => !openedSet.has(id));
+
+      if (openedIds.length > 0) {
+        const addedSlots = openedIds.length * PUBLIC_LOT_SLOTS_PER_LOT;
+        const reasonText = plan.reason === 'emergency_vacancy'
+          ? '全服可用空位告急'
+          : '全服车位需求上升';
+        pushFeed(
+          'PUBLIC_LOT_EXPAND',
+          null,
+          '系统',
+          null,
+          null,
+          `市政公共车场动态扩容：${reasonText}，新开放 ${formatLotNames(openedIds)}（+${addedSlots} 车位，现共开放 ${nextSummary.openLots} 个）`,
+          now
+        );
+      }
+
+      if (directClosedIds.length > 0 || drainingIds.length > 0) {
+        const actions: string[] = [];
+        if (directClosedIds.length > 0) {
+          actions.push(`已关闭空闲的 ${formatLotNames(directClosedIds)}（-${directClosedIds.length * PUBLIC_LOT_SLOTS_PER_LOT} 车位）`);
+        }
+        if (drainingIds.length > 0) {
+          actions.push(`${formatLotNames(drainingIds)} 进入撤场中（暂不接受新停，车辆离场后自动关闭）`);
+        }
+        pushFeed(
+          'PUBLIC_LOT_SHRINK',
+          null,
+          '系统',
+          null,
+          null,
+          `市政公共车场动态缩容：全服车位趋于宽裕，${actions.join('，')}，现共开放 ${nextSummary.openLots} 个`,
+          now
+        );
+      }
+
+      if (effectiveDrainedClosed.length > 0) {
+        pushFeed(
+          'PUBLIC_LOT_SHRINK',
+          null,
+          '系统',
+          null,
+          null,
+          `市政公共车场撤场完成：${formatLotNames(effectiveDrainedClosed)} 内车辆已全部离场并正式关闭（现共开放 ${nextSummary.openLots} 个）`,
+          now
+        );
+      }
+
+      return nextSummary;
     });
 
     const changed = openedIds.length > 0 || drainingIds.length > 0 || closedIds.length > 0;

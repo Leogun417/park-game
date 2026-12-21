@@ -157,6 +157,12 @@ test('公共车场动态扩容、0.75× 收益、公开区域 3h 举报与无痛
   assert.ok(pubSlots.every(s => s.slotMultiplier === PUBLIC_SLOT_MULTIPLIER && !s.isPrime && !s.isHotspot));
   assert.ok(slotsAfter.hotspots.every(h => !isPublicLotId(h.id)), '公共车场绝不进入黄金商圈');
 
+  // 扩容应写入社区动态，全体玩家都能在 /api/feed 看到
+  const feedAfterExpand = (await request('feed', b.token)).list;
+  const expandFeeds = feedAfterExpand.filter(item => item.type === 'PUBLIC_LOT_EXPAND');
+  assert.ok(expandFeeds.length >= 1, '自动扩容后应写入 PUBLIC_LOT_EXPAND 社区动态');
+  assert.ok(expandFeeds.some(item => /市政公共车场动态扩容/.test(item.text) && /市政公共车场 1 号/.test(item.text)));
+
   // A 把一台非稳健车（style !== 'S'，如均衡车 B）停入公共车场的 2 号位（index = 1）
   const aCars = (await request('cars', a.token)).cars;
   const targetCar = aCars.find(car => car.model.style !== 'S');
@@ -189,6 +195,11 @@ test('公共车场动态扩容、0.75× 收益、公开区域 3h 举报与无痛
   const carStillParked = db.get('SELECT parkedSlotId FROM cars WHERE id = ?', targetCar.id);
   assert.equal(carStillParked.parkedSlotId, pubSlot2.id);
 
+  // 缩容进入撤场中也应写入社区动态
+  const feedAfterShrink = (await request('feed', c.token)).list;
+  const shrinkFeed = feedAfterShrink.find(item => item.type === 'PUBLIC_LOT_SHRINK' && /进入撤场中/.test(item.text));
+  assert.ok(shrinkFeed, '缩容进入撤场中应写入 PUBLIC_LOT_SHRINK 社区动态');
+
   // draining 状态的公共车场拒绝新停入
   const anotherCar = aCars.find(car => car.id !== targetCar.id);
   const emptyDrainingSlot = pubSlots.find(s => s.ownerId === pubSlot2.ownerId && s.id !== pubSlot2.id);
@@ -199,6 +210,11 @@ test('公共车场动态扩容、0.75× 收益、公开区域 3h 举报与无痛
   assert.equal(db.get('SELECT status FROM players WHERE id = ?', pubSlot2.ownerId).status, PUBLIC_LOT_STATUS_CLOSED);
   const slotsClosed = (await request('slots', a.token)).slots;
   assert.equal(slotsClosed.some(s => s.ownerId === pubSlot2.ownerId), false);
+
+  // 撤场完成正式关闭也应写入社区动态
+  const feedAfterClose = (await request('feed', a.token)).list;
+  const closeFeed = feedAfterClose.find(item => item.type === 'PUBLIC_LOT_SHRINK' && /撤场完成/.test(item.text));
+  assert.ok(closeFeed, '撤场完成正式关闭应写入 PUBLIC_LOT_SHRINK 社区动态');
 });
 
 test('公共车场彻底隔离：不进排行榜、不进管理台玩家列表、禁止管理员操作与抢注保留名', async t => {
