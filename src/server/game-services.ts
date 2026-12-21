@@ -15,6 +15,7 @@ import { createParkingViews } from './parking-views';
 import { createCommunity } from './community';
 import { createAccounts } from './accounts';
 import { createPlayerAdmin } from './player-admin';
+import { createInactiveArchive } from './inactive-archive';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
 import { createWechatChannel } from './wechat';
@@ -83,6 +84,10 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     friendlyLotStatus: community.friendlyLotStatus
   });
   const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });
+  const inactiveArchive = createInactiveArchive({
+    ...base, ...vehicles,
+    isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
+  });
   const notices = createNotices(base);
   const { seedInvites } = accounts;
 
@@ -118,5 +123,5 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
   });
 
-  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, notices, parking, startup, wechat };
+  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, notices, parking, startup, wechat };
 }

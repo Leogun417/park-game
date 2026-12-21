@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 18) throw new Error('数据库版本比当前程序更新');
-      if (version === 18) return;
+      if (version < 0 || version > 19) throw new Error('数据库版本比当前程序更新');
+      if (version === 19) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -514,6 +514,23 @@ function openStore(dir) {
           PRIMARY KEY (playerId, dayKey)
         ) STRICT`);
       }
+      function upgradeV19(fromVersion) {
+        if (fromVersion >= 19) return;
+        const playerCols = db.all('PRAGMA table_info(players)').map(c => c.name);
+        if (!playerCols.includes('lastActionAt')) {
+          connection.exec('ALTER TABLE players ADD COLUMN lastActionAt INTEGER NOT NULL DEFAULT 0');
+        }
+        // 回填历史玩家的最近动作时间，避免升级后首次扫描误封活跃玩家
+        const tables = new Set(db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(r => r.name));
+        const exprs = ['createdAt', 'lastLoginAt', 'lastSeenAt'];
+        if (tables.has('ledger')) exprs.push('COALESCE((SELECT MAX(createdAt) FROM ledger WHERE playerId = players.id), 0)');
+        if (tables.has('cars')) exprs.push('COALESCE((SELECT MAX(lastParkAt) FROM cars WHERE playerId = players.id), 0)');
+        if (tables.has('reports')) exprs.push('COALESCE((SELECT MAX(createdAt) FROM reports WHERE reporterId = players.id), 0)');
+        if (tables.has('shop_purchases')) exprs.push('COALESCE((SELECT MAX(createdAt) FROM shop_purchases WHERE playerId = players.id), 0)');
+        if (tables.has('car_dispatches')) exprs.push('COALESCE((SELECT MAX(startedAt) FROM car_dispatches WHERE playerId = players.id), 0)');
+        if (tables.has('feed_reactions')) exprs.push('COALESCE((SELECT MAX(createdAt) FROM feed_reactions WHERE playerId = players.id), 0)');
+        db.run(`UPDATE players SET lastActionAt = MAX(${exprs.join(', ')}) WHERE lastActionAt = 0`);
+      }
       if (version >= 10) {
         upgradeSpecialCars(version);
         upgradeV18(version);
@@ -522,7 +539,8 @@ function openStore(dir) {
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
         upgradeDispatches(version);
-        connection.exec('PRAGMA user_version = 18');
+        upgradeV19(version);
+        connection.exec('PRAGMA user_version = 19');
         return;
       }
       if (version === 0) {
@@ -543,7 +561,8 @@ function openStore(dir) {
         upgradeEconomyIndex(version);
         upgradePlayerStats(version);
         upgradeDispatches(version);
-        connection.exec('PRAGMA user_version = 18');
+        upgradeV19(version);
+        connection.exec('PRAGMA user_version = 19');
         return;
       }
       if (version < 2) {
@@ -612,7 +631,8 @@ function openStore(dir) {
       upgradeEconomyIndex(version);
       upgradePlayerStats(version);
       upgradeDispatches(version);
-      connection.exec('PRAGMA user_version = 18');
+      upgradeV19(version);
+      connection.exec('PRAGMA user_version = 19');
     });
     return db;
   } catch (error) {

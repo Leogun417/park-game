@@ -113,7 +113,14 @@ function requireUser(req, url, res) {
   if (s?.role === 'user') {
     purgeExpiredCars();
     const player = db.get("SELECT * FROM players WHERE id = ? AND status = 'active'", s.playerId);
-    if (player) return player;
+    if (player) {
+      if (req.method === 'POST' && url.pathname !== '/api/me/seen') {
+        const now = Date.now();
+        db.run('UPDATE players SET lastActionAt = ? WHERE id = ?', now, player.id);
+        player.lastActionAt = now;
+      }
+      return player;
+    }
   }
   fail(res, 401, '请先登录');
   return null;
@@ -179,7 +186,7 @@ function closeStream(token) {
 
 // ---------------- 路由 ----------------
 
-const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, notices, parking, startup, wechat } = createGameServices({
+const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, notices, parking, startup, wechat } = createGameServices({
   db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
   wxCallbackToken: process.env.WXP_TOKEN,
   wxAppId: process.env.WXP_APPID,
@@ -200,6 +207,7 @@ const { vehicles, fleet, dispatch, events, shop, items, views, community, accoun
   wxGameUrl: process.env.WXP_GAME_URL
 }, process.env.ADMIN_PIN);
 const { settleReportRewards, settleWeeklyReport } = community;
+const { scanInactivePlayers } = inactiveArchive;
 const { purgeExpiredCars, settle } = vehicles;
 
 if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.join('\n'));
@@ -216,10 +224,13 @@ try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励
 
 try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
 
+try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账号扫描失败', e); }
+
 setInterval(() => {
   try { settle(); } catch (error) { console.error('[settle]', error); return; }
   try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
   try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
+  try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账号扫描失败', e); }
 }, 60 * 1000).unref();
 
 setInterval(() => {
@@ -277,6 +288,7 @@ const routes = new Map([
   ['POST /api/admin/invites', admin.adminInvites],
   ['GET /api/admin/overview', admin.adminOverview],
   ['POST /api/admin/settle', admin.adminSettle],
+  ['POST /api/admin/scan-inactive', inactiveArchive.adminScanInactive],
   ['POST /api/auth/logout', accounts.authLogout],
   ['POST /api/admin/logout', accounts.authLogout],
   ['POST /api/me/wechat-bind-code', wechat.meBindCode],

@@ -68,3 +68,5 @@ export const REACTION_DAILY_ACTOR_LIMIT = 5;
 export const REACTION_DAILY_TARGET_LIMIT = 5;
 export const REACTION_REWARD_MIN = 200;
 export const REACTION_REWARD_MULT = 0.005;
+
+export const INACTIVE_ARCHIVE_MS = 24 * 60 * 60 * 1000; // 超过 1 天无任何动作自动封存

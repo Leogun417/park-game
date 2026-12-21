@@ -154,14 +154,14 @@ export function createPlayerAdmin(services: Pick<GameServices,
           db.run("UPDATE players SET status = 'archived' WHERE id = ?", player.id);
           db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
         } else if (action === 'unarchive') {
-          db.run("UPDATE players SET status = 'active' WHERE id = ?", player.id);
+          db.run("UPDATE players SET status = 'active', lastActionAt = ? WHERE id = ?", time, player.id);
         } else {
           clearPlayerAssets(player.id, time, ids);
           if (action === 'reset') {
             createStarter(player.id, time);
-            db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastSeenAt = ?,
+            db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastSeenAt = ?, lastActionAt = ?,
               unlockedModels = ?, pokedexClaimed = '', maxActiveCars = 2, valetDay = '', valetUsed = 0, dailyTicketCount = 0, dailyTicketDay = '' WHERE id = ?`,
-            time, MODELS[0].id, player.id);
+            time, time, MODELS[0].id, player.id);
           } else {
             db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
             db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
@@ -234,7 +234,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
   function adminOverview(req: Request, res: Response, url: URL) {
     if (!requireAdmin(req, url, res)) return;
     purgeExpiredCars(Date.now());
-    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.status, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt,
+    const players = db.all(`SELECT p.id, p.username, p.username AS nickname, p.parkName, p.status, p.usernameChanged, p.coins, p.maxActiveCars, p.createdAt, p.lastActionAt,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id) AS carCount,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0) AS tempCarCount,
       COALESCE((SELECT MAX(c.expiresAt) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0), 0) AS tempCarMaxExpiresAt,

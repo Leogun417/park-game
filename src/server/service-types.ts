@@ -67,6 +67,7 @@ export interface PlayerRow {
   createdAt: number;
   lastLoginAt: number;
   lastSeenAt: number;
+  lastActionAt?: number;
   nicknameChangedAt: number;
   valetDay: string;
   valetUsed: number;
@@ -208,6 +209,7 @@ export interface GameServices {
   HOTSPOT_COUNT: number;
   HOTSPOT_MULTIPLIER: number;
   HOTSPOT_REFRESH_HOUR: number;
+  INACTIVE_ARCHIVE_MS: number;
   INSURE_MAX_AGE_MS: number;
   LEDGER_MAX_ROWS: number;
   MAX_ACTIVE_CARS_LIMIT: number;

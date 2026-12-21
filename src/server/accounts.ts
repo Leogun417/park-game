@@ -109,9 +109,9 @@ export function createAccounts(services: Pick<GameServices,
 
     const id = uid('p');
     const token = db.transaction(() => {
-      db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, pinSalt, lastSeenAt, unlockedModels)
-        VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?, ?)`,
-      id, username, time, time, hashPin(username, pin), username, time, MODELS[0].id);
+      db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, pinSalt, lastSeenAt, lastActionAt, unlockedModels)
+        VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?, ?, ?)`,
+      id, username, time, time, hashPin(username, pin), username, time, time, MODELS[0].id);
       createStarter(id, time);
       db.run('UPDATE invites SET usedBy = ? WHERE code = ?', id, code);
       return newSession('user', id, time);
@@ -141,7 +141,7 @@ export function createAccounts(services: Pick<GameServices,
     }
     const wasArchived = player.status === 'archived';
     const token = db.transaction(() => {
-      db.run("UPDATE players SET status = 'active', lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?", time, player.id);
+      db.run("UPDATE players SET status = 'active', lastLoginAt = ?, lastActionAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?", time, time, player.id);
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
@@ -162,8 +162,8 @@ export function createAccounts(services: Pick<GameServices,
     const salt = playerPinSalt(player);
     const wasArchived = player.status === 'archived';
     const token = db.transaction(() => {
-      db.run("UPDATE players SET status = 'active', pinHash = ?, pinSalt = ?, lastLoginAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?",
-        hashPin(salt, pin), salt, time, player.id);
+      db.run("UPDATE players SET status = 'active', pinHash = ?, pinSalt = ?, lastLoginAt = ?, lastActionAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?",
+        hashPin(salt, pin), salt, time, time, player.id);
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);

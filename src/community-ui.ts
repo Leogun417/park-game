@@ -72,7 +72,7 @@ export function createCommunityUi({
     const FEED_ICON: Record<string, string> = {
       WEEKLY_REPORT: '📰', REVENGE_TICKET: '⚔️', BIG_TICKET: '🎫', BIG_REPORT: '📸',
       REPORT_DRIFT: '🌀', REPORT_FAIL: '😅', REPORT_STREAK: '🏅', VALET_RETURN: '🛵',
-      CONE_LOCK: '🏮', BUY_CAR: '🚗', SELL_CAR: '🏷️', EXPAND_FLEET: '📈', POKEDEX_MILESTONE: '📖', DISPATCH_BONUS: '💼', EVENT_GIFT: '🎅', SPECIAL_SKILL: '✨'
+      CONE_LOCK: '🏮', BUY_CAR: '🚗', SELL_CAR: '🏷️', EXPAND_FLEET: '📈', POKEDEX_MILESTONE: '📖', DISPATCH_BONUS: '💼', EVENT_GIFT: '🎅', SPECIAL_SKILL: '✨', AUTO_ARCHIVE: '📦'
     };
     box.innerHTML = state.feed.slice(0, 8).map(item => {
       const links = [];
