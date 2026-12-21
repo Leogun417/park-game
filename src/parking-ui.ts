@@ -470,7 +470,7 @@ export function createParkingUi({
         if (s.isHotspot && isPrime) parts.push('🔥👑' + slotMultiplier(true, true).toFixed(2) + '×');
         else if (s.isHotspot) parts.push('🔥' + HOTSPOT_MULTIPLIER + '×');
         else if (isPrime) parts.push('👑旺位' + PRIME_SLOT_MULTIPLIER + '×');
-        if (revenge.has(ownerName)) parts.push('曾贴过我');
+        if (revenge.has(ownerName)) parts.push('近3天贴过我');
         parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
         for (const fx of lotSpecialEffectTags(slots, s.ownerId)) {
           parts.push(fx.shortTag);

@@ -1,4 +1,4 @@
-import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, daylightMinutes, enforcementQuote, MINUTE_MS, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, daylightMinutes, enforcementQuote, MINUTE_MS, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import { isStinkActive, specialModsForCar } from '../shared/special-cars';
 import type { PublicLotSummary } from './public-lots';
@@ -291,20 +291,21 @@ export function createParkingViews(services: Pick<GameServices,
       ownerCars[row.playerId].push(lean);
     }
 
-    // 精准统计「曾贴过我」与「曾举报过我」的好友 ID（不截断在最近 100 条流水）
+    // 精准统计近 3 天「贴过我」与「举报过我」的好友 ID（不截断在最近 100 条流水）
+    const recentSince = time - RECENT_ENFORCEMENT_WINDOW_MS;
     const ticketedMeIds = db.all<{ id: string }>(`SELECT DISTINCT p.id FROM ledger l
       JOIN players p ON p.username = l.counterpartyNickname AND p.status = 'active'
-      WHERE l.playerId = ? AND l.type = 'TICKET_FINE' AND l.amount < 0 AND p.id != ?`, player.id, player.id)
+      WHERE l.playerId = ? AND l.type = 'TICKET_FINE' AND l.amount < 0 AND l.createdAt >= ? AND p.id != ?`, player.id, recentSince, player.id)
       .map(r => r.id);
     const reportedMeSet = new Set<string>();
     for (const r of db.all<{ id: string }>(`SELECT DISTINCT r.reporterId AS id FROM reports r
       JOIN players p ON p.id = r.reporterId AND p.status = 'active'
-      WHERE r.carOwnerId = ? AND r.reporterId != ?`, player.id, player.id)) {
+      WHERE r.carOwnerId = ? AND r.createdAt >= ? AND r.reporterId != ?`, player.id, recentSince, player.id)) {
       reportedMeSet.add(r.id);
     }
     for (const r of db.all<{ id: string }>(`SELECT DISTINCT p.id FROM ledger l
       JOIN players p ON p.username = l.counterpartyNickname AND p.status = 'active'
-      WHERE l.playerId = ? AND l.type = 'REPORT_FINE' AND l.amount < 0 AND p.id != ?`, player.id, player.id)) {
+      WHERE l.playerId = ? AND l.type = 'REPORT_FINE' AND l.amount < 0 AND l.createdAt >= ? AND p.id != ?`, player.id, recentSince, player.id)) {
       reportedMeSet.add(r.id);
     }
     const reportedMeIds = [...reportedMeSet];

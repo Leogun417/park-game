@@ -1,6 +1,6 @@
 import { escapeMarkup as esc } from './parking-scene.js';
 import { $, $$, formatTempRemaining, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
-import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, reportThresholds } from './shared/economy.js';
+import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, reportThresholds } from './shared/economy.js';
 import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags } from './shared/special-cars.js';
 import { renderHistoryItems } from './parking-history.js';
 import type { UiServices } from './ui-services.js';
@@ -42,13 +42,14 @@ export function createLotsUi({
   }
 
   function revengeNicknames() {
+    const cutoff = Date.now() - RECENT_ENFORCEMENT_WINDOW_MS;
     const set = new Set<string>();
     const ticketedIds = new Set(state.ticketedMeIds || []);
     for (const s of state.slots) {
       if (ticketedIds.has(s.ownerId)) set.add(s.ownerUsername || s.ownerNickname);
     }
     for (const l of state.ledger) {
-      if (l.type === 'TICKET_FINE' && l.amount < 0 && l.counterpartyNickname) {
+      if (l.type === 'TICKET_FINE' && l.amount < 0 && l.counterpartyNickname && l.createdAt >= cutoff) {
         set.add(l.counterpartyNickname);
       }
     }
@@ -56,9 +57,10 @@ export function createLotsUi({
   }
 
   function reportedMeIdSet() {
+    const cutoff = Date.now() - RECENT_ENFORCEMENT_WINDOW_MS;
     const set = new Set<string>(state.reportedMeIds || []);
     for (const l of state.ledger) {
-      if (l.type === 'REPORT_FINE' && l.amount < 0 && l.counterpartyNickname) {
+      if (l.type === 'REPORT_FINE' && l.amount < 0 && l.counterpartyNickname && l.createdAt >= cutoff) {
         const id = playerNameToId(l.counterpartyNickname);
         if (id) set.add(id);
       }
@@ -541,9 +543,9 @@ export function createLotsUi({
       const msg = state.friendsFilter === 'reportable'
         ? '雷达暂无目标，主动拜访可发现已开放但未曝光的早举报车辆'
         : state.friendsFilter === 'revenge'
-          ? '还没有贴过你条的好友'
+          ? '近3天还没有贴过你条的好友'
           : state.friendsFilter === 'reportedMe'
-            ? '还没有举报过你的好友'
+            ? '近3天还没有举报过你的好友'
             : '暂无符合条件的朋友';
       list.innerHTML = '<p class="friends-empty">' + msg + '</p>';
       return;
@@ -564,8 +566,8 @@ export function createLotsUi({
       if (f.isTopRival) tags.push('<span class="badge rival">⚔️ 头号宿敌</span>');
       if (f.myParked) tags.push('<span class="badge parked">我停了 ' + f.myParked + ' 辆</span>');
       if (f.reportable) tags.push('<span class="badge warn">可举报 ' + f.reportable + '</span>');
-      if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">曾贴过我</span>');
-      if (f.isReportedMe) tags.push('<span class="badge warn">曾举报过我</span>');
+      if (f.isRevenge && !f.isTopRival) tags.push('<span class="badge self">近3天贴过我</span>');
+      if (f.isReportedMe) tags.push('<span class="badge warn">近3天举报过我</span>');
       for (const fx of lotSpecialEffectTags(f.spots, f.id)) {
         tags.push('<span class="badge ' + (fx.polarity === 'neg' ? 'effect-neg' : 'effect-pos') + '">' + esc(fx.badgeText) + '</span>');
       }

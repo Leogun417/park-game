@@ -41,6 +41,8 @@ export const REPORT_FAIL_COOLDOWN_MINUTES = 25;
 export const BOUNTY_MIN_MINUTES = 180;
 export const BOUNTY_INFORMANT_RATE = 0.50; // 大肥鱼
 export const BOUNTY_EARLY_RATE = 0.35;
+export const RECENT_ENFORCEMENT_DAYS = 3;
+export const RECENT_ENFORCEMENT_WINDOW_MS = RECENT_ENFORCEMENT_DAYS * 24 * 60 * MINUTE_MS;
 
 export function slotMultiplier(isHotspot: boolean, isPrime: boolean, isPublic = false): number {
   if (isPublic) return PUBLIC_SLOT_MULTIPLIER;

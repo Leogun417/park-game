@@ -271,11 +271,29 @@ test('3 小时养鱼举报（现场赏金 12%→45%、30m冷却、严格总返�
   assert.ok(r8.instantReward + Math.floor(r8Row.fineAmount * 0.70) <= Math.floor(r8.fine * 0.70));
   assert.equal(r8Row.poolCredit, Math.round(r8Row.fineAmount * 1.65));
 
-  // /api/slots 返回 ownerCars 与 reportedMeIds（A 能看到 C 和 D 曾举报过自己）
+  // /api/slots 返回 ownerCars 与近 3 天 ticketedMeIds / reportedMeIds（A 能看到近 3 天举报过自己的 C 和 D）
   const slotsA = await request('slots', a.token);
   assert.ok(Array.isArray(slotsA.ownerCars[a.player.id]));
   assert.ok(slotsA.reportedMeIds.includes(c.player.id));
   assert.ok(slotsA.reportedMeIds.includes(d.player.id));
+
+  // 超过 3 天的贴条与举报历史不再计入 ticketedMeIds / reportedMeIds
+  const fourDaysAgo = Date.now() - 4 * 24 * 60 * 60 * 1000;
+  const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  const prevReport = db.get('SELECT createdAt FROM reports WHERE reporterId = ? AND carOwnerId = ?', c.player.id, a.player.id);
+  db.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+    VALUES ('t_old_b', ?, 'TICKET_FINE', -100, 'c_old', ?, ?)`, a.player.id, fourDaysAgo, b.player.username);
+  db.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+    VALUES ('t_new_c', ?, 'TICKET_FINE', -100, 'c_new', ?, ?)`, a.player.id, oneDayAgo, c.player.username);
+  db.run('UPDATE reports SET createdAt = ? WHERE reporterId = ? AND carOwnerId = ?', fourDaysAgo, c.player.id, a.player.id);
+  db.run("UPDATE ledger SET createdAt = ? WHERE playerId = ? AND type = 'REPORT_FINE' AND counterpartyNickname = ?", fourDaysAgo, a.player.id, c.player.username);
+  const slotsAFiltered = await request('slots', a.token);
+  assert.ok(!slotsAFiltered.ticketedMeIds.includes(b.player.id));
+  assert.ok(slotsAFiltered.ticketedMeIds.includes(c.player.id));
+  assert.ok(!slotsAFiltered.reportedMeIds.includes(c.player.id));
+  assert.ok(slotsAFiltered.reportedMeIds.includes(d.player.id));
+  // 还原 C 的举报时间戳，避免干扰后续次日分红池结算
+  db.run('UPDATE reports SET createdAt = ? WHERE reporterId = ? AND carOwnerId = ?', prevReport.createdAt, c.player.id, a.player.id);
 
   // 验证次日分红池：超过 5 人参与时，第 6 名参与者同样能按权重分红（不再限制前 5）
   const { codes: extraCodes } = await request('admin/invites', adminToken, { count: 4 });
