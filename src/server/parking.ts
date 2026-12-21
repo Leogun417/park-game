@@ -319,7 +319,7 @@ export function createParkingActions({
       if (income) trimHistory('ledger', limits.ledgerMaxRows);
       return { income, outEvent };
     });
-    const event = { ...movement(slot, { ...car, parkingId, valetAt }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
+    const event = { ...movement(slot, { ...car, parkingId, valetAt, valetMode, valetFree }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
     if (settled.outEvent) sendSse(settled.outEvent);
     return { parkingId, valetAt, self, isHotspot, isPrime, factor, income: settled.income, outEvent: settled.outEvent, event };

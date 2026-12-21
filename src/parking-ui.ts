@@ -1,9 +1,9 @@
-import { VALET_HOURS, VALET_LIMIT, valetClock, valetTime, valetFee, type ValetMode } from './shared/valet.js';
+import { VALET_HOURS, VALET_LIMIT, VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetClock, valetTime, valetFee, type ValetMode } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
 import { isMobileUi } from './ui-dom.js';
 import { tempCarBadge, type CarModel } from './garage.js';
 import { dispatchMissionById } from './shared/dispatch.js';
-import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags, specialModsForCar } from './shared/special-cars.js';
+import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags, SPECIAL_MODEL_MAP, specialModsForCar } from './shared/special-cars.js';
 import type { createGameApi, DispatchState, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
 import type { ShopState } from './item-shop.js';
@@ -201,7 +201,8 @@ export function createParkingUi({
         '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
         (c.driftUntil && c.driftUntil > nowForMine ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - nowForMine) + '</small>' : '') +
         (c.hiddenUntil && c.hiddenUntil > nowForMine ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - nowForMine) + '</small>' : '') +
-        (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
+        (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' ' + (c.valetMode === 'relocate' ? '续停' : '回库') + ' · ' +
+          (c.valetFree ? '免费' : '扣 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</small>' : '') +
         temptChip + '</div>' +
         rightActs + '</div>';
     }).join('') || '<p class="lot-empty">暂无车辆</p>');
@@ -327,7 +328,8 @@ export function createParkingUi({
         (badges.length ? ' ' + badges.join(' ') : '') + '</b><small>' + locText + '</small>' +
         (c.driftUntil && c.driftUntil > Date.now() ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - Date.now()) + '</small>' : '') +
         (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - Date.now()) + '</small>' : '') +
-        (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' 回库 · 扣 12%</small>' : '') +
+        (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' ' + (c.valetMode === 'relocate' ? '续停' : '回库') + ' · ' +
+          (c.valetFree ? '免费' : '扣 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</small>' : '') +
         subLine + '</div>' + btnHtml + '</div>';
     }).join('') || '<p class="lot-empty">对方暂无车辆</p>';
   }
@@ -340,7 +342,7 @@ export function createParkingUi({
     openModal('确认一键回库',
       '<p>将把 <b>' + parked.length + '</b> 辆停放中的车辆全部开回车库，预计结算停车收益 <b>' +
       income.toLocaleString('zh-CN') + '</b> 金币。</p>' +
-      (valetCount ? '<p class="vehicle-status-note">其中 ' + valetCount + ' 辆由代驾回库，代驾费按停车收入 12% 收取。</p>' : '') +
+      (valetCount ? '<p class="vehicle-status-note">其中 ' + valetCount + ' 辆已预约代驾，提前手动回库不收代驾费、不退预约次数。</p>' : '') +
       '<p class="vehicle-status-note">回库后车辆回到空闲状态，可随时再次外出停车。</p>' +
       '<footer class="parking-dialog-footer"><button type="button" class="btn" id="unpark-all-cancel">再想想</button>' +
       '<button type="button" class="dialog-action" id="unpark-all-confirm">确认全部回库</button></footer>');
@@ -500,7 +502,7 @@ export function createParkingUi({
       : '';
     const voucherTag = me.hasValetVoucher ? ' · <span class="badge self">🎫 免单券可用</span>' : '';
     const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
-      '<h4 class="park-field-title">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次' + voucherTag + '）</h4>' +
+      '<h4 class="park-field-title" id="valet-title">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次' + voucherTag + '）</h4>' +
       '<div class="valet-controls">' +
       '<label class="dialog-field" aria-label="预约代驾时长">' +
       '<select id="valet-hours"><option value="">手动取车</option>' +
@@ -536,6 +538,7 @@ export function createParkingUi({
       car: pickCars.find(c => c.id === form.querySelector<HTMLInputElement>('[name="park-car"]:checked')?.value),
       slot: fixedSlot || emptySlots.find(s => s.id === $<HTMLSelectElement>('#park-slot').value)
     });
+    let lastSelectedCarId = '';
     function updateEstimate() {
       const { car, slot } = selected();
       const slotSelect = $<HTMLSelectElement>('#park-slot');
@@ -552,22 +555,55 @@ export function createParkingUi({
       const boost = parkingBoostBps(slotBoost(slot), me.pokedexBonusPct ?? 0);
       const now = Date.now();
       if (slot.ownerId === me.id) valet.value = '';
+      const sp02FreeDaily = SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily;
+      const sp02FreeLeft = car.model.id === 'sp02' ? (car.freeValetRemaining ?? 0) : 0;
+      const hasSp02Free = sp02FreeLeft > 0;
+      const canUseAnyValet = me.valetRemaining > 0 || hasSp02Free;
+      const carChanged = car.id !== lastSelectedCarId;
+      lastSelectedCarId = car.id;
+      const valetTitleEl = document.getElementById('valet-title');
+      if (valetTitleEl) {
+        const sp02Tag = car.model.id === 'sp02'
+          ? ' · <span class="badge self">🛡️ 装甲车免费回库剩 ' + sp02FreeLeft + ' / ' + sp02FreeDaily + ' 次</span>'
+          : '';
+        valetTitleEl.innerHTML = '预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次' + sp02Tag + voucherTag + '）';
+      }
+      if (valetModeEl) {
+        const relocateOpt = valetModeEl.querySelector<HTMLOptionElement>('option[value="relocate"]');
+        const returnOpt = valetModeEl.querySelector<HTMLOptionElement>('option[value="return"]');
+        if (relocateOpt) {
+          relocateOpt.disabled = !me.valetRemaining;
+          relocateOpt.textContent = '🚕 找空位续停（12%，无位回库退 8%' + (!me.valetRemaining && hasSp02Free ? ' · 常规次数已用完' : '') + '）';
+        }
+        if (returnOpt) {
+          returnOpt.textContent = hasSp02Free
+            ? '🛡️ 直接回库（装甲车免费，不扣常规次数）'
+            : '🛵 直接回库（8%）';
+        }
+        // 切到有免费回库额度的装甲运钞车时默认切「直接回库」，避免误走收费的续停模式；常规次数用尽时强制锁定「直接回库」
+        if ((carChanged && hasSp02Free) || (!me.valetRemaining && hasSp02Free)) {
+          valetModeEl.value = 'return';
+        }
+      }
       const modeVal: ValetMode = valetModeEl?.value === 'return' ? 'return' : 'relocate';
       if (valetModeEl) valetModeEl.disabled = !valet.value;
       for (const option of Array.from(valet.options)) {
         if (!option.value) continue;
         const duration = Number(option.value) * 60 * MINUTE_MS;
         const tooLong = car.expiresAt > 0 && car.expiresAt <= now + duration;
-        option.disabled = !me.valetRemaining || tooLong;
+        option.disabled = !canUseAnyValet || tooLong;
         option.textContent = option.value + ' 小时后' + (modeVal === 'relocate' ? '挪车续停' : '回库') + (tooLong ? '（体验车有效期不足）' : '');
         if (option.selected && option.disabled) valet.value = '';
       }
       const minutes = Number(valet.value) * 60;
       const gross = parkingIncomeAt(car.model.inc8h || car.model.maxIncome, boost, minutes, car.model.style);
-      const fee = me.hasValetVoucher ? 0 : valetFee(gross, modeVal);
+      const isSp02FreeUse = hasSp02Free && modeVal === 'return';
+      const fee = (isSp02FreeUse || me.hasValetVoucher) ? 0 : valetFee(gross, modeVal);
       $('#valet-preview').textContent = minutes
         ? '预计北京时间 ' + valetTime(now + minutes * MINUTE_MS) + (modeVal === 'relocate' ? ' 结算并挪车续停' : ' 结算回库') +
-          (me.hasValetVoucher ? '，免单券抵扣代驾费，到手 ' + gross + ' 金币' : '，费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币')
+          (isSp02FreeUse ? '，🛡️ 装甲车免费回库（不扣常规次数），到手 ' + gross + ' 金币'
+            : me.hasValetVoucher ? '，免单券抵扣代驾费，到手 ' + gross + ' 金币'
+              : '，费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币')
         : '';
       const rates = incomeCurveRates(car.model.inc8h || car.model.maxIncome, boost, car.model.style);
       const est8h = rates.total.toLocaleString('zh-CN');
@@ -782,7 +818,12 @@ export function createParkingUi({
     }
 
     if (car.valetAt) {
-      facts.push(['⏰', valetClock(car.valetAt) + ' 回库 · 扣 **12%** 约 **' + money(valetFee(car.accruedCoin)) + '**']);
+      const vMode: ValetMode = car.valetMode === 'relocate' ? 'relocate' : 'return';
+      const vRate = vMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE;
+      const vAction = vMode === 'relocate' ? '续停' : '回库';
+      facts.push(['⏰', valetClock(car.valetAt) + ' ' + vAction + ' · ' + (car.valetFree
+        ? '**免代驾费**'
+        : '扣 **' + vRate + '%** 约 **' + money(valetFee(car.accruedCoin, vMode)) + '**')]);
     }
     const tempBadgeEl = document.getElementById('vehicle-detail-temp-badge');
     if (tempBadgeEl) tempBadgeEl.innerHTML = tempCarBadge(car, now);

@@ -1,17 +1,17 @@
 import { pokedexProgress } from '../shared/economy';
-import { computeSpecialEffectivePrice, isSpecialModelId, SPECIAL_MODEL_DEFS } from '../shared/special-cars';
+import { computeSpecialEffectivePrice, isSpecialModelId, SPECIAL_MODEL_DEFS, SPECIAL_MODEL_MAP } from '../shared/special-cars';
 import { baseIncomeForPrice, buildSpecialModel } from './catalog';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createFleet(services: Pick<GameServices,
   'BASE_RATE' | 'FLEET_EXPANSIONS' | 'LEDGER_MAX_ROWS' | 'MAX_ACTIVE_CARS_LIMIT' | 'MAX_PER_MODEL'
   | 'MODELS' | 'SELL_REFUND_RATE' | 'SLOT3_PRICE' | 'SLOT_PER_PLAYER' | 'carView' | 'carsWithContext' | 'db'
-  | 'fail' | 'modelOf' | 'nextFleetExpansion' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger'
+  | 'fail' | 'localDayKey' | 'modelOf' | 'nextFleetExpansion' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'requireUser' | 'sendSse' | 'trimHistory' | 'uid'
 > & { getDispatchState?: (playerId: string, time?: number) => unknown }) {
   const {
     BASE_RATE, FLEET_EXPANSIONS, LEDGER_MAX_ROWS, MAX_ACTIVE_CARS_LIMIT, MAX_PER_MODEL, MODELS,
-    SELL_REFUND_RATE, SLOT3_PRICE, SLOT_PER_PLAYER, carView, carsWithContext, db, fail, modelOf,
+    SELL_REFUND_RATE, SLOT3_PRICE, SLOT_PER_PLAYER, carView, carsWithContext, db, fail, localDayKey, modelOf,
     nextFleetExpansion, ok, purgeExpiredCars, pushFeed, pushLedger, readBody, requireUser, sendSse,
     trimHistory, uid
   } = services;
@@ -100,8 +100,18 @@ export function createFleet(services: Pick<GameServices,
   function cars(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
-    purgeExpiredCars(Date.now());
-    const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(carView);
+    const now = Date.now();
+    purgeExpiredCars(now);
+    const today = localDayKey(now);
+    const sp02FreeDaily = SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily;
+    const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(row => {
+      const view = carView(row);
+      if (row.modelId === 'sp02') {
+        const used = Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', `sp02Valet:${row.id}:${today}`)?.value || 0);
+        return { ...view, freeValetRemaining: Math.max(0, sp02FreeDaily - used) };
+      }
+      return view;
+    });
     const maxActiveCars = player.maxActiveCars || 2;
     const effPrice = computeSpecialEffectivePrice(bestPermanentPrice(player.id));
     const specialModels = SPECIAL_MODEL_DEFS.map(def => ({

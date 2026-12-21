@@ -174,7 +174,10 @@ export function createVehicleSettlement(services: Pick<GameServices,
   function movement<Reason extends string>(slot: SlotRow, car: CarRow, direction: MovementEvent<CarModel>['direction'], reason: Reason) {
     return {
       type: 'movement' as const, id: uid('move'), direction, reason, slotId: slot.id, slotIndex: slot.index,
-      lotOwnerId: slot.playerId, valetAt: car.valetAt, expiresAt: car.expiresAt || 0, parkingId: car.parkingId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
+      lotOwnerId: slot.playerId, valetAt: car.valetAt,
+      valetMode: (car.valetMode === 'relocate' ? 'relocate' : 'return') as ValetMode,
+      valetFree: Boolean(car.valetFree),
+      expiresAt: car.expiresAt || 0, parkingId: car.parkingId, carId: car.id, carOwnerId: car.playerId, model: modelOf(car)
     };
   }
 

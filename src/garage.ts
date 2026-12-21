@@ -1,4 +1,5 @@
-import { valetTime } from './shared/valet.js';
+import { VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetTime, type ValetMode } from './shared/valet.js';
+import { SPECIAL_MODEL_MAP } from './shared/special-cars.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg, type VehicleModel } from './parking-scene.js';
 import { formatTempRemaining } from './ui-dom.js';
 import { pokedexProgress } from './shared/economy.js';
@@ -38,6 +39,9 @@ export interface OwnedCar {
   driftUntil?: number;
   hiddenUntil?: number;
   valetAt: number;
+  valetMode?: ValetMode;
+  valetFree?: boolean;
+  freeValetRemaining?: number;
   parkedAt: number;
   expiresAt: number;
 }
@@ -315,7 +319,10 @@ export function renderGarageView({
       (isDispatched && c.dispatch ? '<div class="sub">💼 ' + (dspReady ? '副业已收工，请领取酬劳' : '外出副业中，约 ' + formatDispatchLeft(c.dispatch.endsAt - Date.now()) + ' 后收工') + '</div>' : '') +
       (c.driftUntil && c.driftUntil > Date.now() ? '<div class="sub">甩尾免疫剩余 ' + Math.ceil((c.driftUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
       (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<div class="sub">隐匿剩余 ' + Math.ceil((c.hiddenUntil - Date.now()) / 60000) + ' 分钟</div>' : '') +
-      (c.valetAt ? '<div class="sub">代驾回库 ' + valetTime(c.valetAt) + ' · 收取本次停车收入的 12%</div>' : '') +
+      (c.modelId === 'sp02' && c.freeValetRemaining !== undefined
+        ? '<div class="sub">🛡️ 今日免费代驾回库剩余 ' + c.freeValetRemaining + ' / ' + SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily + ' 次（不占常规额度）</div>' : '') +
+      (c.valetAt ? '<div class="sub">代驾' + (c.valetMode === 'relocate' ? '挪车续停' : '回库') + ' ' + valetTime(c.valetAt) + ' · ' +
+        (c.valetFree ? '免代驾费' : '收取本次停车收入的 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</div>' : '') +
       '<div class="style-chips-row style-' + esc(c.model.style || 'B') + '">' + styleChips(c.model.style) + '</div>' +
       '<div class="stat-line"><span>8 小时满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
       '<span>最多被扣 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +

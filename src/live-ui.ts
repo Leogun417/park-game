@@ -102,13 +102,16 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     if (event.direction === 'in') {
       if (slot.car || myCar?.parkingId) return false;
       slot.car = {
-        id: event.carId, valetAt: event.valetAt || 0, expiresAt: event.expiresAt || myCar?.expiresAt || 0, parkingId: event.parkingId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
+        id: event.carId, valetAt: event.valetAt || 0, valetMode: event.valetMode, valetFree: event.valetFree,
+        expiresAt: event.expiresAt || myCar?.expiresAt || 0, parkingId: event.parkingId, playerId: event.carOwnerId, ownerNickname: event.by, model: event.model,
         accruedCoin: 0, factor: event.carOwnerId === event.lotOwnerId ? 0 : event.model.multiplier,
         parkedAt: Date.now(), settledMinutes: 0
       };
       if (myCar) {
         myCar.status = 'PARKED';
         myCar.valetAt = event.valetAt || 0;
+        myCar.valetMode = event.valetMode;
+        myCar.valetFree = event.valetFree;
         myCar.parkingId = event.parkingId;
         myCar.parkedSlotId = event.slotId;
         myCar.parkedAtOwnerId = event.lotOwnerId;
@@ -129,6 +132,8 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
         myCar.driftUntil = 0;
         myCar.hiddenUntil = 0;
         myCar.valetAt = 0;
+        myCar.valetMode = 'return';
+        myCar.valetFree = false;
         myCar.parkingId = null;
         myCar.parkedSlotId = null;
         myCar.parkedAtOwnerId = null;

@@ -100,12 +100,19 @@ test('sp02 装甲运钞车技能：30m 免贴、免费代驾不扣额度、停�
 
   await batch('gift', [a], { modelId: 'sp02', quantity: 1, expiresAt: now + 24 * 3600_000 });
   const sp02 = (await request('cars', a.token)).cars.find(c => c.modelId === 'sp02');
+  assert.equal(sp02.freeValetRemaining, 2);
   const slotB = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id);
 
   const valetBefore = (await request('me', a.token)).player.valetRemaining;
-  const parked = await request('park', a.token, { carId: sp02.id, slotId: slotB.id, valetHours: 6 });
-  // 免费代驾不消耗玩家常规代驾次数
+  const parked = await request('park', a.token, { carId: sp02.id, slotId: slotB.id, valetHours: 6, valetMode: 'return' });
+  // 免费代驾不消耗玩家常规代驾次数，且返回 valetFree/valetMode 与扣减后的 freeValetRemaining
   assert.equal((await request('me', a.token)).player.valetRemaining, valetBefore);
+  assert.equal(parked.event.valetFree, true);
+  assert.equal(parked.event.valetMode, 'return');
+  const sp02Parked = (await request('cars', a.token)).cars.find(c => c.id === sp02.id);
+  assert.equal(sp02Parked.valetFree, true);
+  assert.equal(sp02Parked.valetMode, 'return');
+  assert.equal(sp02Parked.freeValetRemaining, 1);
 
   // 20 分钟时仍在 30m 免贴保护期内
   now += 20 * 60_000;
