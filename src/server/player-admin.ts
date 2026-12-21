@@ -1,5 +1,7 @@
 import { ALL_MODELS } from './catalog';
 import { SEASONAL_EVENTS } from '../shared/events';
+import { PUBLIC_LOT_STATUS_CLOSED, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
+import type { PublicLotSummary } from './public-lots';
 import type { CarModel, PlayerRow, GameServices, Request, RequestBody, Response } from './service-types';
 
 const MAX_TEMP_CAR_DEADLINE_MS = 366 * 24 * 3600000;
@@ -9,7 +11,10 @@ export function createPlayerAdmin(services: Pick<GameServices,
   | 'db' | 'fail' | 'ok' | 'purgeExpiredCars' | 'pushLedger' | 'readBody' | 'releaseCar'
   | 'renamePlayerAccount' | 'requireAdmin' | 'seedInvites' | 'sendSse' | 'settle' | 'settleToWallet'
   | 'streams' | 'trimHistory'
->) {
+> & {
+  syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
+  getPublicLotSummary?: (now?: number) => PublicLotSummary;
+}) {
   const {
     LEDGER_MAX_ROWS, MAX_PER_MODEL, MODELS, allSlots, countCars, createCar, createStarter, db, fail, ok,
     purgeExpiredCars, pushLedger, readBody, releaseCar, renamePlayerAccount, requireAdmin, seedInvites,
@@ -46,6 +51,9 @@ export function createPlayerAdmin(services: Pick<GameServices,
     const time = Date.now();
     purgeExpiredCars(time);
     const ids = new Set<string>(playerIds);
+    if ([...ids].some(id => isPublicLotId(id))) {
+      return fail(res, 400, '公共车场由系统自动调度，不支持玩家管理操作');
+    }
     const players = [...ids].map(id => db.get<Pick<PlayerRow, 'id' | 'username' | 'coins' | 'pinSalt' | 'usernameChanged'>>('SELECT id, username, coins, pinSalt, usernameChanged FROM players WHERE id = ?', id));
     const targets = players.filter(player => player !== undefined);
     if (targets.length !== ids.size) return fail(res, 404, '有玩家已不存在，请刷新管理台');
@@ -183,6 +191,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
       }
       if (targets.length === 1) result.coins = targets[0].coins + amount;
     } else if (action === 'gift' && model) {
+      services.syncPublicLots?.(time);
       for (const player of targets) {
         sendSse({ type: 'gift', name: model.name, count: quantity, expiresAt }, player.id);
       }
@@ -206,6 +215,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
       result.oldUsername = targets[0].username;
       return ok(res, result);
     } else if (action === 'reset' || action === 'delete' || action === 'archive' || action === 'unarchive') {
+      services.syncPublicLots?.(time, { broadcast: false });
       sendSse({ type: 'refresh' });
       if (action === 'delete' || action === 'archive') {
         for (const [res, client] of streams) {
@@ -239,7 +249,8 @@ export function createPlayerAdmin(services: Pick<GameServices,
       (SELECT count(*) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0) AS tempCarCount,
       COALESCE((SELECT MAX(c.expiresAt) FROM cars c WHERE c.playerId = p.id AND c.expiresAt > 0), 0) AS tempCarMaxExpiresAt,
       (SELECT count(*) FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id) AS usedSlots
-      FROM players p ORDER BY p.createdAt, p.id`);
+      FROM players p WHERE p.status NOT IN (?, ?, ?) ORDER BY p.createdAt, p.id`,
+      PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_CLOSED);
     const invites = db.all('SELECT code, usedBy, expiresAt FROM invites WHERE usedBy IS NOT NULL OR expiresAt > ? ORDER BY rowid', Date.now());
     const disabledRaw = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'disabledSeasonalEvents'")?.value || '';
     const disabledSet = new Set(disabledRaw.split(',').map(s => s.trim()).filter(Boolean));
@@ -253,7 +264,10 @@ export function createPlayerAdmin(services: Pick<GameServices,
       enabled: !disabledSet.has(ev.id),
       activeNow: !disabledSet.has(ev.id) && now >= ev.startAt && now <= ev.endAt
     }));
-    return ok(res, { players, slots: allSlots(), invites, models: ALL_MODELS, maxPerModel: MAX_PER_MODEL, events });
+    return ok(res, {
+      players, slots: allSlots(), invites, models: ALL_MODELS, maxPerModel: MAX_PER_MODEL, events,
+      publicLots: services.getPublicLotSummary ? services.getPublicLotSummary(now) : null
+    });
   }
 
   function adminSettle(req: Request, res: Response, url: URL) {

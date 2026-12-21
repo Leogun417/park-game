@@ -1,4 +1,5 @@
 import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
+import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
 export function createItemEffects(services: Pick<GameServices,
@@ -10,7 +11,7 @@ export function createItemEffects(services: Pick<GameServices,
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
   | 'purgeExpiredCars' | 'settleToWallet' | 'trimHistory' | 'uid'
->) {
+> & { syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown }) {
   const {
     BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
     CONE_HOST_CD_MS, CONE_HOST_REWARD_MULT, ESCORT_COOLDOWN_MS, ESCORT_DURATION_MS,
@@ -182,7 +183,11 @@ export function createItemEffects(services: Pick<GameServices,
     }
 
     if (itemId === 'bounty') {
-      const slot = db.get("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", targetId);
+      const slot = db.get(
+        `SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId
+         WHERE s.id = ? AND p.status IN ('active', ?, ?)`,
+        targetId, PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING
+      );
       if (!slot) return fail(res, 400, '车位不存在');
       if (slot.playerId === player.id) return fail(res, 400, '自家车位请直接贴条');
       const car = db.get('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
@@ -200,7 +205,7 @@ export function createItemEffects(services: Pick<GameServices,
         const leftMin = Math.max(1, Math.ceil((existingEffect.expiresAt - time) / MINUTE_MS));
         return fail(res, 409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫举报（还剩约 ' + leftMin + ' 分钟满 8h）');
       }
-      const isPrime = slot.index === PRIME_SLOT_INDEX;
+      const isPrime = isPublicLotId(slot.playerId) || slot.index === PRIME_SLOT_INDEX;
       const stage = reportQuote(0, parkedMs, { style: modelOf(car).style, isPrime }).stage;
       if (b.reportStage !== stage) return fail(res, 409, '随手拍阶段已变化，请重新确认报价');
       const result = db.transaction(() => {
@@ -256,6 +261,7 @@ export function createItemEffects(services: Pick<GameServices,
         message: (result.insured ? '违停保单生效帮你砍掉了 60% 罚单！' : result.escortApplied ? '🛡️ 轻量护航生效，本次正常罚金减半！' : '你的车被随手拍加急单全额举报赶走') +
           (result.escortTriggered ? ' 触发【轻量护航】：下次被举报减半 + 获赠免费代驾券 ×1！' : '') }, car.playerId);
       sendSse({ type: 'feed' });
+      services.syncPublicLots?.(time);
       return ok(res, { ...result, event });
     }
   }

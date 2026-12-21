@@ -10,7 +10,7 @@ import type { ShopState } from './item-shop.js';
 import type { MovementEvent } from './shared/movement.js';
 import {
   BOOST_BPS, MINUTE_MS, CAP_MINUTES, OVERTIME_CAP_MINUTES,
-  PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
+  PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
   TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE,
   REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
   holdIncentiveQuote, incomeCurveForStyle, incomeCurveRates, parkingHourlyRateAt,
@@ -105,7 +105,7 @@ export function createParkingUi({
       if (c.status !== 'PARKED' || c.factor <= 0 || c.parkedAtOwnerId === me.id) continue;
       const boostBps = c.boostBps ?? BOOST_BPS;
       const carSlot = c.parkedSlotId ? slots.find(s => s.id === c.parkedSlotId) : null;
-      const isPrime = Boolean(carSlot?.isPrime ?? (c.slotIndex === PRIME_SLOT_INDEX));
+      const isPrime = Boolean(carSlot?.isPublic || (carSlot?.isPrime ?? (c.slotIndex === PRIME_SLOT_INDEX)));
       const parkedMs = c.parkedAt ? Math.max(0, nowForMine - c.parkedAt) : (c.settledMinutes ?? 0) * MINUTE_MS;
       const inc8h = c.model.inc8h || c.model.maxIncome;
       const tip = holdIncentiveQuote({
@@ -421,7 +421,7 @@ export function createParkingUi({
     const activeCount = cars.filter(c => c.status === 'PARKED').length;
     const maxActive = me.maxActiveCars || 2;
     const nextExp = me.nextExpansion;
-    const emptySlots = slots.filter(s => !s.car && (!s.cone || s.cone.mode === 'welcome'));
+    const emptySlots = slots.filter(s => !s.car && !s.isDraining && (!s.cone || s.cone.mode === 'welcome'));
     const fixedSlot = emptySlots.find(s => s.id === slotId);
     // 跨车场挪车：仅场景里点选的具体空位提供；排除已停在同一车场的车（同场换位需先回库）。
     // 挪车不改变同时出车数量，满编时也能挪。
@@ -446,7 +446,7 @@ export function createParkingUi({
     const revenge = revengeNicknames();
     const vacantByOwner = new Map<string, number>();
     for (const s of emptySlots) vacantByOwner.set(s.ownerId, (vacantByOwner.get(s.ownerId) || 0) + 1);
-    const slotBoost = (s: GameSlot) => s.slotMultiplier ?? slotMultiplier(Boolean(s.isHotspot), s.isPrime ?? s.index === PRIME_SLOT_INDEX);
+    const slotBoost = (s: GameSlot) => s.slotMultiplier ?? slotMultiplier(Boolean(s.isHotspot), s.isPrime ?? s.index === PRIME_SLOT_INDEX, Boolean(s.isPublic));
     if (!fixedSlot) {
       emptySlots.sort((a, b) =>
         Number(a.ownerId === me.id) - Number(b.ownerId === me.id) ||
@@ -459,9 +459,14 @@ export function createParkingUi({
     const slotOptionText = (s: GameSlot, car: GameCar | undefined) => {
       const parts = [];
       const ownerName = s.ownerUsername || s.ownerNickname;
-      const isPrime = Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
+      const isPublic = Boolean(s.isPublic);
+      const isPrime = !isPublic && Boolean(s.isPrime ?? s.index === PRIME_SLOT_INDEX);
       if (s.ownerId === me.id) parts.push('自家 · 无收益');
-      else {
+      else if (isPublic) {
+        parts.push('🏛️公共' + PUBLIC_SLOT_MULTIPLIER + '×');
+        parts.push('无贴条');
+        parts.push('空' + (vacantByOwner.get(s.ownerId) || 1));
+      } else {
         if (s.isHotspot && isPrime) parts.push('🔥👑' + slotMultiplier(true, true).toFixed(2) + '×');
         else if (s.isHotspot) parts.push('🔥' + HOTSPOT_MULTIPLIER + '×');
         else if (isPrime) parts.push('👑旺位' + PRIME_SLOT_MULTIPLIER + '×');
@@ -512,10 +517,10 @@ export function createParkingUi({
       '</div>' +
       '<div class="sub" id="valet-preview" aria-live="polite"></div>' +
       '<div class="sub">挪车续停自动找非热点空位继续赚金币（不套娃预约，无空位安全回库并按 8% 实收）；预约期间仍可能被贴条或举报，提前离场不收费、不退次。</div>' +
-      '<label class="dialog-field">借停留言（可选，发给车位主）<input id="park-msg" maxlength="40" placeholder="顺路借停一会~"></label>' +
+      '<div id="park-note-fields"><label class="dialog-field">借停留言（可选，发给车位主）<input id="park-msg" maxlength="40" placeholder="顺路借停一会~"></label>' +
       '<div class="quick-phrases">' + PARK_PHRASES.map(p =>
         '<button type="button" class="phrase-chip" data-phrase="' + esc(p) + '" data-phrase-target="#park-msg">' + esc(p) + '</button>'
-      ).join('') + '</div></div>';
+      ).join('') + '</div></div></div>';
 
     const coneBtn = (fixedSlot && fixedSlot.ownerId === me.id && !fixedSlot.cone && coneItem && coneItem.qty > 0)
       ? '<div class="detail-item-bar"><span>背包有 🏮 迎宾招财牌 ×' + coneItem.qty + '（挂自家空位 6h）</span>' +
@@ -549,9 +554,12 @@ export function createParkingUi({
         }
       }
       if (!car || !slot) return;
+      const isPublic = Boolean(slot.isPublic);
       $('#park-msg-wrap').classList.toggle('hidden', slot.ownerId === me.id);
+      document.getElementById('park-note-fields')?.classList.toggle('hidden', isPublic);
       const cd = cooldownSeconds(car, slot);
-      const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+      const isPrime = !isPublic && Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+      const isReportPublic = isPublic || isPrime;
       const boost = parkingBoostBps(slotBoost(slot), me.pokedexBonusPct ?? 0);
       const now = Date.now();
       if (slot.ownerId === me.id) valet.value = '';
@@ -610,10 +618,12 @@ export function createParkingUi({
       const risk = enforcementQuote({
         lightMinutes: daylightMinutes(now + CAP_MINUTES * MINUTE_MS),
         parkedMs: CAP_MINUTES * MINUTE_MS, inc8h: car.model.inc8h || car.model.maxIncome,
-        fine8h: car.model.fine8h || 0, boostBps: boost, style: car.model.style, isPrime
+        fine8h: car.model.fine8h || 0, boostBps: boost, style: car.model.style, isPrime: isReportPublic
       });
       const ratePair = ' · 时薪 ' + rates.start.toLocaleString('zh-CN') + ' → ' +
-        rates.end.toLocaleString('zh-CN') + ' · 8h 贴条上限 ' + risk.hostFine.toLocaleString('zh-CN');
+        rates.end.toLocaleString('zh-CN') + (isPublic
+          ? ' · 无贴条 · 满 3h 公开可举报'
+          : ' · 8h 贴条上限 ' + risk.hostFine.toLocaleString('zh-CN'));
       const moveNote = car.status === 'PARKED'
         ? '挪车自动结算原车位挂账 +' + Math.max(0, Math.round(car.accruedCoin)).toLocaleString('zh-CN') + ' 金币 → '
         : '';
@@ -622,10 +632,11 @@ export function createParkingUi({
           ? '冷却中：同一车位需间隔 60 秒（还剩 ' + cd + ' 秒）'
           : '驶离冷却中：5 分钟内本账号车辆不可再停该车场（还剩 ' + fmtCooldownSec(cd) + '）')
         : slot.ownerId === me.id ? '自家车位无收益（仍占用同时出车名额）'
-          : (slot.isHotspot && isPrime ? '黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '× · 8h 满产 ' + est8h + ratePair
-            : slot.isHotspot ? '黄金商圈 ' + HOTSPOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
-              : isPrime ? '1 号旺位 ' + PRIME_SLOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
-                : '低调位（举报门槛 +1h）· 8h 满产 ' + est8h + ratePair));
+          : isPublic ? '🏛️ 公共车场 ' + PUBLIC_SLOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
+            : (slot.isHotspot && isPrime ? '黄金商圈 1 号旺位 ' + slotMultiplier(true, true).toFixed(2) + '× · 8h 满产 ' + est8h + ratePair
+              : slot.isHotspot ? '黄金商圈 ' + HOTSPOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
+                : isPrime ? '1 号旺位 ' + PRIME_SLOT_MULTIPLIER + '× · 8h 满产 ' + est8h + ratePair
+                  : '低调位（举报门槛 +1h）· 8h 满产 ' + est8h + ratePair));
     }
     updateEstimate();
     form.onchange = updateEstimate;
@@ -647,10 +658,11 @@ export function createParkingUi({
         const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
         const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message, valetHours: chosenHours, valetMode: chosenMode } });
         toast(d.valetAt ? '停车成功，代驾 ' + valetTime(d.valetAt) + (chosenMode === 'relocate' ? ' 自动挪车续停' : ' 回库') : d.self ? '已停入自家车位'
-          : (d.isHotspot && d.isPrime) ? '已停入黄金商圈 1 号旺位（' + slotMultiplier(true, true).toFixed(2) + '×）'
-            : d.isHotspot ? '已停入今日黄金商圈（' + HOTSPOT_MULTIPLIER + '×）'
-              : d.isPrime ? '已停入 1 号旺位（' + PRIME_SLOT_MULTIPLIER + '×）'
-                : '停车成功，开始赚金币');
+          : d.isPublic ? '已停入市政公共车场（' + PUBLIC_SLOT_MULTIPLIER + '× 收益 · 无贴条 · 满 3h 可被举报）'
+            : (d.isHotspot && d.isPrime) ? '已停入黄金商圈 1 号旺位（' + slotMultiplier(true, true).toFixed(2) + '×）'
+              : d.isHotspot ? '已停入今日黄金商圈（' + HOTSPOT_MULTIPLIER + '×）'
+                : d.isPrime ? '已停入 1 号旺位（' + PRIME_SLOT_MULTIPLIER + '×）'
+                  : '停车成功，开始赚金币');
         // 目标车位就在当前车场时留在原地（快停不跳页）；跨车场时切到目标车场播入库过场动画
         finishMovement(d.event, { stay: slot.ownerId === view().activeLotOwnerId });
       } catch (error) {
@@ -763,7 +775,7 @@ export function createParkingUi({
     const now = Date.now();
     const parkedMs = car.parkedAt ? Math.max(0, now - car.parkedAt) : (car.settledMinutes ?? 0) * MINUTE_MS;
     const curRate = car.factor <= 0 || full ? 0 : parkingHourlyRateAt(baseInc8h, boostBps, parkedMs / MINUTE_MS, car.model.style);
-    const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+    const isPrime = Boolean(slot.isPublic || (slot.isPrime ?? slot.index === PRIME_SLOT_INDEX));
     const th = reportThresholds(car.model.style, isPrime);
     const reportMinMs = th.minMinutes * MINUTE_MS;
     const bigFishMs = th.fullMinutes * MINUTE_MS;
@@ -1288,6 +1300,7 @@ export function createParkingUi({
     const slot = slots.find(s => s.id === slotId);
     if (!slot) return;
     if (slot.car) openVehicleDetails(slot);
+    else if (slot.isDraining) toast('该公共车场正在缩容撤场，暂不接受新停入，请选择其他车位', true);
     else if (slot.cone && (slot.cone.mode !== 'welcome' || slot.ownerId === view().me?.id)) openConeModal(slot);
     else openParkModal(null, slotId);
   }

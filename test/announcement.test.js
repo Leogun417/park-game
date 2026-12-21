@@ -8,6 +8,8 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { test } = require('node:test');
 const vm = require('node:vm');
+const { RELEASES } = require('../releases');
+const LATEST_VERSION = RELEASES[0].version;
 
 async function createEnv(t, startTime) {
   let now = startTime;
@@ -63,9 +65,9 @@ async function createEnv(t, startTime) {
 test('置顶大活动在有效期内优先展示，且与最新版本独立记录已读', async t => {
   const { request, players: [p0, p1], db, setTime } = await createEnv(t, Date.parse('2026-12-20T10:00:00+08:00'));
 
-  // 1. 新玩家同时未读：featured=4.7.0 优先于 latest=4.8.0
+  // 1. 新玩家同时未读：featured=4.7.0 优先于 latest
   const a1 = await request('announcement', p0.token);
-  assert.equal(a1.latest.version, '4.8.0');
+  assert.equal(a1.latest.version, LATEST_VERSION);
   assert.equal(a1.featured.version, '4.7.0');
   assert.equal(a1.featuredShouldShow, true);
   assert.equal(a1.latestShouldShow, true);
@@ -83,7 +85,7 @@ test('置顶大活动在有效期内优先展示，且与最新版本独立记�
   assert.equal(a2.seenVersion, '');
 
   // 3. 再看过最新版本：全部已读，但 featured 在活动期内仍保留（供常驻胶囊入口）
-  await request('announcement/seen', p0.token, { version: '4.8.0' });
+  await request('announcement/seen', p0.token, { version: LATEST_VERSION });
   const a3 = await request('announcement', p0.token);
   assert.equal(a3.featuredShouldShow, false);
   assert.equal(a3.latestShouldShow, false);
@@ -108,9 +110,9 @@ test('置顶大活动在有效期内优先展示，且与最新版本独立记�
 
 test('支持一次性批量标记置顶活动与最新版本为已读', async t => {
   const { request, players: [p0] } = await createEnv(t, Date.parse('2026-12-20T10:00:00+08:00'));
-  const res = await request('announcement/seen', p0.token, { versions: ['4.7.0', '4.8.0'] });
+  const res = await request('announcement/seen', p0.token, { versions: ['4.7.0', LATEST_VERSION] });
   assert.equal(res.featuredSeenVersion, '4.7.0');
-  assert.equal(res.seenVersion, '4.8.0');
+  assert.equal(res.seenVersion, LATEST_VERSION);
   const after = await request('announcement', p0.token);
   assert.equal(after.shouldShow, false);
   assert.equal(after.featuredShouldShow, false);

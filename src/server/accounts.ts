@@ -1,4 +1,5 @@
 import { valetRemaining } from '../shared/valet';
+import { PUBLIC_LOT_STATUS_CLOSED, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN } from '../shared/public-lots';
 import type { GameServices, PlayerRow, Request, Response } from './service-types';
 
 export function createAccounts(services: Pick<GameServices,
@@ -9,6 +10,7 @@ export function createAccounts(services: Pick<GameServices,
 > & {
   eventPayloadForPlayer?: (playerId: string, time?: number) => unknown;
   friendlyLotStatus?: (playerId: string, time?: number) => unknown;
+  syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
 }) {
   const {
     MAX_ACTIVE_CARS_LIMIT, MODELS, PARK_NAME_COOLDOWN, SLOT3_PRICE, TICKET_DAILY_FULL_LIMIT, TOKEN_TTL,
@@ -98,6 +100,7 @@ export function createAccounts(services: Pick<GameServices,
     const code = String(b.inviteCode || '').trim().toUpperCase();
     const username = String(b.username ?? b.nickname ?? '').trim().slice(0, 12);
     if (!username) return fail(res, 400, '请输入用户名');
+    if (username.startsWith('市政公共车场')) return fail(res, 400, '该名称为系统保留名称，请换一个');
     const pin = String(b.pin || '').trim();
     if (!/^\d{4}$/.test(pin)) return fail(res, 400, '请设置 4 位数字 PIN');
 
@@ -105,7 +108,10 @@ export function createAccounts(services: Pick<GameServices,
     const invite = db.get('SELECT code FROM invites WHERE code = ? AND usedBy IS NULL AND expiresAt > ?', code, time);
     if (!invite) return fail(res, 400, '邀请码无效或已过期');
     if (db.get('SELECT 1 FROM players WHERE username = ?', username)) return fail(res, 400, '用户名已被占用');
-    if (db.get('SELECT count(*) AS count FROM players').count >= 30) return fail(res, 409, '朋友局人数已满');
+    if (db.get(
+      'SELECT count(*) AS count FROM players WHERE status NOT IN (?, ?, ?)',
+      PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_CLOSED
+    ).count >= 30) return fail(res, 409, '朋友局人数已满');
 
     const id = uid('p');
     const token = db.transaction(() => {
@@ -117,6 +123,7 @@ export function createAccounts(services: Pick<GameServices,
       return newSession('user', id, time);
     });
     const player = publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', id)!);
+    services.syncPublicLots?.(time, { broadcast: false });
     sendSse({ type: 'refresh' });
     return ok(res, { token, player });
   }
@@ -145,7 +152,10 @@ export function createAccounts(services: Pick<GameServices,
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
-    if (wasArchived) sendSse({ type: 'refresh' });
+    if (wasArchived) {
+      services.syncPublicLots?.(time, { broadcast: false });
+      sendSse({ type: 'refresh' });
+    }
     return ok(res, { token, player: publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', player.id)!) });
   }
 
@@ -167,7 +177,10 @@ export function createAccounts(services: Pick<GameServices,
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
-    if (wasArchived) sendSse({ type: 'refresh' });
+    if (wasArchived) {
+      services.syncPublicLots?.(time, { broadcast: false });
+      sendSse({ type: 'refresh' });
+    }
     return ok(res, { token, player: publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', player.id)!) });
   }
 
@@ -216,6 +229,7 @@ export function createAccounts(services: Pick<GameServices,
     }
     const newUsername = String(b.username ?? b.nickname ?? '').trim().slice(0, 12);
     if (!newUsername) return fail(res, 400, '请输入新用户名（1–12 字）');
+    if (newUsername.startsWith('市政公共车场')) return fail(res, 400, '该名称为系统保留名称，请换一个');
     if (newUsername === player.username) return fail(res, 400, '新用户名不能与当前用户名相同');
     if (db.get('SELECT 1 FROM players WHERE username = ? AND id != ?', newUsername, player.id)) {
       return fail(res, 409, '该用户名已被占用，请换一个');

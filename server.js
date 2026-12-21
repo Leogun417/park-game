@@ -186,7 +186,7 @@ function closeStream(token) {
 
 // ---------------- 路由 ----------------
 
-const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, notices, parking, startup, wechat } = createGameServices({
+const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, publicLots, notices, parking, startup, wechat } = createGameServices({
   db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
   wxCallbackToken: process.env.WXP_TOKEN,
   wxAppId: process.env.WXP_APPID,
@@ -208,6 +208,7 @@ const { vehicles, fleet, dispatch, events, shop, items, views, community, accoun
 }, process.env.ADMIN_PIN);
 const { settleReportRewards, settleWeeklyReport } = community;
 const { scanInactivePlayers } = inactiveArchive;
+const { syncPublicLots } = publicLots;
 const { purgeExpiredCars, settle } = vehicles;
 
 if (startup.codes.length) console.log('初始邀请码：\n' + startup.codes.join('\n'));
@@ -226,11 +227,14 @@ try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成�
 
 try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账号扫描失败', e); }
 
+try { syncPublicLots(Date.now(), { broadcast: false }); } catch (e) { console.error('公共车场初始化失败', e); }
+
 setInterval(() => {
   try { settle(); } catch (error) { console.error('[settle]', error); return; }
   try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
   try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
   try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账号扫描失败', e); }
+  try { syncPublicLots(Date.now()); } catch (e) { console.error('公共车场调度失败', e); }
 }, 60 * 1000).unref();
 
 setInterval(() => {

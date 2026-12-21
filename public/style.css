@@ -6295,3 +6295,42 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 .feed-react-btn.is-picked { background: #fef3c7; border-color: #d97706; color: #92400e; font-weight: 600; }
 .feed-react-btn:disabled { opacity: 0.72; cursor: default; }
 .feed-react-who { color: var(--muted, #64748b); font-size: 11px; }
+
+/* ---------- 市政公共车场 ---------- */
+
+.friend-card.is-public-lot {
+  border-color: #b7d2df;
+  background: linear-gradient(135deg, #f3f9fc 0%, #fbfdff 100%);
+}
+.friend-card.is-public-lot .friend-avatar {
+  background: #2f6c88;
+  color: #fff;
+}
+.badge.public-lot {
+  background: #e1f1f8;
+  color: #1e5772;
+  border: 1px solid #b6d6e6;
+}
+.slot-tag.is-public,
+.bay-status.is-public {
+  background: #e1f1f8;
+  color: #1e5772;
+  border-color: #b6d6e6;
+}
+.lot-public-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #e1f1f8;
+  color: #1e5772;
+  border: 1px solid #b6d6e6;
+  flex-shrink: 0;
+}
+.lot-meta-chip-public {
+  background: #e8f4fa;
+  color: #1e5772;
+}

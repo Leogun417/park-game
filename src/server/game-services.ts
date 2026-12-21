@@ -16,9 +16,11 @@ import { createCommunity } from './community';
 import { createAccounts } from './accounts';
 import { createPlayerAdmin } from './player-admin';
 import { createInactiveArchive } from './inactive-archive';
+import { createPublicLots } from './public-lots';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
 import { createWechatChannel } from './wechat';
+import { PUBLIC_LOT_STATUS_CLOSED, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN } from '../shared/public-lots';
 import * as rules from './rules';
 import type { GameServices } from './service-types';
 
@@ -57,43 +59,56 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   };
 
   let viewsRef: ReturnType<typeof createParkingViews> | null = null;
+  const publicLots = createPublicLots(base);
   const vehicles = createVehicleSettlement({
     ...base,
-    isHotspotHost: (playerId, time) => Boolean(viewsRef?.getDailyHotspots(time).some(host => host.id === playerId))
+    isHotspotHost: (playerId, time) => Boolean(viewsRef?.getDailyHotspots(time).some(host => host.id === playerId)),
+    syncPublicLots: publicLots.syncPublicLots
   });
   const shop = createShop(base);
   let dispatchRef: ReturnType<typeof createDispatch> | null = null;
   const fleet = createFleet({
     ...base, ...vehicles,
-    getDispatchState: (playerId, time) => dispatchRef?.getDispatchState(playerId, time)
+    getDispatchState: (playerId, time) => dispatchRef?.getDispatchState(playerId, time),
+    syncPublicLots: publicLots.syncPublicLots
   });
   const events = createEvents({ ...base, ...fleet, ...shop });
   const dispatch = createDispatch({ ...base, ...vehicles, ...fleet, ...shop, activeEvent: events.activeEvent });
   dispatchRef = dispatch;
-  const items = createItemEffects({ ...base, ...vehicles, ...shop });
+  const items = createItemEffects({ ...base, ...vehicles, ...shop, syncPublicLots: publicLots.syncPublicLots });
   const community = createCommunity({ ...base, ...vehicles, ...shop });
   const views = createParkingViews({
     ...base, ...vehicles, ...shop,
     dividendEstimate: community.dividendEstimate,
-    hasActiveEscort: items.hasActiveEscort
+    hasActiveEscort: items.hasActiveEscort,
+    getPublicLotSummary: publicLots.getPublicLotSummary
   });
   viewsRef = views;
   const accounts = createAccounts({
     ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
     getAdminPin: () => startup.pin, eventPayloadForPlayer: events.eventPayloadForPlayer,
-    friendlyLotStatus: community.friendlyLotStatus
+    friendlyLotStatus: community.friendlyLotStatus,
+    syncPublicLots: publicLots.syncPublicLots
   });
-  const admin = createPlayerAdmin({ ...base, ...vehicles, ...fleet, ...views, ...accounts });
+  const admin = createPlayerAdmin({
+    ...base, ...vehicles, ...fleet, ...views, ...accounts,
+    syncPublicLots: publicLots.syncPublicLots,
+    getPublicLotSummary: publicLots.getPublicLotSummary
+  });
   const inactiveArchive = createInactiveArchive({
     ...base, ...vehicles,
-    isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
+    isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId),
+    syncPublicLots: publicLots.syncPublicLots
   });
   const notices = createNotices(base);
   const { seedInvites } = accounts;
 
   const startup = db.transaction(() => {
     const time = Date.now();
-    const empty = !db.get('SELECT 1 FROM players LIMIT 1');
+    const empty = !db.get(
+      'SELECT 1 FROM players WHERE status NOT IN (?, ?, ?) LIMIT 1',
+      PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_CLOSED
+    );
     const activeInvite = db.get('SELECT 1 FROM invites WHERE usedBy IS NULL AND expiresAt > ? LIMIT 1', time);
     const codes = empty && !activeInvite ? seedInvites(8, time) : [];
     const previousPin = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'adminPin'")?.value;
@@ -120,8 +135,9 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
       bigFineFeedThreshold: rules.BIG_FINE_FEED_THRESHOLD
     },
     playerPokedexBonus: unlocked => pokedexBonusPct(fleet.parseUnlocked(unlocked).length),
-    isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId)
+    isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId),
+    syncPublicLots: publicLots.syncPublicLots
   });
 
-  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, notices, parking, startup, wechat };
+  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, publicLots, notices, parking, startup, wechat };
 }

@@ -1,4 +1,5 @@
 import { PRIME_SLOT_INDEX, parkingBoostBps, slotMultiplier } from '../shared/economy';
+import { PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, Request, Response, SlotRow } from './service-types';
 
@@ -26,6 +27,7 @@ export function createInactiveArchive(services: Pick<GameServices,
 > & {
   settleSafeExitPerks: SettleSafeExitPerks;
   isHotspotHost?: (playerId: string, time: number) => boolean;
+  syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
 }) {
   const {
     INACTIVE_ARCHIVE_MS, LEDGER_MAX_ROWS, carsWithContext, crypto, db, localDayKey,
@@ -46,22 +48,22 @@ export function createInactiveArchive(services: Pick<GameServices,
            JOIN players p ON p.id = s.playerId
            LEFT JOIN cars c ON c.parkedSlotId = s.id
            LEFT JOIN lot_cooldowns cd ON cd.playerId = ? AND cd.hostId = s.playerId AND cd.untilAt > ?
-           WHERE p.status = 'active'
+           WHERE p.status IN ('active', ?)
              AND s.playerId != ?
              AND s.playerId != ?
              AND c.id IS NULL
              AND cd.untilAt IS NULL`,
-          playerId, time, playerId, oldHostId
+          playerId, time, PUBLIC_LOT_STATUS_OPEN, playerId, oldHostId
         )
       : db.all<SlotRow>(
           `SELECT s.* FROM slots s
            JOIN players p ON p.id = s.playerId
            LEFT JOIN cars c ON c.parkedSlotId = s.id
-           WHERE p.status = 'active'
+           WHERE p.status IN ('active', ?)
              AND s.playerId != ?
              AND s.playerId != ?
              AND c.id IS NULL`,
-          playerId, oldHostId
+          PUBLIC_LOT_STATUS_OPEN, playerId, oldHostId
         );
 
     const blockedSlotIds = new Set<string>();
@@ -76,13 +78,14 @@ export function createInactiveArchive(services: Pick<GameServices,
     const pickFrom = (candidates: SlotRow[]) => {
       const open = candidates.filter(s => !blockedSlotIds.has(s.id));
       if (!open.length) return null;
-      const isHot = (hostId: string) => hotspotIds.has(hostId);
-      // 优先非热点普通位 -> 非热点旺位 -> 热点普通位 -> 热点旺位（尽量安置，避免无谓回库）
-      const tier1 = open.filter(s => !isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
-      const tier2 = open.filter(s => !isHot(s.playerId) && s.index === PRIME_SLOT_INDEX);
-      const tier3 = open.filter(s => isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
-      const tier4 = open.filter(s => isHot(s.playerId) && s.index === PRIME_SLOT_INDEX);
-      const pool = tier1.length ? tier1 : tier2.length ? tier2 : tier3.length ? tier3 : tier4;
+      const isHot = (hostId: string) => !isPublicLotId(hostId) && hotspotIds.has(hostId);
+      // 优先好友非热点普通位 -> 非热点旺位 -> 热点普通位 -> 热点旺位 -> 公共车场空位兜底
+      const tier1 = open.filter(s => !isPublicLotId(s.playerId) && !isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
+      const tier2 = open.filter(s => !isPublicLotId(s.playerId) && !isHot(s.playerId) && s.index === PRIME_SLOT_INDEX);
+      const tier3 = open.filter(s => !isPublicLotId(s.playerId) && isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
+      const tier4 = open.filter(s => !isPublicLotId(s.playerId) && isHot(s.playerId) && s.index === PRIME_SLOT_INDEX);
+      const tier5 = open.filter(s => isPublicLotId(s.playerId));
+      const pool = tier1.length ? tier1 : tier2.length ? tier2 : tier3.length ? tier3 : tier4.length ? tier4 : tier5;
       if (!pool.length) return null;
       return pool[crypto.randomInt(0, pool.length)];
     };
@@ -184,9 +187,10 @@ export function createInactiveArchive(services: Pick<GameServices,
           if (nextSlot) {
             const ownerRow = db.get<{ unlockedModels: string }>('SELECT unlockedModels FROM players WHERE id = ?', car.playerId);
             const bonusPct = pokedexBonusPct(parseUnlockedCount(ownerRow?.unlockedModels));
-            const isHot = hotspotIds.has(nextSlot.playerId);
-            const isPrime = nextSlot.index === PRIME_SLOT_INDEX;
-            const factor = parkingBoostBps(slotMultiplier(isHot, isPrime), bonusPct);
+            const isPublic = isPublicLotId(nextSlot.playerId);
+            const isHot = !isPublic && hotspotIds.has(nextSlot.playerId);
+            const isPrime = !isPublic && nextSlot.index === PRIME_SLOT_INDEX;
+            const factor = parkingBoostBps(slotMultiplier(isHot, isPrime, isPublic), bonusPct);
             const newParkingId = uid('park');
             db.run(`UPDATE cars SET valetAt = 0, valetMode = 'return', valetFree = 0, parkingId = ?, parkedSlotId = ?,
               parkedAt = ?, lastSettleAt = ?, settledMinutes = 0, accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ?
@@ -225,6 +229,7 @@ export function createInactiveArchive(services: Pick<GameServices,
       sendSse({ type: 'refresh' });
       if (relocated.length || returned.length) sendSse({ type: 'feed' });
       for (const ev of moveEvents) sendSse(ev);
+      services.syncPublicLots?.(now);
     }
 
     return { skipped: false, dayKey, archivedIds, relocated, returned };

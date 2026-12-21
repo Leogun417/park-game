@@ -3,6 +3,7 @@ import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
   daylightMinutes, enforcementQuote, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
 } from '../shared/economy';
+import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import {
   SPECIAL_MODEL_MAP, isNoiseTaxActive, isStinkActive, specialModsForCar
 } from '../shared/special-cars';
@@ -115,6 +116,7 @@ interface ParkingDependencies {
   getTopRival(playerId: string): { id: string } | null;
   pushLedger(playerId: string, type: 'TICKET_FINE' | 'REPORT_FINE' | 'REPORT_REWARD' | 'REPORT_FAILURE' | 'REPORT_COMPENSATION' | 'SKILL_BONUS', amount: number, carId: string, time: number, counterparty?: string | null): void;
   pushFeed(type: string, actorId: string, actorName: string, targetId: string | null, targetName: string | null, text: string, time: number): void;
+  syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
 }
 
 function reject(status: number, message: string): never {
@@ -125,7 +127,7 @@ export function createParkingActions({
   db, limits, fleetEconomyIndex, uid, randomInt, purgeExpiredCars, getActiveSlotCone, hasActiveEscort, maybeTriggerEscort, settleSafeExitPerks, nextFleetExpansion, playerPokedexBonus, isHotspotHost,
   settleToWallet, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, modelOf,
-  getTopRival, pushLedger, pushFeed
+  getTopRival, pushLedger, pushFeed, syncPublicLots
 }: ParkingDependencies) {
   function lotHasActiveStink(hostId: string, time: number): boolean {
     const row = db.get<{ parkedAt: number }>(
@@ -163,7 +165,7 @@ export function createParkingActions({
             db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
             pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', time);
           }
-          if (hostGift > 0) {
+          if (hostGift > 0 && !isPublicLotId(slot.playerId)) {
             const hostName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', slot.playerId)?.username || '好友';
             db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostGift, slot.playerId);
             pushLedger(slot.playerId, 'SKILL_BONUS', hostGift, 'sp_xmas-socks', time, username);
@@ -201,8 +203,13 @@ export function createParkingActions({
     const isMove = input.moveFrom !== undefined && input.moveFrom !== null && input.moveFrom !== '';
     const car = db.get<CarRow>('SELECT * FROM cars WHERE id = ? AND playerId = ?', String(input.carId || ''), player.id);
     if (!car) reject(400, '没有这辆车（或活动体验车已到期回收）');
-    const slot = db.get<SlotRow>("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", String(input.slotId || ''));
+    const slot = db.get<SlotRow & { hostStatus?: string }>(
+      `SELECT s.*, p.status AS hostStatus FROM slots s JOIN players p ON p.id = s.playerId
+       WHERE s.id = ? AND p.status IN ('active', ?, ?)`,
+      String(input.slotId || ''), PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING
+    );
     if (!slot) reject(400, '车位不存在');
+    if (slot.hostStatus === PUBLIC_LOT_STATUS_DRAINING) reject(409, '该公共车场正在缩容撤场，暂不接受新停入，请选择其他车位');
     let fromSlot: SlotRow | null = null;
     if (isMove) {
       if (!car.parkedSlotId || !car.parkingId || input.moveFrom !== car.parkingId) reject(409, '停放状态已变化，请刷新');
@@ -284,9 +291,10 @@ export function createParkingActions({
       )?.c ?? 0;
       bonusPct += Math.min(p.maxBonusPct, neighbors * p.bonusPerNeighborPct);
     }
-    const isHotspot = !self && isHotspotHost(slot.playerId, time);
-    const isPrime = !self && slot.index === PRIME_SLOT_INDEX;
-    const factor = self ? 0 : parkingBoostBps(slotMultiplier(isHotspot, isPrime), bonusPct);
+    const isPublic = isPublicLotId(slot.playerId);
+    const isHotspot = !self && !isPublic && isHotspotHost(slot.playerId, time);
+    const isPrime = !self && !isPublic && slot.index === PRIME_SLOT_INDEX;
+    const factor = self ? 0 : parkingBoostBps(slotMultiplier(isHotspot, isPrime, isPublic), bonusPct);
     const parkingId = uid('park');
     const msg = String(input.message || '').trim().slice(0, 40);
     const settled = db.transaction(() => {
@@ -311,7 +319,7 @@ export function createParkingActions({
       db.run(`UPDATE cars SET valetAt = ?, valetMode = ?, valetFree = ?, parkingId = ?, parkedSlotId = ?, parkedAt = ?, lastSettleAt = ?, settledMinutes = 0,
         accruedCoin = 0, factor = ?, lastSlotId = ?, lastParkAt = ? WHERE id = ?`,
       valetAt, valetMode, valetFree, parkingId, slot.id, time, time, factor, slot.id, time, car.id);
-      if (!self && msg) {
+      if (!self && !isPublic && msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)',
           uid('m'), player.id, slot.playerId, '【借停】' + msg, time);
         trimHistory('messages', limits.messagesMaxRows);
@@ -322,7 +330,8 @@ export function createParkingActions({
     const event = { ...movement(slot, { ...car, parkingId, valetAt, valetMode, valetFree }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
     sendSse(event);
     if (settled.outEvent) sendSse(settled.outEvent);
-    return { parkingId, valetAt, self, isHotspot, isPrime, factor, income: settled.income, outEvent: settled.outEvent, event };
+    syncPublicLots?.(time);
+    return { parkingId, valetAt, self, isPublic, isHotspot, isPrime, factor, income: settled.income, outEvent: settled.outEvent, event };
   }
 
   function unpark(player: PlayerRow, input: ParkingInput) {
@@ -337,6 +346,7 @@ export function createParkingActions({
       return returned;
     });
     sendSse(result.event);
+    syncPublicLots?.(time);
     return result;
   }
 
@@ -361,6 +371,7 @@ export function createParkingActions({
       return { count: events.length, income, events };
     });
     for (const event of result.events) sendSse(event);
+    syncPublicLots?.(time);
     return result;
   }
 
@@ -497,6 +508,7 @@ export function createParkingActions({
     sendSse({ type: 'ticketed', reason: 'ticket', by: player.username, modelName: event.model.name,
       fine, income, message: (insured ? '【违停险减免60%】' : '') + msg }, car.playerId);
     if (fine >= limits.bigFineFeedThreshold) sendSse({ type: 'feed' });
+    syncPublicLots?.(time);
     return {
       shielded: false, insured, isRevenge, fine, hostReward, taxBurned, income, event,
       dailyTicketCount: prevTicketCount + 1, dailyTicketLimit: TICKET_DAILY_FULL_LIMIT
@@ -506,7 +518,11 @@ export function createParkingActions({
   function report(player: PlayerRow, input: ParkingInput) {
     const time = Date.now();
     purgeExpiredCars(time);
-    const slot = db.get<SlotRow>("SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId WHERE s.id = ? AND p.status = 'active'", String(input.slotId || ''));
+    const slot = db.get<SlotRow>(
+      `SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId
+       WHERE s.id = ? AND p.status IN ('active', ?, ?)`,
+      String(input.slotId || ''), PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING
+    );
     if (!slot) reject(400, '车位不存在');
     if (slot.playerId === player.id) reject(400, '自家车位请直接贴条');
     const car = db.get<CarRow>('SELECT * FROM cars WHERE parkedSlotId = ?', slot.id);
@@ -514,7 +530,9 @@ export function createParkingActions({
     if (car.playerId === player.id) reject(400, '不能举报自己的车');
     if (car.playerId === slot.playerId) reject(400, '自家车位不接受举报');
     const parkedMs = time - car.parkedAt;
-    const isPrime = slot.index === PRIME_SLOT_INDEX;
+    // 公共车场全位视作公开露天区域，不享受私家普通位的“低调位 +1h”举报延迟，防止沦为无风险避风港
+    const isPublic = isPublicLotId(slot.playerId);
+    const isPrime = isPublic || slot.index === PRIME_SLOT_INDEX;
     const carModel = modelOf(car);
     const activeEffect = getActiveCarEffect(car.id, time);
     const hasShieldEffect = activeEffect?.effectType === 'SHIELD' || activeEffect?.effectType === 'SHIELD_ACTIVE';
@@ -713,6 +731,7 @@ export function createParkingActions({
       message: (insured ? '违停保单生效帮你砍掉了 60% 罚单！' : escortApplied ? '🛡️ 轻量护航生效，本次正常罚金减半！' : '你的车被其他玩家举报赶走（停车收益已照常入账，罚单已扣除）') +
         (escortTriggered ? ' 触发【轻量护航】：下次被举报减半 + 获赠免费代驾券 ×1！' : '') }, car.playerId);
     if (usedToday + 1 === limits.reportStreakMilestone || fine >= limits.bigFineFeedThreshold) sendSse({ type: 'feed' });
+    syncPublicLots?.(time);
     return {
       shielded: false, insured, fine, instantReward, instantRewardRate, fineRate, creditMultiplier, poolCredit,
       income, isBigFish, event, todayCount: usedToday + 1, creditsLeft: null,

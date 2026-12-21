@@ -10,6 +10,7 @@ export const SAFE_PARK_BALANCED_MINUTES = 20;
 export const PRIME_SLOT_INDEX = 0;
 export const PRIME_SLOT_MULTIPLIER = 1.15;
 export const HOTSPOT_MULTIPLIER = 1.25;
+export const PUBLIC_SLOT_MULTIPLIER = 0.75;
 export const TICKET_DAILY_FULL_LIMIT = 6;
 export const TICKET_HOST_SHARE = 0.85;
 export const TICKET_EXTRA_SHARE = 0.15;
@@ -41,7 +42,8 @@ export const BOUNTY_MIN_MINUTES = 180;
 export const BOUNTY_INFORMANT_RATE = 0.50; // 大肥鱼
 export const BOUNTY_EARLY_RATE = 0.35;
 
-export function slotMultiplier(isHotspot: boolean, isPrime: boolean): number {
+export function slotMultiplier(isHotspot: boolean, isPrime: boolean, isPublic = false): number {
+  if (isPublic) return PUBLIC_SLOT_MULTIPLIER;
   return (isHotspot ? HOTSPOT_MULTIPLIER : 1) * (isPrime ? PRIME_SLOT_MULTIPLIER : 1);
 }
 

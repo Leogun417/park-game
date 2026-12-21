@@ -8,7 +8,10 @@ export function createFleet(services: Pick<GameServices,
   | 'MODELS' | 'SELL_REFUND_RATE' | 'SLOT3_PRICE' | 'SLOT_PER_PLAYER' | 'carView' | 'carsWithContext' | 'db'
   | 'fail' | 'localDayKey' | 'modelOf' | 'nextFleetExpansion' | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'requireUser' | 'sendSse' | 'trimHistory' | 'uid'
-> & { getDispatchState?: (playerId: string, time?: number) => unknown }) {
+> & {
+  getDispatchState?: (playerId: string, time?: number) => unknown;
+  syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
+}) {
   const {
     BASE_RATE, FLEET_EXPANSIONS, LEDGER_MAX_ROWS, MAX_ACTIVE_CARS_LIMIT, MAX_PER_MODEL, MODELS,
     SELL_REFUND_RATE, SLOT3_PRICE, SLOT_PER_PLAYER, carView, carsWithContext, db, fail, localDayKey, modelOf,
@@ -94,6 +97,7 @@ export function createFleet(services: Pick<GameServices,
         `${player.username} 花费 ${exp.price.toLocaleString('zh-CN')} 金币解锁了第 ${exp.next} 辆同时出车名额，正式 ${exp.next} 车齐发！`, time);
     });
     sendSse({ type: 'feed' });
+    services.syncPublicLots?.(time);
     return ok(res, { coins, maxActiveCars: exp.next, nextExpansion: nextFleetExpansion(exp.next) });
   }
 
@@ -148,6 +152,7 @@ export function createFleet(services: Pick<GameServices,
         `${player.username} 花费 ${model.price.toLocaleString('zh-CN')} 金币喜提 ${model.name}`, time);
     });
     sendSse({ type: 'feed' });
+    services.syncPublicLots?.(time);
     return ok(res, { coins });
   }
 
@@ -179,6 +184,7 @@ export function createFleet(services: Pick<GameServices,
       return { coins, refund, modelName: model.name };
     });
     sendSse({ type: 'feed' });
+    services.syncPublicLots?.(Date.now());
     return ok(res, result);
   }
 
@@ -247,6 +253,7 @@ export function createFleet(services: Pick<GameServices,
       trimHistory('ledger', LEDGER_MAX_ROWS);
       return { coins, refund, modelName: model.name };
     });
+    services.syncPublicLots?.(time);
     return ok(res, result);
   }
 

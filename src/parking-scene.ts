@@ -1,4 +1,4 @@
-import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, reportThresholds, safeParkMinutes, slotMultiplier } from './shared/economy.js';
+import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, reportThresholds, safeParkMinutes, slotMultiplier } from './shared/economy.js';
 import { formatTempRemaining, isMobileUi } from './ui-dom.js';
 
 export interface VehicleModel {
@@ -15,6 +15,8 @@ export interface SceneSlot {
   ownerNickname: string;
   ownerUsername?: string;
   ownerParkName?: string;
+  isPublic?: boolean;
+  isDraining?: boolean;
   isHotspot?: boolean;
   isPrime?: boolean;
   slotMultiplier?: number;
@@ -323,6 +325,7 @@ export class ParkingScene {
       if (slot.cone && slot.cone.mode !== 'welcome') return { text: '施工锁', short: '🚧锁', kind: 'warn' };
       const car = slot.car;
       if (!car) {
+        if (slot.isDraining) return { text: '即将撤场', short: '撤场中', kind: 'warn' };
         if (slot.cone?.mode === 'welcome') return { text: '迎宾+10%', short: '🏮+10%', kind: 'ok' };
         return null;
       }
@@ -343,7 +346,7 @@ export class ParkingScene {
       const isOtherForeign = Boolean(currentUserId && slot.ownerId !== currentUserId &&
         car.playerId !== currentUserId && car.parkedAt);
       if (isOtherForeign && slot.ownerId !== car.playerId && !car.ticketPenalty?.report.immune) {
-        const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+        const isPrime = Boolean(slot.isPublic || (slot.isPrime ?? slot.index === PRIME_SLOT_INDEX));
         const th = reportThresholds(car.model.style, isPrime);
         if (parkedMs >= th.fullMinutes * MINUTE_MS) return { text: '大肥鱼·可举报', short: '肥鱼', kind: 'alert' };
         if (parkedMs >= th.minMinutes * MINUTE_MS) return { text: '早举报·可举报', short: '早举报', kind: 'alert' };
@@ -365,22 +368,33 @@ export class ParkingScene {
       const isWelcomeCone = Boolean(cone && cone.mode === 'welcome');
       const isBlockCone = Boolean(cone && !isWelcomeCone);
       const tag = slotTag(slot);
-      const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
-      const isHotspot = Boolean(slot.isHotspot);
+      const isPublic = Boolean(slot.isPublic);
+      const isDraining = Boolean(slot.isDraining);
+      const isPrime = !isPublic && Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+      const isHotspot = !isPublic && Boolean(slot.isHotspot);
       const number = String(slot.index + 1).padStart(2, '0');
-      const primeLabel = isPrime ? (isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑' + PRIME_SLOT_MULTIPLIER + '×') : '';
-      const title = isBlockCone && cone ? `施工锁定 · ${cone.message}` : car ? `${car.ownerNickname}的${car.model.name}` : isWelcomeCone && cone ? `迎宾招财位(+10%) · ${cone.message}` : (isPrime ? '1号黄金旺位(' + PRIME_SLOT_MULTIPLIER + '×)' : '空车位');
-      return `<button type="button" class="parking-bay ${car ? 'occupied' : isBlockCone ? 'locked' : 'vacant'}${isPrime ? ' prime-bay' : ''}${slot.index === 2 ? ' lower-bay' : ''}"
+      const primeLabel = isPublic
+        ? ('🏛️' + PUBLIC_SLOT_MULTIPLIER + '×')
+        : isPrime ? (isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑' + PRIME_SLOT_MULTIPLIER + '×') : '';
+      const title = isBlockCone && cone
+        ? `施工锁定 · ${cone.message}`
+        : car ? `${car.ownerNickname}的${car.model.name}`
+          : isDraining ? '公共车位缩容撤场中，暂不可新停'
+            : isWelcomeCone && cone ? `迎宾招财位(+10%) · ${cone.message}`
+              : isPublic ? `公共车位(${PUBLIC_SLOT_MULTIPLIER}× · 无贴条 · 公开举报)`
+                : (isPrime ? '1号黄金旺位(' + PRIME_SLOT_MULTIPLIER + '×)' : '空车位');
+      return `<button type="button" class="parking-bay ${car ? 'occupied' : (isBlockCone || isDraining) ? 'locked' : 'vacant'}${isPrime ? ' prime-bay' : ''}${isPublic ? ' public-bay' : ''}${slot.index === 2 ? ' lower-bay' : ''}"
         style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
-        <span class="parking-bay-number">${isPrime ? '👑' : ''}${number}</span>
-        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !isBlockCone ? `<span class="bay-status is-prime" aria-hidden="true">${primeLabel}</span>` : '')}
+        <span class="parking-bay-number">${isPublic ? '🏛️' : isPrime ? '👑' : ''}${number}</span>
+        ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !isBlockCone ? `<span class="bay-status ${isPublic ? 'is-public' : 'is-prime'}" aria-hidden="true">${primeLabel}</span>` : '')}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
           // 车主名牌：自家车位上的自家车不重复报名字，显示「我的车」
           `<span class="bay-owner" aria-hidden="true">${escapeMarkup(slot.ownerId === currentUserId && car.playerId === currentUserId ? '我的车' : car.ownerNickname)}</span>`
           : isBlockCone && cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`
-            : isWelcomeCone && cone ? `<span class="parking-bay-cone" aria-hidden="true">🏮</span><span class="bay-owner" aria-hidden="true">迎宾 +10%</span>`
-              : `<span class="parking-bay-empty" aria-hidden="true">${isPrime ? '👑' : 'P'}</span>`}
+            : isDraining ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">撤场中</span>`
+              : isWelcomeCone && cone ? `<span class="parking-bay-cone" aria-hidden="true">🏮</span><span class="bay-owner" aria-hidden="true">迎宾 +10%</span>`
+                : `<span class="parking-bay-empty" aria-hidden="true">${isPublic ? 'P' : isPrime ? '👑' : 'P'}</span>`}
       </button>`;
     }).join('');
     if (this.bays.innerHTML !== occupied) this.bays.innerHTML = occupied;
@@ -389,24 +403,32 @@ export class ParkingScene {
       const cone = slot.cone;
       const isWelcomeCone = Boolean(cone && cone.mode === 'welcome');
       const isBlockCone = Boolean(cone && !isWelcomeCone);
-      const isPrime = Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
-      const isHotspot = Boolean(slot.isHotspot);
-      const subject = isBlockCone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : isWelcomeCone ? '🏮 迎宾招财位' : (isPrime ? '👑 黄金旺位' : '空车位');
+      const isPublic = Boolean(slot.isPublic);
+      const isDraining = Boolean(slot.isDraining);
+      const isPrime = !isPublic && Boolean(slot.isPrime ?? slot.index === PRIME_SLOT_INDEX);
+      const isHotspot = !isPublic && Boolean(slot.isHotspot);
+      const subject = isBlockCone ? '🚧 施工锁定' : car ? escapeMarkup(car.model.name) : isDraining ? '🚧 即将撤场' : isWelcomeCone ? '🏮 迎宾招财位' : isPublic ? '🏛️ 公共车位' : (isPrime ? '👑 黄金旺位' : '空车位');
       const info = isBlockCone && cone
         ? `${escapeMarkup(cone.byUsername)}：${escapeMarkup(cone.message)}`
         : car
           ? `${escapeMarkup(car.ownerNickname)} · ${car.factor ? '已赚 ' + car.accruedCoin.toLocaleString('zh-CN') : '自家车位'}`
-          : isWelcomeCone && cone
-            ? `满 1h 安全离开 +10% 奖励 · ${escapeMarkup(cone.message)}`
-            : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
-      const action = isBlockCone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : isWelcomeCone ? (slot.ownerId === currentUserId ? '管理迎宾牌' : '去迎宾位停车') : '停车';
+          : isDraining
+            ? '当前车位充足，本公共车场即将关闭，暂不接受新停入'
+            : isWelcomeCone && cone
+              ? `满 1h 安全离开 +10% 奖励 · ${escapeMarkup(cone.message)}`
+              : isPublic
+                ? `收益 ${PUBLIC_SLOT_MULTIPLIER}× · 无车位主贴条 · 满 3h 公开可举报`
+                : (isPrime ? '收益 +' + Math.round((PRIME_SLOT_MULTIPLIER - 1) * 100) + '% · 抢手位' : '举报门槛 +1h · 雷达更晚曝光');
+      const action = isBlockCone ? (slot.ownerId === currentUserId ? '拆反光锥' : '查看告示') : car ? '车辆详情' : isDraining ? '撤场中' : isWelcomeCone ? (slot.ownerId === currentUserId ? '管理迎宾牌' : '去迎宾位停车') : '停车';
       const tempLeft = car && car.expiresAt && car.expiresAt > 0 ? formatTempRemaining(car.expiresAt, now) : '';
       if (!isMobileUi()) {
         // PC：沿用 main 的文字行详情（序号 + 状态徽标 + 名称 + 信息 + 动作）
         const tag = slotTag(slot);
-        const slotBadge = isPrime
-          ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>`
-          : '<span class="slot-tag is-quiet">🌿低调位</span>';
+        const slotBadge = isPublic
+          ? `<span class="slot-tag is-public">🏛️公共 ${PUBLIC_SLOT_MULTIPLIER}×</span>`
+          : isPrime
+            ? `<span class="slot-tag is-prime">${isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑旺位 ' + PRIME_SLOT_MULTIPLIER + '×'}</span>`
+            : '<span class="slot-tag is-quiet">🌿低调位</span>';
         const tempTag = tempLeft && tag?.kind !== 'temp'
           ? ` <span class="slot-tag is-temp">⏳体验剩 ${escapeMarkup(tempLeft)}</span>`
           : '';

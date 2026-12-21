@@ -1,5 +1,7 @@
-import { BOUNTY_EARLY_RATE, daylightMinutes, enforcementQuote, MINUTE_MS, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, daylightMinutes, enforcementQuote, MINUTE_MS, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import { isStinkActive, specialModsForCar } from '../shared/special-cars';
+import type { PublicLotSummary } from './public-lots';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
@@ -13,6 +15,7 @@ export function createParkingViews(services: Pick<GameServices,
 > & {
   dividendEstimate(viewerId: string, time: number): (basis: number, credit: number) => number;
   hasActiveEscort(playerId: string, time: number): boolean;
+  getPublicLotSummary?: (time?: number) => PublicLotSummary;
 }) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
@@ -164,9 +167,25 @@ export function createParkingViews(services: Pick<GameServices,
         myCarEffects.set(row.targetId, { type: row.effectType, expiresAt: row.expiresAt });
       }
     }
-    return db.all(`SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName
-      FROM slots s JOIN players p ON p.id = s.playerId WHERE p.status = 'active' ORDER BY p.username, s."index"`)
+    const rawSlots = db.all<{ id: string; index: number; ownerId: string; ownerUsername: string; ownerParkName: string; ownerStatus: string }>(
+      `SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName, p.status AS ownerStatus
+       FROM slots s JOIN players p ON p.id = s.playerId
+       WHERE p.status IN ('active', ?, ?)
+       ORDER BY p.username, s."index"`,
+      PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING
+    );
+    // 正在收缩中的公共车场仅在仍有在停车辆时保留展示，全部离开后立即隐藏
+    const drainingWithCars = new Set<string>();
+    for (const slot of rawSlots) {
+      if (slot.ownerStatus === PUBLIC_LOT_STATUS_DRAINING && parked.has(slot.id)) {
+        drainingWithCars.add(slot.ownerId);
+      }
+    }
+    return rawSlots
+      .filter(slot => slot.ownerStatus !== PUBLIC_LOT_STATUS_DRAINING || drainingWithCars.has(slot.ownerId))
       .map(slot => {
+        const isPublic = isPublicLotId(slot.ownerId);
+        const isDraining = slot.ownerStatus === PUBLIC_LOT_STATUS_DRAINING;
         const car = parked.get(slot.id) || null;
         if (car && car.playerId !== slot.ownerId) {
           const isInsured = insuredCars.has(car.id);
@@ -177,7 +196,8 @@ export function createParkingViews(services: Pick<GameServices,
             bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
             ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
             lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
-            insured: isInsured, escortDiscount: services.hasActiveEscort(car.playerId, time), isPrime: slot.index === PRIME_SLOT_INDEX
+            insured: isInsured, escortDiscount: services.hasActiveEscort(car.playerId, time),
+            isPrime: isPublic || slot.index === PRIME_SLOT_INDEX
           });
         }
         if (car) {
@@ -193,15 +213,21 @@ export function createParkingViews(services: Pick<GameServices,
             car.myEffect = myCarEffects.get(car.id) || null;
           }
         }
-        const isHotspot = hSet.has(slot.ownerId);
-        const isPrime = slot.index === PRIME_SLOT_INDEX;
+        const isHotspot = !isPublic && hSet.has(slot.ownerId);
+        const isPrime = !isPublic && slot.index === PRIME_SLOT_INDEX;
         return {
-          ...slot,
+          id: slot.id,
+          index: slot.index,
+          ownerId: slot.ownerId,
+          ownerUsername: slot.ownerUsername,
+          ownerParkName: slot.ownerParkName,
           ownerNickname: slot.ownerUsername,
-          ownerDisplayParkName: displayParkName(slot.ownerUsername, slot.ownerParkName),
+          ownerDisplayParkName: isPublic ? slot.ownerUsername : displayParkName(slot.ownerUsername, slot.ownerParkName),
+          isPublic,
+          isDraining,
           isHotspot,
           isPrime,
-          slotMultiplier: Number(slotMultiplier(isHotspot, isPrime).toFixed(4)),
+          slotMultiplier: Number(slotMultiplier(isHotspot, isPrime, isPublic).toFixed(4)),
           cone: cones.get(slot.id) || null,
           car
         };
@@ -217,6 +243,7 @@ export function createParkingViews(services: Pick<GameServices,
     const hotspotSet = new Set(hotspots.map(h => h.id));
     const slots = allSlots(player.id, hotspotSet).sort((a, b) =>
       Number(b.ownerId === player.id) - Number(a.ownerId === player.id) ||
+      Number(Boolean(a.isPublic)) - Number(Boolean(b.isPublic)) ||
       a.ownerUsername.localeCompare(b.ownerUsername, 'zh') || a.index - b.index);
     const cooldownRows = db.all('SELECT hostId, untilAt FROM lot_cooldowns WHERE playerId = ? AND untilAt > ?', player.id, time);
     const lotCooldowns = Object.fromEntries(cooldownRows.map(r => [r.hostId, r.untilAt]));
@@ -284,7 +311,9 @@ export function createParkingViews(services: Pick<GameServices,
 
     return ok(res, {
       slots, ownerCars, ticketedMeIds, reportedMeIds, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER,
-      primeSlotMultiplier: PRIME_SLOT_MULTIPLIER, lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
+      primeSlotMultiplier: PRIME_SLOT_MULTIPLIER, publicSlotMultiplier: PUBLIC_SLOT_MULTIPLIER,
+      publicLotSummary: services.getPublicLotSummary ? services.getPublicLotSummary(time) : null,
+      lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
       reportCooldownUntil,
       ticketRule: {
         safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,

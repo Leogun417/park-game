@@ -15,6 +15,8 @@ export interface FriendLot {
   primeVacant: boolean;
   myParked: number;
   reportable: number;
+  isPublic: boolean;
+  isDraining: boolean;
   isHotspot: boolean;
   isTopRival: boolean;
   isRevenge: boolean;

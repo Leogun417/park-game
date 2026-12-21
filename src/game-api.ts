@@ -327,7 +327,7 @@ export interface ApiResponses {
   '/api/friendly/claim': { dayKey: string; eligibleCount: number; rewardCoins: number; friendlyBadgeUntil: number; coins: number };
   '/api/parking-history': List<ParkingHistoryEntry>;
   '/api/shop': ShopState;
-  '/api/park': { valetAt: number; parkingId: string; self: boolean; isHotspot: boolean; isPrime: boolean; factor: number; income: number; outEvent?: MovementEvent<CarModel>; event: MovementEvent<CarModel> };
+  '/api/park': { valetAt: number; parkingId: string; self: boolean; isPublic?: boolean; isHotspot: boolean; isPrime: boolean; factor: number; income: number; outEvent?: MovementEvent<CarModel>; event: MovementEvent<CarModel> };
   '/api/unpark': { income: number; event: MovementEvent<CarModel> };
   '/api/unpark-all': { count: number; income: number; events: MovementEvent<CarModel>[] };
   '/api/report': {
