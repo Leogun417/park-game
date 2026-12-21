@@ -163,6 +163,20 @@ function formatDispatchLeft(ms: number): string {
   return h > 0 ? h + ' 小时' + (m ? ' ' + m + ' 分' : '') : min + ' 分钟';
 }
 
+const CAR_STATUS_ORDER: Record<OwnedCar['status'], number> = {
+  PARKED: 0,
+  DISPATCHED: 1,
+  IDLE: 2
+};
+
+export function sortOwnedCars<T extends Pick<OwnedCar, 'id' | 'status' | 'model'>>(cars: readonly T[]): T[] {
+  return [...cars].sort((a, b) =>
+    (CAR_STATUS_ORDER[a.status] ?? 9) - (CAR_STATUS_ORDER[b.status] ?? 9) ||
+    (b.model.price || 0) - (a.model.price || 0) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 export function renderGarageView({
   me, cars, dispatch, activeEvent, modelCount, sellRefundRate, slot3Price, isCarFull, modelStyleBadge
 }: GarageViewData): string {
@@ -274,7 +288,7 @@ export function renderGarageView({
     '<div class="pokedex-tiers">' + tiersHtml + '</div>' +
     '<div class="sub" style="margin-top:8px">按累计解锁车型数永久生效，未来出新车不会让已得加成倒退，并自动开放更高阶奖励（加成最高 +12%）。</div></div>' +
     '<div class="grid cols-2">';
-  cars.forEach(c => {
+  sortOwnedCars(cars).forEach(c => {
     const full = c.status === 'PARKED' && isCarFull(c);
     const isDispatched = c.status === 'DISPATCHED';
     const dspReady = Boolean(isDispatched && c.dispatch && c.dispatch.endsAt <= Date.now());

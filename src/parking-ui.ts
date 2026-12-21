@@ -1,7 +1,7 @@
 import { VALET_HOURS, VALET_LIMIT, VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetClock, valetTime, valetFee, type ValetMode } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
 import { isMobileUi } from './ui-dom.js';
-import { tempCarBadge, type CarModel } from './garage.js';
+import { sortOwnedCars, tempCarBadge, type CarModel } from './garage.js';
 import { dispatchMissionById } from './shared/dispatch.js';
 import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags, SPECIAL_MODEL_MAP, specialModsForCar } from './shared/special-cars.js';
 import type { createGameApi, DispatchState, GamePlayer, GameCar, GameSlot, TicketRule, TicketPenalty } from './game-api.js';
@@ -145,7 +145,7 @@ export function createParkingUi({
       dispatchState.remainingToday > 0 &&
       dispatchState.activeCount < dispatchState.maxConcurrent
     );
-    const myCarsListHtml = fleetTemptHtml + (cars.map(c => {
+    const myCarsListHtml = fleetTemptHtml + (sortOwnedCars(cars).map(c => {
       const parked = c.status === 'PARKED';
       const dispatched = c.status === 'DISPATCHED';
       const full = parked && isCarFull(c);
