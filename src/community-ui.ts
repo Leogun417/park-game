@@ -53,7 +53,14 @@ export function createCommunityUi({
         strips.push('<div class="status-strip is-escort"><span>' + parts.join(' · ') + '</span></div>');
       }
       if (state.topRival) {
-        strips.push('<div class="status-strip"><span>⚔️ 头号宿敌：<b>' + esc(state.topRival.username) + '</b>（贴你 ' + state.topRival.count + ' 次 / -' +
+        const tc = state.topRival.ticketCount || 0;
+        const rc = state.topRival.reportCount || 0;
+        const detail = tc > 0 && rc > 0
+          ? '贴条 ' + tc + ' 次 · 举报 ' + rc + ' 次'
+          : rc > 0
+            ? '举报你 ' + rc + ' 次'
+            : '贴你 ' + (tc || state.topRival.count) + ' 次';
+        strips.push('<div class="status-strip"><span>⚔️ 头号宿敌：<b>' + esc(state.topRival.username) + '</b>（' + detail + ' / -' +
           state.topRival.totalFine.toLocaleString('zh-CN') + '）</span>' +
           '<button type="button" class="nick-link" data-visit-player="' + esc(state.topRival.id) + '">去报仇 ↗</button></div>');
       }

@@ -9,9 +9,10 @@ export function valetRemaining(player: { valetUsed: number; valetDay: string }, 
   return player.valetDay === today ? VALET_LIMIT - player.valetUsed : VALET_LIMIT;
 }
 
-export function valetFee(gross: number, mode: ValetMode = 'return') {
-  const rate = mode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE;
-  return Math.floor(gross * rate / 100);
+export function valetFee(gross: number, mode: ValetMode = 'return', discountPct = 0) {
+  const baseRate = mode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE;
+  const effectiveRate = discountPct > 0 ? Math.max(0, Math.round(baseRate * (100 - discountPct) / 100)) : baseRate;
+  return Math.floor(gross * effectiveRate / 100);
 }
 
 export function valetTime(timestamp: number) {

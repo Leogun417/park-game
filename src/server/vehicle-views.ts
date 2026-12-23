@@ -77,7 +77,7 @@ export function carView(car: CarRow) {
     settledMinutes: car.settledMinutes, factor: car.factor > 0 ? Number((m.multiplier * boost).toFixed(2)) : 0,
     boostBps: car.factor || 0, parkedAt: car.parkedAt,
     driftUntil: car.driftUntil, driftCount: car.driftCount || 0, effectivePrice: car.effectivePrice || 0, hiddenUntil: car.hiddenUntil || 0,
-    valetAt: car.valetAt, valetMode: (car.valetMode === 'relocate' ? 'relocate' : 'return') as 'relocate' | 'return', valetFree: Boolean(car.valetFree),
+    valetAt: car.valetAt, valetMode: (car.valetMode === 'relocate' ? 'relocate' : 'return') as 'relocate' | 'return', valetFree: Boolean(car.valetFree), valetDiscount: car.valetDiscount || 0,
     parkingId: car.parkingId, parkedSlotId: car.parkedSlotId, parkedAtOwnerId: car.parkedAtOwnerId || null,
     parkedAtOwner: car.parkedAtOwner || '',
     parkedAtParkName: car.parkedAtOwner ? displayParkName(car.parkedAtOwner, car.parkedAtParkName) : '',

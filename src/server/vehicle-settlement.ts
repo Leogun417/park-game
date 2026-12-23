@@ -6,14 +6,14 @@ import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
 export function clearParking(db: GameServices['db'], carId: string) {
-  db.run(`UPDATE cars SET driftUntil = 0, driftCount = 0, valetAt = 0, valetMode = 'return', valetFree = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
+  db.run(`UPDATE cars SET driftUntil = 0, driftCount = 0, valetAt = 0, valetMode = 'return', valetFree = 0, valetDiscount = 0, parkingId = NULL, parkedSlotId = NULL, parkedAt = 0, lastSettleAt = 0,
     settledMinutes = 0, accruedCoin = 0, factor = 0 WHERE id = ?`, carId);
   db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ?", carId);
 }
 
 export function createVehicleSettlement(services: Pick<GameServices,
   'recordExitCooldown' | 'CAP_MINUTES' | 'CONE_HOST_CD_MS' | 'CONE_MIN_PARK_MINUTES' | 'CONE_VISITOR_BONUS_PCT'
-  | 'LEDGER_MAX_ROWS' | 'SHIELD_SAFE_REFUND_RATE' | 'carsWithContext' | 'crypto' | 'db' | 'localDayKey'
+  | 'LEDGER_MAX_ROWS' | 'SHIELD_SAFE_REFUND_RATE' | 'carsWithContext' | 'crypto' | 'db' | 'fleetEconomyIndex' | 'localDayKey'
   | 'modelOf' | 'parkingIncomeAt' | 'pokedexBonusPct' | 'pushFeed' | 'pushLedger' | 'recordParkingHistory'
   | 'sendSse' | 'trimHistory' | 'uid'
 > & {
@@ -22,7 +22,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
 }) {
   const {
     recordExitCooldown, CAP_MINUTES, CONE_HOST_CD_MS, CONE_MIN_PARK_MINUTES, CONE_VISITOR_BONUS_PCT,
-    LEDGER_MAX_ROWS, SHIELD_SAFE_REFUND_RATE, carsWithContext, crypto, db, localDayKey,
+    LEDGER_MAX_ROWS, SHIELD_SAFE_REFUND_RATE, carsWithContext, crypto, db, fleetEconomyIndex, localDayKey,
     modelOf, parkingIncomeAt, pokedexBonusPct, pushFeed, pushLedger, recordParkingHistory, sendSse, trimHistory, uid
   } = services;
 
@@ -220,13 +220,17 @@ export function createVehicleSettlement(services: Pick<GameServices,
               if (used < p.dailyLimit) {
                 db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', usedKey, String(used + 1));
                 const bonus = Math.floor(gross * p.ownerBonusRate);
-                const hostGift = Math.min(p.hostGiftCap, Math.floor(gross * p.hostGiftRate));
+                const hostRow = !isPublicLotId(slot.playerId)
+                  ? db.get<{ username: string; maxActiveCars: number }>('SELECT username, maxActiveCars FROM players WHERE id = ?', slot.playerId)
+                  : null;
+                const hostCap = hostRow ? Math.round(fleetEconomyIndex(slot.playerId, hostRow.maxActiveCars || 2) * p.hostGiftCapRate) : 0;
+                const hostGift = hostRow ? Math.min(hostCap, Math.floor(gross * p.hostGiftRate)) : 0;
                 if (bonus > 0) {
                   db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
                   pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', car.valetAt);
                 }
-                if (hostGift > 0 && !isPublicLotId(slot.playerId)) {
-                  const hostName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', slot.playerId)?.username || '好友';
+                if (hostGift > 0 && hostRow) {
+                  const hostName = hostRow.username || '好友';
                   db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostGift, slot.playerId);
                   pushLedger(slot.playerId, 'SKILL_BONUS', hostGift, 'sp_xmas-socks', car.valetAt, ownerName);
                   pushFeed('SPECIAL_SKILL', car.playerId, ownerName, slot.playerId, hostName,
@@ -241,7 +245,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
             const canRelocate = requestedMode === 'relocate' && (!car.expiresAt || car.expiresAt > now);
             const nextSlot = canRelocate ? findValetRelocateSlot(car.playerId, slot.playerId, now) : null;
             const effectiveMode: ValetMode = nextSlot ? 'relocate' : 'return';
-            const fee = isFreeValet ? 0 : valetFee(gross, effectiveMode);
+            const fee = isFreeValet ? 0 : valetFee(gross, effectiveMode, car.valetDiscount || 0);
             if (fee > 0) {
               db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
               pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);

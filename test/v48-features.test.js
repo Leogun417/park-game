@@ -159,7 +159,7 @@ test('模块三：护盾 1h 激活窗与平安离场返还 25% 购价；迎宾�
     await request('admin/players/' + p.player.id + '/adjust', adminToken, { amount: 200000 });
   }
   const buyShield = await request('shop/buy', a.token, { itemId: 'shield' });
-  assert.equal(buyShield.price, 4200);
+  assert.equal(buyShield.price, 3200);
   const { cars: [carA] } = await request('cars', a.token);
   const { slots } = await request('slots', a.token);
   const bSlot0 = slots.find(s => s.ownerId === b.player.id && s.index === 0);

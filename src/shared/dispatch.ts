@@ -117,7 +117,7 @@ export const DISPATCH_MISSIONS: readonly DispatchMission[] = [
     bonusBaseChance: 0.20,
     bonusPerExtraTier: 0.02,
     bonusMaxChance: 0.27,
-    bonusLabel: '5% 掉 8h 特殊限定车 · 15%～22% 掉随机道具（违停险 / 随手拍 / 反光锥）',
+    bonusLabel: '5% 掉 8h 特殊限定车 · 15%～22% 掉随机道具（含限定「执法免责券」）',
     dailyLimit: 2,
     maxConcurrent: 2
   },
@@ -149,7 +149,7 @@ export const DISPATCH_MISSIONS: readonly DispatchMission[] = [
     bonusBaseChance: 0.15,
     bonusPerExtraTier: 0.02,
     bonusMaxChance: 0.19,
-    bonusLabel: '10% 掉 8h 特殊限定车 · 5%～9% 掉 8h 高一档豪车体验',
+    bonusLabel: '10% 掉 8h 特殊限定车 · 5%～9% 掉 8h 高一档体验车或限定「排水渠甩尾符」',
     dailyLimit: 1,
     maxConcurrent: 1
   },
@@ -165,7 +165,7 @@ export const DISPATCH_MISSIONS: readonly DispatchMission[] = [
     bonusBaseChance: 0.46,
     bonusPerExtraTier: 0,
     bonusMaxChance: 0.46,
-    bonusLabel: '14% 掉 8h 特殊限定车 · 6% 掉 8h T7 殿堂体验 · 4% 稀有护盾 · 22% 违停险',
+    bonusLabel: '14% 掉 8h 特殊限定车 · 6% 掉 8h T7 体验 · 4% 护盾 · 22% 违停险/限定道具（甩尾符/免责券/发糖烟花）',
     dailyLimit: 1,
     maxConcurrent: 1
   }

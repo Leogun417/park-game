@@ -197,12 +197,32 @@ export function createCommunity(services: Pick<GameServices,
   const cutoverAt = Number(db.get("SELECT value FROM meta WHERE key = 'economy43CutoverAt'")?.value ?? 0);
 
   function reportBoard(start: number) {
+    const penalties = new Map<string, number>();
+    for (const p of db.all<{ playerId: string; total: number }>(
+      `SELECT playerId, coalesce(sum(amount), 0) AS total
+       FROM report_credit_penalties
+       WHERE createdAt >= ? AND createdAt < ?
+       GROUP BY playerId`,
+      start, start + dayMs
+    )) {
+      penalties.set(p.playerId, p.total);
+    }
     return db.all(`SELECT p.id, p.username, count(*) AS reports, sum(r.fineAmount) AS totalFine,
-      sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit WHEN r.createdAt < ? THEN r.fineAmount ELSE 0 END) AS totalCredit,
+      sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit WHEN r.createdAt < ? THEN r.fineAmount ELSE 0 END) AS rawCredit,
       count(CASE WHEN r.createdAt < ? THEN 1 END) AS legacyReports FROM reports r JOIN players p ON p.id = r.reporterId
-      WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY p.id
-      ORDER BY totalCredit DESC, totalFine DESC, reports DESC, min(r.createdAt), p.id`, cutoverAt, cutoverAt, start, start + dayMs)
-      .map((row, i) => ({ ...row, rank: i + 1, nickname: row.username }));
+      WHERE r.createdAt >= ? AND r.createdAt < ? AND p.status = 'active' GROUP BY p.id`, cutoverAt, cutoverAt, start, start + dayMs)
+      .map(row => {
+        const creditPenalty = penalties.get(row.id) ?? 0;
+        const totalCredit = Math.max(0, (row.rawCredit || 0) - creditPenalty);
+        return { ...row, totalCredit, creditPenalty, nickname: row.username };
+      })
+      .sort((a, b) =>
+        b.totalCredit - a.totalCredit ||
+        b.totalFine - a.totalFine ||
+        b.reports - a.reports ||
+        String(a.id).localeCompare(String(b.id))
+      )
+      .map((row, i) => ({ ...row, rank: i + 1 }));
   }
 
   function previewPool(start: number) {

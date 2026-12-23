@@ -25,6 +25,7 @@ export interface UiState {
   topRival: ApiResponses['/api/me']['topRival'];
   lotCooldowns: Record<string, number>;
   reportCooldownUntil: number;
+  reportCoffeeActive: boolean;
   rank: ApiResponses['/api/leaderboard'] | null;
   ledger: ApiResponses['/api/ledger']['list'];
   messages: ApiResponses['/api/messages']['list'];
@@ -79,6 +80,7 @@ export function createUiState(): UiState {
     topRival: null,
     lotCooldowns: {},
     reportCooldownUntil: 0,
+    reportCoffeeActive: false,
     rank: null,
     ledger: [],
     messages: [],

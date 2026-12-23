@@ -70,3 +70,14 @@ export const REACTION_REWARD_MIN = 200;
 export const REACTION_REWARD_MULT = 0.005;
 
 export const INACTIVE_ARCHIVE_MS = 24 * 60 * 60 * 1000; // 超过 1 天无任何动作自动封存
+
+export const DRIFT_CHARM_MAX_AGE_MS = 60 * 60 * 1000;
+export const DRIFT_CHARM_IMMUNE_MINUTES = 30;
+export const REPORT_COFFEE_BONUS_RATE = 0.10;
+export const REPORT_COFFEE_MAX_SUCCESS_RATE = 0.85;
+export const REPORT_COFFEE_TTL_MS = 24 * 60 * 60 * 1000;
+export const PARTY_GIFT_MIN_PARK_MINUTES = 15;
+export const PARTY_GIFT_RATE = 0.03;
+export const PARTY_GIFT_MIN_COINS = 500;
+export const PARTY_GIFT_DAILY_RECV_LIMIT = 2;
+export const DISPATCH_LUCK_BONUS_BPS = 500; // 5% 绝对值（仅加在特殊车/限定道具区间）

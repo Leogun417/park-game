@@ -47,7 +47,7 @@ export type TicketPenalty = ReturnType<typeof enforcementQuote>;
 export interface GameSlot extends SceneSlot {
   ownerDisplayParkName: string;
   car: (Pick<GameCar, 'id' | 'valetAt' | 'parkingId' | 'playerId' | 'ownerNickname' | 'model' | 'accruedCoin' | 'factor' | 'parkedAt' | 'settledMinutes'> &
-    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'driftUntil' | 'hiddenUntil' | 'activeShield' | 'valetMode' | 'valetFree'>> &
+    Partial<Pick<GameCar, 'expiresAt' | 'boostBps' | 'driftUntil' | 'hiddenUntil' | 'activeShield' | 'valetMode' | 'valetFree' | 'valetDiscount'>> &
     Pick<NonNullable<SceneSlot['car']>, 'myEffect'> & { ticketPenalty?: TicketPenalty }) | null;
 }
 
@@ -271,7 +271,7 @@ export interface ApiResponses {
   '/api/admin/events/toggle': { eventId: string; enabled: boolean; disabled: string[] };
   '/api/me': {
     player: GamePlayer;
-    topRival: (ParkOwner & { count: number; totalFine: number }) | null;
+    topRival: (ParkOwner & { count: number; ticketCount?: number; reportCount?: number; totalFine: number }) | null;
     activeEvent?: ActiveEventPayload | null;
     friendlyLot?: { dayKey: string; eligibleCount: number; rewardCoins: number; claimed: boolean; claimable: boolean } | null;
   };
@@ -337,10 +337,18 @@ export interface ApiResponses {
   '/api/report': {
     driftUntil?: number;
     drifted?: boolean;
+    driftCharmTriggered?: boolean;
     failed?: boolean;
+    waiverApplied?: boolean;
+    baseFailureFine?: number;
     failureFine?: number;
     compensation?: number;
     poolDeposit?: number;
+    failTier?: number;
+    failMultiplier?: number;
+    failCooldownMinutes?: number;
+    creditPenalty?: number;
+    dailyEarlyFailCount?: number;
     hiddenUntil?: number;
     message?: string;
     successRate?: number;
@@ -379,6 +387,11 @@ export interface ApiResponses {
     informantFee?: number;
     poolCredit?: number;
     fine?: number;
+    coffeeActive?: boolean;
+    reportCooldownUntil?: number;
+    rewardedCount?: number;
+    totalPaid?: number;
+    hostUsername?: string;
     event?: MovementEvent<CarModel>;
   };
   '/api/slots/unlock': { fee: number; coins: number };

@@ -21,6 +21,7 @@ export interface CarRow {
   valetAt: number;
   valetMode?: string;
   valetFree?: number;
+  valetDiscount?: number;
   parkingId: string | null;
   parkedSlotId: string | null;
   parkedAt: number;
@@ -79,6 +80,9 @@ export interface PlayerRow {
   friendlyBadgeUntil?: number;
   dailyTicketDay: string;
   dailyTicketCount: number;
+  reportFailDay?: string;
+  reportFailCount?: number;
+  reportCdClearedAt?: number;
   unlockedModels: string;
   pokedexClaimed?: string;
   wxOpenid?: string;
@@ -119,6 +123,10 @@ export interface ShopItem {
   limit: number;
   bagCap: number;
   summary: string;
+  purchasable?: boolean;
+  category?: 'defense' | 'offense' | 'limited';
+  sourceNote?: string;
+  convertMult?: number;
 }
 
 export interface ActiveEffect {
@@ -249,7 +257,7 @@ export interface GameServices {
   fleetEconomyIndex(playerId: string, cap: number): number;
   fleetLicenseAssetValue(cap: number): number;
   getToken(req: Request, url: URL): string;
-  getTopRival(playerId: string): (ParkingOwner & { count: number; totalFine: number }) | null;
+  getTopRival(playerId: string): (ParkingOwner & { count: number; ticketCount: number; reportCount: number; totalFine: number }) | null;
   itemPriceForPlayer(item: ShopItem, value: number): number;
   localDayKey(time: number): string;
   localWeekKey(time: number): string;
@@ -265,6 +273,7 @@ export interface GameServices {
   parseUnlocked(raw: unknown): string[];
   pokedexBonusPct(count: number): number;
   purgeExpiredCars(time?: number): number;
+  recordMunicipalIncome(sourceType: 'TICKET_TAX' | 'REPORT_TAX' | 'BOUNTY_TAX' | 'REPORT_FAIL_PENALTY', amount: number, actorId: string | null, refId: string | null, time: number, note?: string): void;
   pushFeed(type: string, actorId: string | null, actorName: string, targetId: string | null, targetName: string | null, text: string, time: number): void;
   pushLedger(playerId: string, type: string, amount: number, ref: string | null, time: number, counterparty?: string | null): void;
   readBody(req: Request): Promise<RequestBody>;

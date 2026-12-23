@@ -4,6 +4,7 @@ import {
 } from '../shared/dispatch';
 import { SPECIAL_MODEL_DEFS, specialDefById } from '../shared/special-cars';
 import type { SeasonalEvent } from '../shared/events';
+import { DISPATCH_LUCK_BONUS_BPS } from './rules';
 import type { CarModel, GameServices, Request, Response, ShopItem } from './service-types';
 
 interface DispatchRow {
@@ -18,6 +19,7 @@ interface DispatchRow {
   claimedAt: number;
   rewardCoins: number;
   rewardSummary: string;
+  luckBoost?: number;
 }
 
 export function createDispatch(services: Pick<GameServices,
@@ -96,7 +98,8 @@ export function createDispatch(services: Pick<GameServices,
       bonusChance: quote ? quote.bonusChance : 0,
       bonusLabel: mission?.bonusLabel || '',
       rewardCoins: row.rewardCoins,
-      rewardSummary: row.rewardSummary
+      rewardSummary: row.rewardSummary,
+      luckBoost: Boolean(row.luckBoost)
     };
   }
 
@@ -169,8 +172,8 @@ export function createDispatch(services: Pick<GameServices,
         note: `获赠「${item.name}」（背包已满自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
       };
     }
-    // 免费掉落的护盾记 lastPaidPrice = 0，避免触发护盾时凭空印出高额安慰金供好友互刷。
-    const recordPrice = item.id === 'shield' ? 0 : price;
+    // 免费掉落的护盾及不可购买限定道具记 lastPaidPrice = 0，避免触发退款/安慰金印钞。
+    const recordPrice = (item.id === 'shield' || item.purchasable === false) ? 0 : price;
     db.run(`INSERT INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, ?, 1, ?)
       ON CONFLICT(playerId, itemId) DO UPDATE SET qty = qty + 1,
         lastPaidPrice = CASE WHEN qty = 0 THEN excluded.lastPaidPrice ELSE lastPaidPrice END`,
@@ -293,13 +296,24 @@ export function createDispatch(services: Pick<GameServices,
       if (!quote.eligible) {
         throw Object.assign(new Error(`${mission.name} 需要 T${mission.minTier}+ 车型（当前 ${model.name} 为 T${model.tier}）`), { status: 400 });
       }
+      const useLuck = Boolean(b.useLuck);
+      if (useLuck) {
+        if (mission.minTier < 2) {
+          throw Object.assign(new Error('「副业幸运符」仅支持 T2+ 常规副业派遣使用'), { status: 400 });
+        }
+        const luckInv = db.get<{ qty: number }>("SELECT qty FROM player_items WHERE playerId = ? AND itemId = 'dispatch_luck'", player.id);
+        if (!luckInv || luckInv.qty <= 0) {
+          throw Object.assign(new Error('背包中没有「副业幸运符」'), { status: 400 });
+        }
+        db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'dispatch_luck' AND qty > 0", player.id);
+      }
 
       const id = uid('dsp');
       const endsAt = time + quote.durationMs;
-      db.run(`INSERT INTO car_dispatches (id, playerId, carId, missionId, dayKey, status, startedAt, endsAt, rewardCoins)
-        VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
-        id, player.id, car.id, mission.id, dayKey, time, endsAt, quote.rewardCoins);
-      return { id, carId: car.id, modelName: model.name, missionId: mission.id, missionName: mission.name, startedAt: time, endsAt, expectedCoins: quote.rewardCoins };
+      db.run(`INSERT INTO car_dispatches (id, playerId, carId, missionId, dayKey, status, startedAt, endsAt, rewardCoins, luckBoost)
+        VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
+        id, player.id, car.id, mission.id, dayKey, time, endsAt, quote.rewardCoins, useLuck ? 1 : 0);
+      return { id, carId: car.id, modelName: model.name, missionId: mission.id, missionName: mission.name, startedAt: time, endsAt, expectedCoins: quote.rewardCoins, luckBoost: useLuck };
     });
 
     return ok(res, { dispatch: created, state: getDispatchState(player.id, time) });
@@ -344,6 +358,7 @@ export function createDispatch(services: Pick<GameServices,
       let bonusName = '';
 
       const roll = crypto.randomInt(0, 10000);
+      const luckBps = row.luckBoost ? DISPATCH_LUCK_BONUS_BPS : 0;
 
       if (mission.id === 'freight') {
         // 2% 常驻掉 8h 随机特殊限定车
@@ -360,7 +375,7 @@ export function createDispatch(services: Pick<GameServices,
           feedPushed = true;
         }
       } else if (mission.id === 'xmas_delivery') {
-        // 18% 掉 8h 随机特殊限定车 + 16% 掉常规道具
+        // 18% 掉 8h 随机特殊限定车 + 16% 掉道具（含限定发糖烟花 / 执法免责券）
         if (roll < 1800) {
           const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time, true);
           totalCoins += resCar.extraCoins;
@@ -374,7 +389,7 @@ export function createDispatch(services: Pick<GameServices,
           feedPushed = true;
         } else if (roll < 3400) {
           const itemRoll = crypto.randomInt(0, 100);
-          const itemId = itemRoll < 45 ? 'insure' : itemRoll < 80 ? 'bounty' : 'cone';
+          const itemId = itemRoll < 30 ? 'insure' : itemRoll < 50 ? 'bounty' : itemRoll < 80 ? 'party_gift' : 'report_waiver';
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
           totalCoins += resItem.extraCoins;
           notes.push(resItem.note);
@@ -387,8 +402,10 @@ export function createDispatch(services: Pick<GameServices,
           feedPushed = true;
         }
       } else if (mission.id === 'night_ride') {
-        // 5% 掉 8h 随机特殊限定车 + 15%～22% 掉常规道具
-        if (roll < 500) {
+        // 5%(+5%幸运) 掉 8h 随机特殊限定车 + 15%～22% 掉随机道具（含限定执法免责券）
+        const specialEnd = 500 + luckBps;
+        const itemEnd = Math.round(quote.bonusChance * 10000) + luckBps;
+        if (roll < specialEnd) {
           const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
           totalCoins += resCar.extraCoins;
           notes.push(resCar.note);
@@ -399,9 +416,9 @@ export function createDispatch(services: Pick<GameServices,
               ? `🚕 ${player.username} 派 ${model.name} 顺风接单遇上神秘乘客，喜提 8 小时特殊车「${resCar.tempModel.name}」！`
               : `🚕 ${player.username} 派 ${model.name} 顺风接单触发特殊车掉落，${resCar.note}！`, time);
           feedPushed = true;
-        } else if (roll < Math.round(quote.bonusChance * 10000)) {
+        } else if (roll < itemEnd) {
           const itemRoll = crypto.randomInt(0, 100);
-          const itemId = itemRoll < 45 ? 'insure' : itemRoll < 80 ? 'bounty' : 'cone';
+          const itemId = itemRoll < 35 ? 'insure' : itemRoll < 60 ? 'bounty' : itemRoll < 75 ? 'cone' : 'report_waiver';
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
           totalCoins += resItem.extraCoins;
           notes.push(resItem.note);
@@ -414,8 +431,11 @@ export function createDispatch(services: Pick<GameServices,
           feedPushed = true;
         }
       } else if (mission.id === 'wedding') {
-        // 8% 掉 8h 特殊限定车 + 2.5% 稀有护盾 + 20% 违停险（互斥）
-        if (roll < 800) {
+        // 8%(+5%幸运) 掉 8h 特殊限定车 + 2.5% 稀有护盾 + 20% 违停险（互斥）
+        const specialEnd = 800 + luckBps;
+        const shieldEnd = specialEnd + 250;
+        const insureEnd = shieldEnd + 2000;
+        if (roll < specialEnd) {
           const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
           totalCoins += resCar.extraCoins;
           notes.push(resCar.note);
@@ -427,7 +447,7 @@ export function createDispatch(services: Pick<GameServices,
               : `💐 ${player.username} 派 ${model.name} 当婚庆头车触发特殊车掉落，${resCar.note}！`, time);
           feedPushed = true;
         } else {
-          const itemId = roll < 1050 ? 'shield' : roll < 3050 ? 'insure' : '';
+          const itemId = roll < shieldEnd ? 'shield' : roll < insureEnd ? 'insure' : '';
           if (itemId) {
             const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
             totalCoins += resItem.extraCoins;
@@ -442,12 +462,34 @@ export function createDispatch(services: Pick<GameServices,
           }
         }
       } else if (mission.id === 'movie_stunt') {
-        // 10% 掉 8h 特殊限定车 + 5%～9% 掉常规高一档豪车
-        if (roll < Math.round(quote.bonusChance * 10000)) {
-          const useSpecial = roll < 1000;
-          const resCar = useSpecial
-            ? grantSpecialCarOrCash(player.id, 8, baseInc, time)
-            : grantTempCarOrCash(player.id, Math.min(7, model.tier + 1), 8, baseInc, time);
+        // 10%(+5%幸运) 掉 8h 特殊限定车 + 3% 限定甩尾符 + 剩余常规高一档体验车（幸运符绝不加成常规体验车）
+        const specialEnd = 1000 + luckBps;
+        const charmEnd = specialEnd + 300;
+        const totalEnd = Math.round(quote.bonusChance * 10000) + luckBps;
+        if (roll < specialEnd) {
+          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
+          totalCoins += resCar.extraCoins;
+          notes.push(resCar.note);
+          bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
+          bonusName = resCar.tempModel?.name || '';
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resCar.tempModel
+              ? `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片，片场制片回赠 8 小时「${resCar.tempModel.name}」体验车！`
+              : `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片触发体验车掉落，${resCar.note}！`, time);
+          feedPushed = true;
+        } else if (roll < charmEnd) {
+          const resItem = grantItemOrCash(player.id, 'drift_charm', itemPriceBasis);
+          totalCoins += resItem.extraCoins;
+          notes.push(resItem.note);
+          bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
+          bonusName = resItem.grantedItem?.name || '';
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resItem.grantedItem
+              ? `🎬 ${player.username} 的 ${model.name} 在片场漂移封神，武行赠送限定 ${resItem.grantedItem.icon}「${resItem.grantedItem.name}」×1！`
+              : `🎬 ${player.username} 的 ${model.name} 去剧组拍飙车大片，${resItem.note}！`, time);
+          feedPushed = true;
+        } else if (roll < totalEnd) {
+          const resCar = grantTempCarOrCash(player.id, Math.min(7, model.tier + 1), 8, baseInc, time);
           totalCoins += resCar.extraCoins;
           notes.push(resCar.note);
           bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
@@ -459,9 +501,16 @@ export function createDispatch(services: Pick<GameServices,
           feedPushed = true;
         }
       } else if (mission.id === 'vip_escort') {
-        // 14% 8h 特殊限定车 + 6% 8h T7 常规殿堂 + 4% 稀有护盾 + 22% 违停险
-        if (roll < 2000) {
-          const useSpecial = roll < 1400;
+        // 14%(+5%幸运) 特殊限定车 + 6% T7 常规殿堂（不吃幸运） + 4% 护盾 + 22% 违停险/限定道具（守恒切分）
+        const specialEnd = 1400 + luckBps;
+        const t7End = specialEnd + 600;
+        const shieldEnd = t7End + 400;
+        const insureEnd = shieldEnd + 1400;
+        const charmEnd = insureEnd + 350;
+        const waiverEnd = charmEnd + 350;
+        const giftEnd = waiverEnd + 100;
+        if (roll < t7End) {
+          const useSpecial = roll < specialEnd;
           const resCar = useSpecial
             ? grantSpecialCarOrCash(player.id, 8, baseInc, time)
             : grantTempCarOrCash(player.id, 7, 8, baseInc, time);
@@ -474,8 +523,11 @@ export function createDispatch(services: Pick<GameServices,
               ? `🕶️ ${player.username} 派 ${model.name} 接神秘大佬，获赠 8 小时殿堂级「${resCar.tempModel.name}」体验车！`
               : `🕶️ ${player.username} 派 ${model.name} 接神秘大佬触发神车掉落，${resCar.note}！`, time);
           feedPushed = true;
-        } else if (roll < 2400 || roll < 4600) {
-          const itemId = roll < 2400 ? 'shield' : 'insure';
+        } else if (roll < giftEnd) {
+          const itemId = roll < shieldEnd ? 'shield'
+            : roll < insureEnd ? 'insure'
+              : roll < charmEnd ? 'drift_charm'
+                : roll < waiverEnd ? 'report_waiver' : 'party_gift';
           const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
           totalCoins += resItem.extraCoins;
           notes.push(resItem.note);

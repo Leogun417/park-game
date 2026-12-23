@@ -380,7 +380,7 @@ test('普通失败奇数罚款分账，流水和今日榜可核对，随手拍�
   assert.equal(failed.compensation, 166);
   assert.equal(failed.poolDeposit, 167);
   assert.equal(failed.todayCount, 0);
-  assert.equal(failed.reportCooldownUntil, Date.now() + 25 * 60000);
+  assert.equal(failed.reportCooldownUntil, Date.now() + 30 * 60000);
   assert.equal((await request('me', a.token)).player.coins, 166);
   assert.equal((await request('me', c.token)).player.coins, cBefore - 333);
   for (const [actor, type, amount] of [[a, 'REPORT_COMPENSATION', 166], [c, 'REPORT_FAILURE', -333]]) {
@@ -811,13 +811,13 @@ test('普通失败回滚后可重试，隐匿跨重启、每次停放最多两�
   const first = await request('report', c.token, target);
   assert.equal(first.hiddenUntil, Date.now() + 3600000);
   restart();
-  t.mock.timers.tick(25 * 60000);
+  t.mock.timers.tick(30 * 60000);
   assert.equal((await request('slots', c.token)).reportCooldownUntil, 0);
-  assert.equal((await slot(d)).hiddenUntil - Date.now(), 35 * 60000);
+  assert.equal((await slot(d)).hiddenUntil - Date.now(), 30 * 60000);
   assert.equal((await slot(d)).ticketPenalty.report.reportable, false);
   assert.equal((await request('cars', a.token)).cars.find(car => car.id === target.carId).hiddenUntil, first.hiddenUntil);
   await request('report', d.token, target, 409);
-  t.mock.timers.tick(35 * 60000);
+  t.mock.timers.tick(30 * 60000);
   assert.equal((await request('report', d.token, target)).hiddenUntil, Date.now() + 3600000);
   t.mock.timers.tick(60 * 60000);
   const third = await request('report', e.token, target);
@@ -985,4 +985,154 @@ test('夜班随手拍绕过甩尾免疫和举报冷却，按夜间报价实扣',
   const result = await request('items/use', c.token, { itemId: 'bounty', targetId: target.slotId });
   assert.equal(result.fine, penalty.bountyFine);
   assert.equal(await car(), null);
+});
+
+test('早举报 4 档梯度惩罚：罚款与冷却递增、溢价入市政金库、连带扣减当日分红贡献，且大肥鱼夜间失败不叠层', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T08:00:00+08:00') });
+  const { request, players: [a, b, c], db, adminToken, setRoll } = await game(t, { fixedRoll: 0.0 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const target = { carId: carA.id, slotId: bSlot0.id };
+
+  // 先让 c 成功举报一条 6h 大肥鱼，获得当日初始分红贡献
+  await request('park', a.token, target);
+  t.mock.timers.tick(360 * 60000);
+  const bigRes = await request('report', c.token, target);
+  assert.equal(bigRes.isBigFish, true);
+  const initialCredit = bigRes.poolCredit;
+  assert.ok(initialCredit > 0);
+  const bigTaxRow = db.get("SELECT sum(amount) AS total FROM municipal_treasury WHERE sourceType = 'REPORT_TAX'");
+  assert.ok(bigTaxRow.total > 0);
+
+  // 清冷却并切换为必失败，测试连续 4 次早举报失败梯度
+  setRoll(0.99);
+  const expectedTiers = [
+    { tier: 1, mult: 1.0, cd: 30, creditRate: 0 },
+    { tier: 2, mult: 1.8, cd: 50, creditRate: 0.15 },
+    { tier: 3, mult: 2.8, cd: 80, creditRate: 0.30 },
+    { tier: 4, mult: 4.0, cd: 120, creditRate: 0.50 }
+  ];
+  let remainCredit = initialCredit;
+  let totalMunicipalPenalty = 0;
+
+  for (const exp of expectedTiers) {
+    db.run('DELETE FROM lot_cooldowns');
+    db.run('DELETE FROM report_hides');
+    db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");
+    db.run('UPDATE reports SET createdAt = createdAt - 3600000 WHERE reporterId = ?', c.player.id);
+    await request('park', a.token, target);
+    const tEarly = Date.now() - 285 * 60000;
+    db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', tEarly, tEarly, carA.id);
+
+    const quote = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.report;
+    assert.equal(quote.failTier, exp.tier);
+    assert.equal(quote.failMultiplier, exp.mult);
+    assert.equal(quote.failCooldownMinutes, exp.cd);
+    assert.equal(quote.failCreditPenaltyRate, exp.creditRate);
+    assert.equal(quote.failureFine, Math.round(quote.baseFailureFine * exp.mult));
+
+    const failed = await request('report', c.token, target);
+    assert.equal(failed.failed, true);
+    assert.equal(failed.failTier, exp.tier);
+    assert.equal(failed.failCooldownMinutes, exp.cd);
+    assert.equal(failed.reportCooldownUntil, Date.now() + exp.cd * 60000);
+    // 车主补偿只按基础 1× 的一半封顶，不因梯度溢价放大
+    assert.equal(failed.compensation, Math.floor(quote.baseFailureFine / 2));
+    assert.equal(failed.poolDeposit, quote.baseFailureFine - failed.compensation);
+
+    const expectedCreditLoss = Math.floor(remainCredit * exp.creditRate);
+    assert.equal(failed.creditPenalty, expectedCreditLoss);
+    remainCredit -= expectedCreditLoss;
+    totalMunicipalPenalty += Math.max(0, quote.failureFine - quote.baseFailureFine);
+
+    // 核对今日分红榜中的有效贡献已实时扣减
+    const lb = await request('leaderboard', c.token);
+    const myBoard = lb.todayReports.find(r => r.id === c.player.id);
+    assert.equal(myBoard.totalCredit, remainCredit);
+    await request('unpark', a.token, target);
+  }
+
+  // 验证梯度溢价全部进入市政金库
+  const penaltyRow = db.get("SELECT sum(amount) AS total FROM municipal_treasury WHERE sourceType = 'REPORT_FAIL_PENALTY'");
+  assert.equal(penaltyRow.total, totalMunicipalPenalty);
+  assert.ok(totalMunicipalPenalty > 0);
+
+  // 夜间大肥鱼失败（isBigFish = true）：固定按 1 档处理、不叠层、不扣分红贡献
+  t.mock.timers.tick(570 * 60000); // 来到北京时间 23:30（夜间，lightMinutes = 30）
+  db.run('DELETE FROM lot_cooldowns');
+  db.run('DELETE FROM report_hides');
+  db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");
+  await request('park', a.token, target);
+  const tBigNight = Date.now() - 360 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', tBigNight, tBigNight, carA.id);
+  const nightQuote = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.report;
+  assert.equal(nightQuote.isBigFish, true);
+  assert.equal(nightQuote.failTier, 1);
+  assert.equal(nightQuote.failMultiplier, 1.0);
+  assert.equal(nightQuote.failCooldownMinutes, 30);
+  assert.equal(nightQuote.failCreditPenaltyRate, 0);
+  const nightFail = await request('report', c.token, target);
+  assert.equal(nightFail.failed, true);
+  assert.equal(nightFail.failTier, 1);
+  assert.equal(nightFail.creditPenalty, 0);
+  assert.equal(nightFail.dailyEarlyFailCount, 4);
+});
+
+test('市政金库数据层记录贴条市政税、举报留存与随手拍留存', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T10:00:00+08:00') });
+  const { request, players: [a, b, c], db, adminToken } = await game(t, { fixedRoll: 0.0 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
+  await request('shop/buy', c.token, { itemId: 'bounty' });
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const target = { carId: carA.id, slotId: bSlot0.id };
+
+  // 1. 贴条产生 TICKET_TAX
+  await request('park', a.token, target);
+  t.mock.timers.tick(180 * 60000);
+  const tk = await request('ticket', b.token, target);
+  assert.ok(tk.taxBurned > 0);
+  const ticketTax = db.get("SELECT sum(amount) AS total FROM municipal_treasury WHERE sourceType = 'TICKET_TAX'");
+  assert.equal(ticketTax.total, tk.taxBurned);
+
+  // 2. 随手拍产生 BOUNTY_TAX
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', a.token, target);
+  t.mock.timers.tick(360 * 60000);
+  const bt = await request('items/use', c.token, { itemId: 'bounty', targetId: bSlot0.id });
+  assert.ok(bt.fine > 0);
+  const bountyTax = db.get("SELECT sum(amount) AS total FROM municipal_treasury WHERE sourceType = 'BOUNTY_TAX'");
+  assert.ok(bountyTax.total > 0);
+});
+
+test('头号宿敌合并统计贴条与举报罚金，选出造成总损失最高的玩家', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T10:00:00+08:00') });
+  const { request, players: [a, b, c], db } = await game(t, { fixedRoll: 0.0 });
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const target = { carId: carA.id, slotId: bSlot0.id };
+
+  // b 贴了 a 一次小条（停 30 分钟）
+  await request('park', a.token, target);
+  t.mock.timers.tick(30 * 60000);
+  const tk = await request('ticket', b.token, target);
+  assert.ok(tk.fine > 0);
+  let meA = await request('me', a.token);
+  assert.equal(meA.topRival.id, b.player.id);
+  assert.equal(meA.topRival.ticketCount, 1);
+  assert.equal(meA.topRival.reportCount, 0);
+
+  // c 举报了 a 一条 6h 大肥鱼（罚金远大于 b 的小贴条），c 应成为 a 的新头号宿敌
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', a.token, target);
+  t.mock.timers.tick(360 * 60000);
+  const rp = await request('report', c.token, target);
+  assert.ok(rp.fine > tk.fine);
+  meA = await request('me', a.token);
+  assert.equal(meA.topRival.id, c.player.id);
+  assert.equal(meA.topRival.count, 1);
+  assert.equal(meA.topRival.ticketCount, 0);
+  assert.equal(meA.topRival.reportCount, 1);
+  assert.equal(meA.topRival.totalFine, rp.fine);
 });

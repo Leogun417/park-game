@@ -24,7 +24,7 @@ interface ParkingUiOptions {
   view: () => {
     token: string; me: GamePlayer | null; cars: GameCar[]; models: CarModel[]; specialModels?: CarModel[]; slots: GameSlot[];
     ownerCars: Record<string, GameCar[]>; activeLotOwnerId: string; currentTab: string;
-    lotCooldowns: Record<string, number>; reportCooldownUntil: number; shopState: ShopState;
+    lotCooldowns: Record<string, number>; reportCooldownUntil: number; reportCoffeeActive?: boolean; shopState: ShopState;
     dispatchState?: DispatchState | null;
   };
   api: ReturnType<typeof createGameApi>['request'];
@@ -204,7 +204,9 @@ export function createParkingUi({
         (c.driftUntil && c.driftUntil > nowForMine ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - nowForMine) + '</small>' : '') +
         (c.hiddenUntil && c.hiddenUntil > nowForMine ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - nowForMine) + '</small>' : '') +
         (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' ' + (c.valetMode === 'relocate' ? '续停' : '回库') + ' · ' +
-          (c.valetFree ? '免费' : '扣 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</small>' : '') +
+          (c.valetFree ? '免费'
+            : c.valetDiscount ? '半价 ' + Math.round((c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) * (100 - c.valetDiscount) / 100) + '%'
+              : '扣 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</small>' : '') +
         temptChip + '</div>' +
         rightActs + '</div>';
     }).join('') || '<p class="lot-empty">暂无车辆</p>');
@@ -331,7 +333,9 @@ export function createParkingUi({
         (c.driftUntil && c.driftUntil > Date.now() ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - Date.now()) + '</small>' : '') +
         (c.hiddenUntil && c.hiddenUntil > Date.now() ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - Date.now()) + '</small>' : '') +
         (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' ' + (c.valetMode === 'relocate' ? '续停' : '回库') + ' · ' +
-          (c.valetFree ? '免费' : '扣 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</small>' : '') +
+          (c.valetFree ? '免费'
+            : c.valetDiscount ? '半价 ' + Math.round((c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) * (100 - c.valetDiscount) / 100) + '%'
+              : '扣 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</small>' : '') +
         subLine + '</div>' + btnHtml + '</div>';
     }).join('') || '<p class="lot-empty">对方暂无车辆</p>';
   }
@@ -498,8 +502,15 @@ export function createParkingUi({
         }).join('') + '</fieldset>'
       : '';
     const voucherTag = me.hasValetVoucher ? ' · <span class="badge self">🎫 免单券可用</span>' : '';
+    const valetVipItem = shopItem('valet_vip');
+    const valetVipQty = valetVipItem?.qty || 0;
+    const valetVipRow = valetVipQty > 0
+      ? '<label class="item-check-row" id="valet-vip-wrap"><input type="checkbox" id="use-valet-vip"><span><b>🎩 使用「金牌代驾券」</b>（余 ' + valetVipQty +
+        '）· 仅限直接回库，不占今日额度且手续费减半（8% → 4%）；提前离场/被抓不退券</span></label>'
+      : '';
     const parkMsgBlock = '<div id="park-msg-wrap" class="park-msg-wrap">' +
       '<h4 class="park-field-title" id="valet-title">预约代驾（今日剩余 ' + me.valetRemaining + ' / ' + VALET_LIMIT + ' 次' + voucherTag + '）</h4>' +
+      valetVipRow +
       '<div class="valet-controls">' +
       '<label class="dialog-field" aria-label="预约代驾时长">' +
       '<select id="valet-hours"><option value="">手动取车</option>' +
@@ -558,7 +569,15 @@ export function createParkingUi({
       const sp02FreeDaily = SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily;
       const sp02FreeLeft = car.model.id === 'sp02' ? (car.freeValetRemaining ?? 0) : 0;
       const hasSp02Free = sp02FreeLeft > 0;
-      const canUseAnyValet = me.valetRemaining > 0 || hasSp02Free;
+      const vipCheck = document.getElementById('use-valet-vip') as HTMLInputElement | null;
+      const vipWrap = document.getElementById('valet-vip-wrap');
+      const freeAlreadyCovers = hasSp02Free || (me.valetRemaining > 0 && Boolean(me.hasValetVoucher));
+      if (vipCheck && vipWrap) {
+        vipWrap.classList.toggle('hidden', freeAlreadyCovers);
+        if (freeAlreadyCovers) vipCheck.checked = false;
+      }
+      const useValetVip = Boolean(vipCheck?.checked && !freeAlreadyCovers);
+      const canUseAnyValet = me.valetRemaining > 0 || hasSp02Free || useValetVip;
       const carChanged = car.id !== lastSelectedCarId;
       lastSelectedCarId = car.id;
       const valetTitleEl = document.getElementById('valet-title');
@@ -572,16 +591,19 @@ export function createParkingUi({
         const relocateOpt = valetModeEl.querySelector<HTMLOptionElement>('option[value="relocate"]');
         const returnOpt = valetModeEl.querySelector<HTMLOptionElement>('option[value="return"]');
         if (relocateOpt) {
-          relocateOpt.disabled = !me.valetRemaining;
-          relocateOpt.textContent = '🚕 找空位续停（12%，无位回库退 8%' + (!me.valetRemaining && hasSp02Free ? ' · 常规次数已用完' : '') + '）';
+          relocateOpt.disabled = !me.valetRemaining || useValetVip;
+          relocateOpt.textContent = '🚕 找空位续停（12%，无位回库退 8%' +
+            (useValetVip ? ' · 金牌券仅限回库' : !me.valetRemaining && hasSp02Free ? ' · 常规次数已用完' : '') + '）';
         }
         if (returnOpt) {
-          returnOpt.textContent = hasSp02Free
-            ? '🛡️ 直接回库（装甲车免费，不扣常规次数）'
-            : '🛵 直接回库（8%）';
+          returnOpt.textContent = useValetVip
+            ? '🎩 直接回库（金牌券半价 4%，不扣常规次数）'
+            : hasSp02Free
+              ? '🛡️ 直接回库（装甲车免费，不扣常规次数）'
+              : '🛵 直接回库（8%）';
         }
-        // 切到有免费回库额度的装甲运钞车时默认切「直接回库」，避免误走收费的续停模式；常规次数用尽时强制锁定「直接回库」
-        if ((carChanged && hasSp02Free) || (!me.valetRemaining && hasSp02Free)) {
+        // 切到有免费回库额度的装甲运钞车或勾选金牌代驾券时强制切「直接回库」
+        if (useValetVip || (carChanged && hasSp02Free) || (!me.valetRemaining && hasSp02Free)) {
           valetModeEl.value = 'return';
         }
       }
@@ -598,12 +620,13 @@ export function createParkingUi({
       const minutes = Number(valet.value) * 60;
       const gross = parkingIncomeAt(car.model.inc8h || car.model.maxIncome, boost, minutes, car.model.style);
       const isSp02FreeUse = hasSp02Free && modeVal === 'return';
-      const fee = (isSp02FreeUse || me.hasValetVoucher) ? 0 : valetFee(gross, modeVal);
+      const fee = (isSp02FreeUse || (!useValetVip && me.hasValetVoucher)) ? 0 : valetFee(gross, modeVal, useValetVip ? 50 : 0);
       $('#valet-preview').textContent = minutes
         ? '预计北京时间 ' + valetTime(now + minutes * MINUTE_MS) + (modeVal === 'relocate' ? ' 结算并挪车续停' : ' 结算回库') +
-          (isSp02FreeUse ? '，🛡️ 装甲车免费回库（不扣常规次数），到手 ' + gross + ' 金币'
-            : me.hasValetVoucher ? '，免单券抵扣代驾费，到手 ' + gross + ' 金币'
-              : '，费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币')
+          (useValetVip ? '，🎩 金牌券半价（4%，不扣常规次数），费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币'
+            : isSp02FreeUse ? '，🛡️ 装甲车免费回库（不扣常规次数），到手 ' + gross + ' 金币'
+              : me.hasValetVoucher ? '，免单券抵扣代驾费，到手 ' + gross + ' 金币'
+                : '，费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币')
         : '';
       const rates = incomeCurveRates(car.model.inc8h || car.model.maxIncome, boost, car.model.style);
       const est8h = rates.total.toLocaleString('zh-CN');
@@ -639,16 +662,18 @@ export function createParkingUi({
       if (!car || !slot) return;
       const chosenHours = Number(valet.value) || undefined;
       const chosenMode: ValetMode | undefined = chosenHours ? (valetModeEl?.value === 'return' ? 'return' : 'relocate') : undefined;
+      const vipEl = document.getElementById('use-valet-vip') as HTMLInputElement | null;
+      const useValetVip = Boolean(chosenHours && chosenMode === 'return' && vipEl?.checked);
       if (car.status === 'PARKED') {
         // 挪车：二次确认后再原子地「结算旧位 + 停入新位」
         const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
-        openMoveConfirm(car, slot, message, chosenHours, chosenMode);
+        openMoveConfirm(car, slot, message, chosenHours, chosenMode, useValetVip);
         return;
       }
       button.disabled = true;
       try {
         const message = slot.ownerId === me.id ? '' : ($<HTMLInputElement>('#park-msg')?.value || '');
-        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message, valetHours: chosenHours, valetMode: chosenMode } });
+        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, message, valetHours: chosenHours, valetMode: chosenMode, useValetVip } });
         toast(d.valetAt ? '停车成功，代驾 ' + valetTime(d.valetAt) + (chosenMode === 'relocate' ? ' 自动挪车续停' : ' 回库') : d.self ? '已停入自家车位'
           : d.isPublic ? '已停入市政公共车场（' + PUBLIC_SLOT_MULTIPLIER + '× 收益 · 无贴条 · 满 3h 可被举报）'
             : (d.isHotspot && d.isPrime) ? '已停入黄金商圈 1 号旺位（' + slotMultiplier(true, true).toFixed(2) + '×）'
@@ -667,7 +692,7 @@ export function createParkingUi({
 
   // 挪车二次确认：展示从哪挪到哪、自动结算的挂账收益与驶离冷却提示；
   // 「再想想」带原选中项回到选车弹窗，确认后调 /api/park（带 moveFrom）原子完成挪车。
-  function openMoveConfirm(car: GameCar, slot: GameSlot, message: string, valetHours?: number, valetMode?: ValetMode) {
+  function openMoveConfirm(car: GameCar, slot: GameSlot, message: string, valetHours?: number, valetMode?: ValetMode, useValetVip = false) {
     const { me, slots } = view();
     if (!me) return;
     const fromSlot = slots.find(s => s.id === car.parkedSlotId);
@@ -689,7 +714,7 @@ export function createParkingUi({
     btn.onclick = async () => {
       btn.disabled = true;
       try {
-        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, moveFrom: car.parkingId, message, valetHours, valetMode } });
+        const d = await api('/api/park', { method: 'POST', body: { carId: car.id, slotId: slot.id, moveFrom: car.parkingId, message, valetHours, valetMode, useValetVip } });
         const currentMe = view().me;
         if (d.income > 0 && currentMe) {
           currentMe.coins += d.income;
@@ -823,11 +848,13 @@ export function createParkingUi({
 
     if (car.valetAt) {
       const vMode: ValetMode = car.valetMode === 'relocate' ? 'relocate' : 'return';
-      const vRate = vMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE;
+      const vBaseRate = vMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE;
+      const vDiscount = car.valetDiscount || 0;
+      const vRate = vDiscount ? Math.round(vBaseRate * (100 - vDiscount) / 100) : vBaseRate;
       const vAction = vMode === 'relocate' ? '续停' : '回库';
       facts.push(['⏰', valetClock(car.valetAt) + ' ' + vAction + ' · ' + (car.valetFree
         ? '**免代驾费**'
-        : '扣 **' + vRate + '%** 约 **' + money(valetFee(car.accruedCoin, vMode)) + '**')]);
+        : (vDiscount ? '金牌券扣 **' : '扣 **') + vRate + '%** 约 **' + money(valetFee(car.accruedCoin, vMode, vDiscount)) + '**')]);
     }
     const tempBadgeEl = document.getElementById('vehicle-detail-temp-badge');
     if (tempBadgeEl) tempBadgeEl.innerHTML = tempCarBadge(car, now);
@@ -933,7 +960,16 @@ export function createParkingUi({
       lines.push('被甩尾 ' + pct(q.driftRate) + '：双方都不扣钱，你 15 分钟不能再举报');
     }
     if (q.failureRate > 0) {
-      lines.push('普通失败 ' + pct(q.failureRate) + '：你付 ' + money(q.failureFine) + '，车主拿一半，冷却 25 分钟');
+      const cdMin = q.failCooldownMinutes || 30;
+      const tierText = !q.isBigFish && (q.failTier || 1) > 1
+        ? `（今日第 ${q.failTier} 档 ${q.failMultiplier}× 加罚）`
+        : '';
+      const creditText = !q.isBigFish && (q.failCreditPenaltyRate || 0) > 0
+        ? `，并扣当日分红贡献 ${pct(q.failCreditPenaltyRate)}`
+        : '';
+      const comp = Math.floor((q.baseFailureFine || q.failureFine) / 2);
+      lines.push('普通失败 ' + pct(q.failureRate) + tierText + '：你付 ' + money(q.failureFine) +
+        '（车主拿 ' + money(comp) + '），冷却 ' + cdMin + ' 分钟' + creditText);
     }
     if (q.nightMultiplier < 1) {
       lines.push('夜间：路人罚金只按 ' + pct(q.nightMultiplier) + ' 计算');
@@ -1104,15 +1140,21 @@ export function createParkingUi({
           itemBar = '<div class="detail-item-bar"><span class="badge self">👑 已潜伏激活「你知道我爸是谁吗」</span><small>首次被贴/举报自动免罚并开启金牌护盾安全停满 8h</small></div>';
         } else if (car.myEffect?.type === 'INSURE') {
           itemBar = '<div class="detail-item-bar"><span class="badge idle">🧾 已投保「防破防违停险」</span><small>6h 前免疫路人免费举报；被贴/举报罚单直接减免 60%</small></div>';
+        } else if (car.myEffect?.type === 'DRIFT_CHARM') {
+          itemBar = '<div class="detail-item-bar"><span class="badge self">🛞 已暗挂「排水渠甩尾符」</span><small>遭遇路人免费举报 100% 触发一次甩尾闪避 + 30 分钟免疫（不防贴条与随手拍）</small></div>';
         } else {
           const btns = [];
           const ins = shopItem('insure');
           const shd = shopItem('shield');
+          const charm = shopItem('drift_charm');
           if (ins && ins.qty > 0 && parkedMs <= 60 * 60 * 1000) {
             btns.push('<button type="button" class="btn" id="use-insure-btn">🧾 投保违停险 (余' + ins.qty + ')</button>');
           }
-          if (shd && shd.qty > 0 && parkedMs <= 30 * 60 * 1000) {
+          if (shd && shd.qty > 0 && parkedMs <= 60 * 60 * 1000) {
             btns.push('<button type="button" class="btn primary" id="use-shield-btn">👑 激活「你知道我爸是谁吗」</button>');
+          }
+          if (charm && charm.qty > 0 && parkedMs <= 60 * 60 * 1000 && car.model.id !== 'sp01') {
+            btns.push('<button type="button" class="btn" id="use-drift-charm-btn">🛞 挂排水渠甩尾符 (余' + charm.qty + ')</button>');
           }
           if (btns.length) itemBar = '<div class="detail-item-bar">' + btns.join('') + '</div>';
         }
@@ -1141,12 +1183,27 @@ export function createParkingUi({
       const quote = car.ticketPenalty?.report;
       if (!quote) { scheduleRefresh(true); return; }
       const repCdLeftMin = Math.max(0, Math.ceil((view().reportCooldownUntil - now) / MINUTE_MS));
+      const coffeeActive = Boolean(view().reportCoffeeActive || view().shopState.reportCoffeeActive);
+      const coffeeItem = shopItem('report_coffee');
+      const waiverItem = shopItem('report_waiver');
       const bounty = car.ticketPenalty?.bounty;
+      const barParts: string[] = [];
       if (bounty && car.ticketPenalty) {
-        itemBar = '<div class="detail-item-bar"><span id="bounty-description" data-price="' + bounty.paidPrice + '">' +
+        barParts.push('<div class="detail-item-bar"><span id="bounty-description" data-price="' + bounty.paidPrice + '">' +
           bountyDescription(car.ticketPenalty) + '</span>' +
-          '<button type="button" class="btn primary" id="use-bounty-btn">确认消耗一张随手拍</button></div>';
+          '<button type="button" class="btn primary" id="use-bounty-btn">确认消耗一张随手拍</button></div>');
       }
+      if (coffeeActive && !quote.isBigFish && quote.reportable) {
+        barParts.push('<div class="detail-item-bar"><span class="badge self">☕ 提神冰美式生效中</span><small>本次免费早举报成功率 +10%（上限 85%）</small></div>');
+      } else if (repCdLeftMin > 0 && coffeeItem && coffeeItem.qty > 0 && !coffeeActive) {
+        barParts.push('<div class="detail-item-bar"><span>☕ 免费举报冷却中，喝杯冰美式立刻清零冷却 + 下次早报 +10%</span>' +
+          '<button type="button" class="btn" id="use-coffee-inline">☕ 喝提神冰美式 (余' + coffeeItem.qty + ')</button></div>');
+      }
+      if (!quote.isBigFish && quote.reportable && waiverItem && waiverItem.qty > 0) {
+        barParts.push('<label class="item-check-row"><input type="checkbox" id="use-report-waiver"><span><b>🪪 使用「执法免责券」</b>（余 ' +
+          waiverItem.qty + '）· 若本次早举报失败，免除罚款、不升翻车梯度、冷却减半（15 分钟）</span></label>');
+      }
+      itemBar = barParts.join('');
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +
         '<p id="report-description" data-stage="' + quote.stage + ':' + quote.reportable + ':false">' + reportDescription(quote, car.hiddenUntil, car.driftUntil) + '</p>' +
         (quote.reportable ? '<button class="dialog-action danger" id="report-confirm"' + (repCdLeftMin > 0 ? ' disabled' : '') + '>' +
@@ -1200,6 +1257,29 @@ export function createParkingUi({
       } catch (err) { useShieldBtn.disabled = false; actionFailed(err); }
     };
 
+    const useDriftCharmBtn = $<HTMLButtonElement>('#use-drift-charm-btn');
+    if (useDriftCharmBtn) useDriftCharmBtn.onclick = async () => {
+      useDriftCharmBtn.disabled = true;
+      try {
+        await api('/api/items/use', { method: 'POST', body: { parkingId, itemId: 'drift_charm', targetId: car.id } });
+        closeModal();
+        toast('🛞「排水渠甩尾符」已暗挂！遭遇路人免费举报将 100% 甩尾免疫 30 分钟');
+        await loadAll();
+      } catch (err) { useDriftCharmBtn.disabled = false; actionFailed(err); }
+    };
+
+    const useCoffeeInline = $<HTMLButtonElement>('#use-coffee-inline');
+    if (useCoffeeInline) useCoffeeInline.onclick = async () => {
+      useCoffeeInline.disabled = true;
+      try {
+        await api('/api/items/use', { method: 'POST', body: { itemId: 'report_coffee' } });
+        toast('☕ 提神冰美式生效！冷却已清零，本次早报成功率 +10%');
+        await loadAll();
+        const freshSlot = view().slots.find(s => s.id === slot.id);
+        if (freshSlot?.car) openVehicleDetails(freshSlot);
+      } catch (err) { useCoffeeInline.disabled = false; actionFailed(err); }
+    };
+
     const useBountyBtn = $<HTMLButtonElement>('#use-bounty-btn');
     if (useBountyBtn) useBountyBtn.onclick = async () => {
       useBountyBtn.disabled = true;
@@ -1224,10 +1304,14 @@ export function createParkingUi({
     if (reportBtn) reportBtn.onclick = async () => {
       reportBtn.disabled = true;
       try {
-        const d = await api('/api/report', { method: 'POST', body: { reportStage: car.ticketPenalty?.report.stage, parkingId, slotId: slot.id, carId: car.id } });
+        const waiverEl = document.getElementById('use-report-waiver') as HTMLInputElement | null;
+        const useWaiver = Boolean(waiverEl?.checked);
+        const d = await api('/api/report', { method: 'POST', body: { reportStage: car.ticketPenalty?.report.stage, parkingId, slotId: slot.id, carId: car.id, useWaiver } });
         if (d.drifted) {
           closeModal();
-          toast('对方甩尾，本次无收支，免费举报冷却 15 分钟，车辆免疫免费举报 60 分钟。');
+          toast(d.driftCharmTriggered
+            ? '🛞 对方触发「排水渠甩尾符」神龙摆尾逃脱！本次无收支，你冷却 15 分钟，对方免疫免费举报 30 分钟。'
+            : '对方甩尾，本次无收支，免费举报冷却 15 分钟，车辆免疫免费举报 60 分钟。');
           scheduleRefresh();
         } else if (d.failed) {
           closeModal();
