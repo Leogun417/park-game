@@ -37,7 +37,28 @@ export const REPORT_REWARD_RATE_8H = 0.45;
 export const REPORT_BIG_FISH_BONUS_START = 1.20;
 export const REPORT_BIG_FISH_BONUS_MAX = 1.65;
 export const REPORT_COOLDOWN_MINUTES = 30;
-export const REPORT_FAIL_COOLDOWN_MINUTES = 25;
+export const REPORT_FAIL_COOLDOWN_MINUTES = 30;
+
+export interface ReportFailTier {
+  readonly tier: number;
+  readonly fineMultiplier: number;
+  readonly cooldownMinutes: number;
+  readonly creditPenaltyRate: number;
+}
+
+/** 早举报普通失败当日梯度惩罚（每日 00:00 重置；大肥鱼夜间失败固定按第 1 档处理） */
+export const REPORT_FAIL_TIERS: readonly ReportFailTier[] = [
+  { tier: 1, fineMultiplier: 1.0, cooldownMinutes: 30, creditPenaltyRate: 0 },
+  { tier: 2, fineMultiplier: 1.8, cooldownMinutes: 50, creditPenaltyRate: 0.15 },
+  { tier: 3, fineMultiplier: 2.8, cooldownMinutes: 80, creditPenaltyRate: 0.30 },
+  { tier: 4, fineMultiplier: 4.0, cooldownMinutes: 120, creditPenaltyRate: 0.50 }
+] as const;
+
+export function reportFailTierFor(dailyEarlyFailCount = 0, isBigFish = false): ReportFailTier {
+  if (isBigFish) return REPORT_FAIL_TIERS[0];
+  const idx = Math.min(REPORT_FAIL_TIERS.length - 1, Math.max(0, Math.floor(dailyEarlyFailCount)));
+  return REPORT_FAIL_TIERS[idx];
+}
 export const BOUNTY_MIN_MINUTES = 180;
 export const BOUNTY_INFORMANT_RATE = 0.50; // 大肥鱼
 export const BOUNTY_EARLY_RATE = 0.35;
@@ -180,6 +201,8 @@ interface EnforcementParams {
   driftCount?: number;
   mods?: SpecialEnforcementMods;
   reporterIndex?: number;
+  /** 举报人当日已发生的早举报普通失败次数（默认 0，对应第 1 档） */
+  dailyEarlyFailCount?: number;
   bountyPrice?: number;
   insured?: boolean; income?: number; isPrime?: boolean;
   /** 轻量护航减伤（仅对路人举报正常罚金生效，取优不与保险/技能叠乘） */
@@ -269,10 +292,17 @@ export function enforcementQuote(params: EnforcementParams) {
     : Math.max(0, Math.min(quote.successRate, 1 - nightFailure - driftRate));
   const failureRate = !reportable ? 0 : quote.isBigFish ? nightFailure : Math.max(0, 1 - successRate - driftRate);
   const escortApplied = escortTakesEffect(params);
+  const baseFailureFine = failureRate > 0 && params.reporterIndex
+    ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0;
+  const failTier = reportFailTierFor(params.dailyEarlyFailCount ?? 0, quote.isBigFish);
+  const failureFine = baseFailureFine > 0 ? Math.round(baseFailureFine * failTier.fineMultiplier) : 0;
   const report = {
     ...quote, fine, immune, escortApplied, successRate, failureRate, driftRate, nightMultiplier,
-    failureFine: failureRate > 0 && params.reporterIndex
-      ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0,
+    baseFailureFine, failureFine,
+    failTier: failTier.tier,
+    failMultiplier: failTier.fineMultiplier,
+    failCooldownMinutes: failTier.cooldownMinutes,
+    failCreditPenaltyRate: failTier.creditPenaltyRate,
     estimatedDividendDelta: 0, reportable,
     ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
       Math.round(quote.creditMultiplier * denominator), denominator)

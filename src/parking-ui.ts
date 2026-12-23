@@ -941,7 +941,16 @@ export function createParkingUi({
       lines.push('被甩尾 ' + pct(q.driftRate) + '：双方都不扣钱，你 15 分钟不能再举报');
     }
     if (q.failureRate > 0) {
-      lines.push('普通失败 ' + pct(q.failureRate) + '：你付 ' + money(q.failureFine) + '，车主拿一半，冷却 25 分钟');
+      const cdMin = q.failCooldownMinutes || 30;
+      const tierText = !q.isBigFish && (q.failTier || 1) > 1
+        ? `（今日第 ${q.failTier} 档 ${q.failMultiplier}× 加罚）`
+        : '';
+      const creditText = !q.isBigFish && (q.failCreditPenaltyRate || 0) > 0
+        ? `，并扣当日分红贡献 ${pct(q.failCreditPenaltyRate)}`
+        : '';
+      const comp = Math.floor((q.baseFailureFine || q.failureFine) / 2);
+      lines.push('普通失败 ' + pct(q.failureRate) + tierText + '：你付 ' + money(q.failureFine) +
+        '（车主拿 ' + money(comp) + '），冷却 ' + cdMin + ' 分钟' + creditText);
     }
     if (q.nightMultiplier < 1) {
       lines.push('夜间：路人罚金只按 ' + pct(q.nightMultiplier) + ' 计算');

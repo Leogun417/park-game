@@ -271,7 +271,7 @@ export interface ApiResponses {
   '/api/admin/events/toggle': { eventId: string; enabled: boolean; disabled: string[] };
   '/api/me': {
     player: GamePlayer;
-    topRival: (ParkOwner & { count: number; totalFine: number }) | null;
+    topRival: (ParkOwner & { count: number; ticketCount?: number; reportCount?: number; totalFine: number }) | null;
     activeEvent?: ActiveEventPayload | null;
     friendlyLot?: { dayKey: string; eligibleCount: number; rewardCoins: number; claimed: boolean; claimable: boolean } | null;
   };
@@ -334,9 +334,15 @@ export interface ApiResponses {
     driftUntil?: number;
     drifted?: boolean;
     failed?: boolean;
+    baseFailureFine?: number;
     failureFine?: number;
     compensation?: number;
     poolDeposit?: number;
+    failTier?: number;
+    failMultiplier?: number;
+    failCooldownMinutes?: number;
+    creditPenalty?: number;
+    dailyEarlyFailCount?: number;
     hiddenUntil?: number;
     message?: string;
     successRate?: number;

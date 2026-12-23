@@ -1,6 +1,8 @@
 import { EXIT_LOT_COOLDOWN_MS, FEED_MAX_ROWS, HISTORY_MAX_ROWS } from './rules';
 import type { CarRow, GameServices, SlotRow } from './service-types';
 
+export type MunicipalSourceType = 'TICKET_TAX' | 'REPORT_TAX' | 'BOUNTY_TAX' | 'REPORT_FAIL_PENALTY';
+
 export function createParkingRecords({ db, uid }: Pick<GameServices, 'db' | 'uid'>) {
   function trimHistory(table: string, maxRows: number) {
     db.run(`DELETE FROM ${table} WHERE rowid <=
@@ -38,5 +40,22 @@ export function createParkingRecords({ db, uid }: Pick<GameServices, 'db' | 'uid
     if (!skipTrim) trimHistory('parking_history', HISTORY_MAX_ROWS);
   }
 
-  return { trimHistory, pushLedger, pushFeed, recordExitCooldown, recordParkingHistory };
+  function recordMunicipalIncome(
+    sourceType: MunicipalSourceType,
+    amount: number,
+    actorId: string | null,
+    refId: string | null,
+    time: number,
+    note = ''
+  ) {
+    const val = Math.floor(amount || 0);
+    if (val <= 0) return;
+    db.run(
+      `INSERT INTO municipal_treasury (id, sourceType, amount, actorId, refId, note, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      uid('mt'), sourceType, val, actorId || null, refId || null, note, time
+    );
+  }
+
+  return { trimHistory, pushLedger, pushFeed, recordExitCooldown, recordParkingHistory, recordMunicipalIncome };
 }

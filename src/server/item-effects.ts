@@ -1,4 +1,5 @@
 import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
+import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
@@ -9,7 +10,7 @@ export function createItemEffects(services: Pick<GameServices,
   | 'INSURE_MAX_AGE_MS' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS'
   | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'VALET_VOUCHER_TTL_MS' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
-  | 'readBody' | 'recordExitCooldown' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
+  | 'readBody' | 'recordExitCooldown' | 'recordMunicipalIncome' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
   | 'purgeExpiredCars' | 'settleToWallet' | 'trimHistory' | 'uid'
 > & { syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown }) {
   const {
@@ -19,7 +20,7 @@ export function createItemEffects(services: Pick<GameServices,
     INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS,
     SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, VALET_VOUCHER_TTL_MS, db, fail, fleetEconomyIndex,
     itemPriceForPlayer, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
-    recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, trimHistory, uid
+    recordMunicipalIncome, recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, trimHistory, uid
   } = services;
 
   function hasActiveEscort(playerId: string, time: number): boolean {
@@ -244,6 +245,10 @@ export function createItemEffects(services: Pick<GameServices,
         db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
         db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           uid('rb'), player.id, car.playerId, slot.playerId, slot.id, time, poolBasis, poolCredit, amount);
+        const municipalTax = Math.max(0, amount - informantFee - poolCoins(poolBasis));
+        if (municipalTax > 0) {
+          recordMunicipalIncome('BOUNTY_TAX', municipalTax, player.id, car.id, time, '随手拍市政留存');
+        }
         const escortTriggered = maybeTriggerEscort(car.playerId, time);
         trimHistory('ledger', LEDGER_MAX_ROWS);
         return { shielded: false as const, fine: amount, paidPrice: paidRef, feeCap: bounty.feeCap, informantFee, poolBasis, poolCredit, insured, escortApplied, escortTriggered, income, isBigFish };

@@ -113,25 +113,39 @@ export function createParkingViews(services: Pick<GameServices,
   }
 
   function getTopRival(playerId: string) {
-    const row = db.get(`SELECT counterpartyNickname AS username, count(*) AS count, sum(-amount) AS totalFine
-      FROM ledger
-      WHERE playerId = ? AND type = 'TICKET_FINE' AND amount < 0 AND counterpartyNickname IS NOT NULL
-      GROUP BY counterpartyNickname
-      ORDER BY totalFine DESC, count DESC LIMIT 1`, playerId);
+    const row = db.get<{ username: string; count: number; ticketCount: number; reportCount: number; totalFine: number }>(
+      `SELECT counterpartyNickname AS username,
+        count(*) AS count,
+        sum(CASE WHEN type = 'TICKET_FINE' THEN 1 ELSE 0 END) AS ticketCount,
+        sum(CASE WHEN type = 'REPORT_FINE' THEN 1 ELSE 0 END) AS reportCount,
+        sum(-amount) AS totalFine
+       FROM ledger
+       WHERE playerId = ? AND type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0 AND counterpartyNickname IS NOT NULL
+       GROUP BY counterpartyNickname
+       ORDER BY totalFine DESC, count DESC LIMIT 1`,
+      playerId
+    );
     if (!row) return null;
     const rival = db.get("SELECT id, username, parkName FROM players WHERE username = ? AND status = 'active'", row.username);
     if (!rival) return null;
     return {
       id: rival.id, username: rival.username, parkName: rival.parkName || '',
       displayParkName: displayParkName(rival.username, rival.parkName),
-      count: row.count, totalFine: row.totalFine
+      count: row.count, ticketCount: row.ticketCount || 0, reportCount: row.reportCount || 0,
+      totalFine: row.totalFine
     };
   }
 
   function allSlots(viewerId: string | null = null, hotspotSet: ReadonlySet<string> | null = null) {
     const time = Date.now();
-    const reporterIndex = viewerId ? services.fleetEconomyIndex(viewerId,
-      db.get('SELECT maxActiveCars FROM players WHERE id = ?', viewerId)?.maxActiveCars || 2) : undefined;
+    const viewerRow = viewerId
+      ? db.get<{ maxActiveCars: number; reportFailDay: string; reportFailCount: number }>(
+        'SELECT maxActiveCars, reportFailDay, reportFailCount FROM players WHERE id = ?', viewerId
+      )
+      : undefined;
+    const reporterIndex = viewerId ? services.fleetEconomyIndex(viewerId, viewerRow?.maxActiveCars || 2) : undefined;
+    const todayKey = localDayKey(time);
+    const dailyEarlyFailCount = viewerRow && viewerRow.reportFailDay === todayKey ? (viewerRow.reportFailCount || 0) : 0;
     const bountyPrice = viewerId ? db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
       WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, viewerId)?.price : undefined;
     const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
@@ -194,7 +208,7 @@ export function createParkingViews(services: Pick<GameServices,
           const mods = specialModsForCar(car.modelId, stink);
           car.ticketPenalty = enforcementQuote({
             bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
-            ...modelOf(car), reporterIndex, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
+            ...modelOf(car), reporterIndex, dailyEarlyFailCount, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
             lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
             insured: isInsured, escortDiscount: services.hasActiveEscort(car.playerId, time),
             isPrime: isPublic || slot.index === PRIME_SLOT_INDEX
