@@ -40,7 +40,7 @@ export function createAccountUi({
     state.marketSubTab = 'cars';
     state.marketFilter = 'all';
     state.friendsFilter = 'vacancy';
-    state.homeNoteTab = 'messages';
+    state.homeNoteTab = 'feed';
     state.rankTab = 'asset';
     state.ledgerTab = 'ledger';
     state.feed = [];

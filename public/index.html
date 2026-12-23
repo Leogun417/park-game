@@ -265,17 +265,20 @@
           <div class="lot-side-card hidden" id="my-cars-card" aria-hidden="true"></div>
           <div class="lot-side-card" id="lot-messages">
             <div class="side-card-tabs" role="tablist" aria-label="车场记录">
-              <button type="button" class="sub-tab active" data-home-note="messages" role="tab" aria-selected="true">最近留言</button>
+              <button type="button" class="sub-tab active" data-home-note="feed" role="tab" aria-selected="true">朋友圈</button>
+              <button type="button" class="sub-tab" data-home-note="messages" role="tab" aria-selected="false">最近留言</button>
               <button type="button" class="sub-tab" data-home-note="history" role="tab" aria-selected="false">来访记录</button>
             </div>
-            <div id="home-messages"></div>
+            <div id="home-messages" class="hidden"></div>
             <div id="home-history" class="hidden"></div>
-          </div>
-          <div class="lot-side-card" id="lot-feed-card">
-            <div id="rival-banner" class="rival-banner hidden"></div>
-            <!-- feed-card-title：弹窗面板里与面板标题重复，由样式在弹层内隐藏（PC 侧栏不受影响） -->
-            <h2 class="feed-card-title">朋友圈动态</h2>
-            <div id="home-feed"></div>
+            <!-- 朋友圈动态并入本卡第三页签：本元素同时是移动端 HUD「动态」钮的弹层数据源
+                 （renderSheetBody 克隆 innerHTML，嵌套不影响）；样式上不产生卡片盒（display:contents） -->
+            <div class="lot-side-card" id="lot-feed-card">
+              <div id="rival-banner" class="rival-banner hidden"></div>
+              <!-- feed-card-title：弹窗面板里与面板标题重复，由样式在弹层内隐藏；PC 合并卡里页签已标名，同样隐藏 -->
+              <h2 class="feed-card-title">朋友圈动态</h2>
+              <div id="home-feed"></div>
+            </div>
           </div>
         </aside>
       </div>

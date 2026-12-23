@@ -65,6 +65,26 @@ export function formatTempRemaining(expiresAt: number, now = Date.now()): string
   return totalMin + 'm';
 }
 
+/** 驶离冷却剩余秒数：lotCooldowns[hostId] 为冷却截止时间戳，未在冷却中返回 0。 */
+export function lotCooldownLeft(lotCooldowns: Record<string, number>, ownerId: string, now = Date.now()): number {
+  const until = lotCooldowns[ownerId];
+  if (!until) return 0;
+  const left = Math.ceil((until - now) / 1000);
+  return left > 0 ? left : 0;
+}
+
+/** 冷却剩余秒数 → 中文时长（如 "4分12秒" / "45秒"）。 */
+export function fmtCooldownSec(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? m + '分' + (s ? s + '秒' : '') : s + '秒';
+}
+
+/** 冷却剩余秒数 → 窄空间短格式（车位格用："5分" / "45秒"，分钟向上取整）。 */
+export function fmtCooldownShort(sec: number): string {
+  return sec >= 60 ? Math.ceil(sec / 60) + '分' : sec + '秒';
+}
+
 interface ClickAction {
   selector: string;
   run(control: HTMLButtonElement): void | Promise<void>;

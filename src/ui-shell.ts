@@ -356,9 +356,11 @@ function applyTab(name: string) {
     onTabChange?.(name);
   }
 
-  function openModal(title: string, content: string) {
+  function openModal(title: string, content: string, opts?: { wide?: boolean }) {
     state.modalCloseHook = null;
     const modal = $<HTMLDialogElement>('#modal-box');
+    // 宽幅变体（PC）：车型图鉴等大列表用；移动端宽度由移动层收窄，不受此 class 影响（样式见 style.css #modal-box.modal-wide）
+    modal.classList.toggle('modal-wide', !!opts?.wide);
     // 内容区包进 .modal-scroll：弹窗框架与标题固定不动，只有列表/表单区滚动（样式见 style.css 弹窗滚动收敛）
     $('#modal-content').innerHTML = '<header class="parking-dialog-header"><h2 id="modal-title">' + esc(title) +
       '</h2><button type="button" class="dialog-close" aria-label="关闭" id="modal-cancel"><span class="pc-only">×</span><svg class="icon m-only"><use href="#i-x"/></svg></button></header>' +
@@ -374,6 +376,7 @@ function applyTab(name: string) {
     const hook = state.modalCloseHook;
     state.modalCloseHook = null;
     $<HTMLDialogElement>('#modal-box').close();
+    $<HTMLDialogElement>('#modal-box').classList.remove('modal-wide');
     $('#modal-content').replaceChildren();
     if (hook) hook();
     // 弹窗关闭常伴随已读状态变化（公告/简报已看），顺手刷新顶栏提醒点

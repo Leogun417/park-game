@@ -31,6 +31,16 @@ export function beijingWeekStartMs(time: number) {
   return Date.UTC(year, month, day - offset) - BEIJING_OFFSET_MS;
 }
 
+export function beijingMonthStartMs(time: number) {
+  const { year, month } = beijingDateParts(time);
+  return Date.UTC(year, month, 1) - BEIJING_OFFSET_MS;
+}
+
+export function beijingYearStartMs(time: number) {
+  const { year } = beijingDateParts(time);
+  return Date.UTC(year, 0, 1) - BEIJING_OFFSET_MS;
+}
+
 export function localWeekKey(time: number) {
   return localDayKey(beijingWeekStartMs(time));
 }

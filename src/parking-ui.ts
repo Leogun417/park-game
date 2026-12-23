@@ -1,6 +1,6 @@
 import { VALET_HOURS, VALET_LIMIT, VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetClock, valetTime, valetFee, type ValetMode } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
-import { isMobileUi } from './ui-dom.js';
+import { fmtCooldownSec, isMobileUi, lotCooldownLeft } from './ui-dom.js';
 import { sortOwnedCars, tempCarBadge, type CarModel } from './garage.js';
 import { dispatchMissionById } from './shared/dispatch.js';
 import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags, SPECIAL_MODEL_MAP, specialModsForCar } from './shared/special-cars.js';
@@ -29,7 +29,7 @@ interface ParkingUiOptions {
   };
   api: ReturnType<typeof createGameApi>['request'];
   sync: Pick<ReturnType<typeof createGameSync>, 'lotRevision' | 'invalidateLots' | 'loadAll' | 'scheduleRefresh'>;
-  openModal(title: string, content: string): void;
+  openModal(title: string, content: string, opts?: { wide?: boolean }): void;
   closeModal(): void;
   updateHeader(): void;
   showMovement(event: MovementEvent<CarModel>): void;
@@ -178,6 +178,7 @@ export function createParkingUi({
           btnHtml + '</div>';
       }
       const stateText = parked ? '停在 ' + esc(c.parkedAtOwner) + ' · ' + ((c.slotIndex ?? 0) + 1) + ' 号位' : '待出发';
+      const parkedMs = parked && c.parkedAt ? Math.max(0, nowForMine - c.parkedAt) : 0;
       const temptChip = tip
         ? (tip.urgent
           ? '<span class="lot-car-tempt is-urgent">🚨 已满 8h · 建议回库</span>'
@@ -198,7 +199,8 @@ export function createParkingUi({
       return '<div class="lot-car">' + carImg(c.model, 'lot-car-art', true) +
         '<div class="lot-car-text"><b>' + esc(c.model.name) + tempCarBadge(c) +
         (full && !tip ? ' <span class="badge warn">已满载·快回库</span>' : '') + '</b><small>' + stateText + '</small>' +
-        '<span class="lot-car-income">收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
+        '<span class="lot-car-income">' + (parked ? '已停 ' + (parkedMs / 3600000).toFixed(1) + 'h · ' : '') +
+        '收益 ' + c.accruedCoin.toLocaleString('zh-CN') + ' 金币</span>' +
         (c.driftUntil && c.driftUntil > nowForMine ? '<small>甩尾免疫剩余 ' + fmtDuration(c.driftUntil - nowForMine) + '</small>' : '') +
         (c.hiddenUntil && c.hiddenUntil > nowForMine ? '<small>隐匿剩余 ' + fmtDuration(c.hiddenUntil - nowForMine) + '</small>' : '') +
         (c.valetAt ? '<small>⏰ 代驾 ' + valetClock(c.valetAt) + ' ' + (c.valetMode === 'relocate' ? '续停' : '回库') + ' · ' +
@@ -387,11 +389,7 @@ export function createParkingUi({
   }
 
   function lotCooldownSeconds(ownerId: string) {
-    const { lotCooldowns } = view();
-    const until = lotCooldowns[ownerId];
-    if (!until) return 0;
-    const left = until - Date.now();
-    return left > 0 ? Math.ceil(left / 1000) : 0;
+    return lotCooldownLeft(view().lotCooldowns, ownerId);
   }
 
   function cooldownSeconds(car: GameCar | undefined, slot: GameSlot) {
@@ -401,12 +399,6 @@ export function createParkingUi({
     if (!car || car.lastSlotId !== slot.id || !car.lastParkAt) return 0;
     const left = 60000 - (Date.now() - car.lastParkAt);
     return left > 0 ? Math.ceil(left / 1000) : 0;
-  }
-
-  function fmtCooldownSec(sec: number) {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return m > 0 ? (m + '分' + (s ? s + '秒' : '')) : (s + '秒');
   }
 
   const PARK_PHRASES = ['顺路借停一会~', '求不贴条，马上开走', '给你院子加点人气'];
@@ -1296,12 +1288,16 @@ export function createParkingUi({
   }
 
   function selectSceneSlot(slotId: string) {
-    const { slots } = view();
+    const { slots, me } = view();
     const slot = slots.find(s => s.id === slotId);
     if (!slot) return;
     if (slot.car) openVehicleDetails(slot);
     else if (slot.isDraining) toast('该公共车场正在缩容撤场，暂不接受新停入，请选择其他车位', true);
-    else if (slot.cone && (slot.cone.mode !== 'welcome' || slot.ownerId === view().me?.id)) openConeModal(slot);
+    else if (slot.cone && (slot.cone.mode !== 'welcome' || slot.ownerId === me?.id)) openConeModal(slot);
+    // 驶离冷却未过：整场不可新停，直接提示剩余时间，不再点进选车弹窗白走一趟
+    else if (slot.ownerId !== me?.id && lotCooldownSeconds(slot.ownerId) > 0) {
+      toast('刚从该停车场驶离，冷却中还剩 ' + fmtCooldownSec(lotCooldownSeconds(slot.ownerId)) + '，先去别家或稍后再来', true);
+    }
     else openParkModal(null, slotId);
   }
 

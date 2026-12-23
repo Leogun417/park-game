@@ -9,6 +9,8 @@ interface CarMarketData {
   models: readonly CarModel[];
   specialModels?: readonly CarModel[];
   cars: readonly OwnedCar[];
+  /** 玩家点亮过的车型（历史购买记录 + 当前持有永久车），用于「购买过」角标 */
+  unlockedModelIds?: readonly string[];
   coins: number;
   filter: MarketFilter;
   maxPerModel: number;
@@ -16,12 +18,17 @@ interface CarMarketData {
   modelStyleBadge: (model: CarModel) => string;
 }
 
+/** 「购买过」小徽标：跟在车名后，不遮挡车辆图；特殊限定车靠掉落/赠送获取，不标购买 */
+const boughtBadge = '<span class="car-bought-badge">✓ 购买过</span>';
+
 export function renderMarketCars({
-  models, specialModels = [], cars, coins, filter, maxPerModel, sellRefundRate, modelStyleBadge
+  models, specialModels = [], cars, unlockedModelIds = [], coins, filter, maxPerModel, sellRefundRate, modelStyleBadge
 }: CarMarketData): { count: number; cards: string } {
   const cards: string[] = [];
+  const unlockedSet = new Set(unlockedModelIds);
   for (const m of models) {
     const owned = cars.filter(c => c.modelId === m.id).length;
+    const purchased = unlockedSet.has(m.id);
     const limit = owned >= maxPerModel;
     const shortfall = Math.max(0, m.price - coins);
     const canBuy = !limit && shortfall === 0;
@@ -47,7 +54,8 @@ export function renderMarketCars({
         ' · 回收 ' + Math.floor(m.price * sellRefundRate).toLocaleString('zh-CN') + '</div>' +
         '<div class="sub">8h 罚金 <b>' + (m.fine8h || 0).toLocaleString('zh-CN') + '</b>（占收入 ' +
         Math.round(((m.fine8h || 0) / (inc8h || 1)) * 100) + '%）</div>' +
-        '<div class="actions"><span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +
+        '<div class="actions">' + (purchased ? boughtBadge : '') +
+        '<span class="badge">已拥有 ' + owned + '/' + maxPerModel + '</span>' +
         action + '</div></div>');
       continue;
     }
@@ -56,7 +64,8 @@ export function renderMarketCars({
       '<div class="car-market-top">' +
         carImg(m, 'car-thumb row-thumb') +
         '<div class="car-market-head">' +
-          '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' + modelStyleBadge(m) + '</div>' +
+          '<div class="title"><span class="car-name">' + esc(m.name) + '</span>' +
+          (purchased ? boughtBadge : '') + modelStyleBadge(m) + '</div>' +
           '<div class="car-market-price-row">' +
             '<b class="car-market-price">' + m.price.toLocaleString('zh-CN') + '</b>' +
             '<span class="badge">已有 ' + owned + '/' + maxPerModel + '</span>' +

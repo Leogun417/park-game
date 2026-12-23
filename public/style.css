@@ -248,6 +248,10 @@ td .btn { padding: 4px 9px; }
 }
 #modal-box::backdrop { background: #18282091; }
 #modal-content { padding: clamp(16px, 4vw, 24px); }
+/* 宽幅弹窗（仅 PC ≥701px）：车型图鉴等大列表用，6 列网格；移动端宽度由移动层收窄不受影响 */
+@media (min-width: 701px) {
+  #modal-box.modal-wide { width: min(980px, calc(100% - 28px)); }
+}
 .parking-dialog-header {
   display: flex;
   align-items: center;
@@ -1292,6 +1296,18 @@ td .btn { padding: 4px 9px; }
   color: #fff;
 }
 .car-market-card .actions { align-items: center; }
+/* 「购买过」小徽标：标题行内跟在车名后的绿色药丸，不遮挡车辆图（双端一层通用） */
+.car-bought-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1.5;
+  color: #1d7a46;
+  background: #eaf7f0;
+  border: 1px solid rgba(45, 145, 90, .35);
+}
 .market-unavailable { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .mute-btn { font-size: 16px; line-height: 1; padding: 2px 4px; }
 .tab-badge {
@@ -1326,6 +1342,7 @@ td .btn { padding: 4px 9px; }
 .bay-status.is-alert { background: var(--red); }
 .bay-status.is-warn { background: #d96b27; }
 .bay-status.is-safe { background: #3b7ddd; }
+.bay-status.is-cd { background: #7d7668; }
 .slot-tag {
   display: inline-block;
   margin-left: 4px;
@@ -1338,6 +1355,7 @@ td .btn { padding: 4px 9px; }
 .slot-tag.is-alert { background: #fdecea; color: var(--red); }
 .slot-tag.is-warn { background: #fff0e0; color: #b84c14; }
 .slot-tag.is-safe { background: #eef3ff; color: var(--blue); }
+.slot-tag.is-cd { background: #ecebe2; color: #6b6353; }
 .badge.style-S { background: #eaf7f0; color: var(--green); }
 .badge.style-B { background: #eef3ff; color: var(--blue); }
 .badge.style-A { background: #fdecea; color: var(--red); }
@@ -1400,6 +1418,42 @@ td .btn { padding: 4px 9px; }
 }
 .pokedex-claim-chip:hover { background: var(--brand-dark); }
 .pokedex-claim-chip:disabled { opacity: .5; cursor: not-allowed; }
+/* 车型图鉴弹窗（PC 层）：查看按钮 + 已解锁/未解锁车型网格（移动端 700px 内另有小尺寸覆盖版） */
+.pokedex-view-btn {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(206, 166, 86, .8);
+  background: linear-gradient(180deg, #fff8e4, #f4e3b8);
+  color: #6b4a2b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pokedex-view-btn:hover { filter: brightness(1.04); }
+.pokedex-summary { margin: 2px 0 12px; font-size: 13px; color: #6b4a2b; }
+.pokedex-summary b { color: var(--ink); }
+.pokedex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 12px; }
+.pokedex-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fffdf4;
+  text-align: center;
+}
+.pokedex-item strong { font-size: 13px; color: var(--ink); }
+.pokedex-item small { font-size: 12px; color: #536758; line-height: 1.5; }
+.pokedex-thumb { position: relative; width: 100%; }
+.pokedex-thumb img { width: 100%; height: 60px; object-fit: contain; }
+.pokedex-item.is-locked { background: #f4f2ea; }
+.pokedex-item.is-locked img { filter: grayscale(1); opacity: .35; }
+.pokedex-item.is-locked strong { color: #9a8f78; }
+.pokedex-lock { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; opacity: .85; }
 .settings-pin-form {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1699,6 +1753,12 @@ td .btn { padding: 4px 9px; }
 .parking-bay.prime-bay {
   border-color: #f59e0bcc;
   box-shadow: inset 0 0 0 1px #fde68a80, 0 0 10px #f59e0b44;
+}
+/* 驶离冷却：整场暂不可停的空位（⏳冷却）灰化边界，置于 prime-bay 之后保证盖过旺位金光 */
+.parking-bay.cooldown {
+  border-color: #cfc4a17f;
+  box-shadow: none;
+  background: #a09a882b;
 }
 .bay-status.is-prime {
   background: linear-gradient(135deg, #d97706, #b45309);
@@ -2022,6 +2082,106 @@ td .btn { padding: 4px 9px; }
   /* 流水收支配色：main 用行内样式着色，现由类名给出等效颜色 */
   .ledger-amount.is-in { color: var(--green); }
   .ledger-amount.is-out { color: var(--red); }
+  /* 车库子页签仅移动端使用：PC 隐藏页签条；分区容器不产生盒子，卡片排布与旧版一致 */
+  #tab-garage .garage-sub-bar,
+  #sheet-body .garage-sub-bar { display: none !important; }
+  #tab-garage .garage-pane { display: contents; }
+
+  /* PC 主页侧栏列表内滚（≥701px 全程生效，含 701-800px 窄窗口的单列堆叠布局）：
+     车辆 / 留言 / 来访 / 动态不再随条目数无限拉高，上限随视口高度缩放（min(px, vh)） */
+  #home-cars, #home-messages, #home-history, #home-feed {
+    max-height: min(300px, 34vh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #cdb98a transparent;
+  }
+  #home-cars::-webkit-scrollbar, #home-messages::-webkit-scrollbar,
+  #home-history::-webkit-scrollbar, #home-feed::-webkit-scrollbar { width: 6px; }
+  #home-cars::-webkit-scrollbar-thumb, #home-messages::-webkit-scrollbar-thumb,
+  #home-history::-webkit-scrollbar-thumb, #home-feed::-webkit-scrollbar-thumb { background: rgba(205, 185, 138, .8); border-radius: 999px; }
+  #home-cars::-webkit-scrollbar-track, #home-messages::-webkit-scrollbar-track,
+  #home-history::-webkit-scrollbar-track, #home-feed::-webkit-scrollbar-track { background: transparent; }
+}
+
+/* 朋友圈动态并入「留言与来访」第三页签：嵌套的 .lot-side-card 不再自带卡片盒
+   （display:contents，子元素直挂外卡流），避免卡中卡双层描边；
+   页签已标名，卡内 h2 标题不再重复显示；.hidden 切页签不受影响（!important 优先）。
+   #sheet-body 一并覆盖：留言抽屉克隆里嵌着同一份 #lot-feed-card */
+#lot-messages #lot-feed-card, #sheet-body #lot-feed-card { display: contents; }
+#lot-messages .feed-card-title { display: none; }
+
+/* PC 宽屏（≥801px）：主页锁一屏，最外层不出现滚动条——
+   场景下方「车位明细卡 + 串门条」按最开始的自然流完整显示，主列自身内滚；
+   侧栏「我的车辆」与「留言来访+朋友圈」合并卡上下均分、各自内滚，填满整个高度；
+   场景恢复原始布局（铺满主列宽、3:2 红线比例），不再伸缩 */
+@media (min-width: 801px) {
+  #app main { padding-bottom: 20px; }
+  #tab-home.active {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 158px); /* 顶部 chrome 实测 157px，+1px 余量杜绝 1px 溢出滚动条 */
+    overflow: hidden;
+  }
+  #hotspot-banner { flex: none; }
+  .lot-layout { flex: 1 1 auto; min-height: 0; height: auto; align-items: stretch; }
+  /* 主列内部滚动：标题 / 场景 / 明细卡 / 串门条按原始顺序自然堆叠，
+     超出一屏的部分在主列内滚（金色细滚动条），页面最外层零滚动 */
+  .lot-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #cdb98a transparent;
+  }
+  .lot-main::-webkit-scrollbar { width: 6px; }
+  .lot-main::-webkit-scrollbar-thumb { background: rgba(205, 185, 138, .8); border-radius: 999px; }
+  .lot-main::-webkit-scrollbar-track { background: transparent; }
+  .lot-heading, .lot-scene-frame, #lot-effects-banner, .friend-dock { flex: none; }
+  /* 场景恢复原始几何：舞台铺满主列宽、3:2 由基础层 aspect-ratio 保证，
+     车位明细卡与拜访箭头沿用基础层默认（arrows inset 覆盖层与舞台同宽同盒） */
+
+  /* 侧栏两卡均分整个高度（flex 基准 0 各占一半），卡内列表弹性填充、超出内滚 */
+  .lot-sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    gap: 14px;
+    overflow: hidden;
+  }
+  .lot-side-card { min-height: 0; }
+  #lot-cars-card, #lot-messages {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* 卡头/收益条/页签条固定，只有列表区参与弹性（#lot-feed-card 已 display:contents，
+     其子元素在布局上直挂 #lot-messages） */
+  #lot-cars-card > *, #lot-messages > *, #lot-feed-card > * { flex: none; }
+  #lot-cars-card #home-cars,
+  #lot-messages #home-messages,
+  #lot-messages #home-history,
+  #lot-messages #home-feed { flex: 1 1 auto; min-height: 0; max-height: none; }
+
+  /* 朋友圈条目紧凑化（仅 PC 侧栏；移动端抽屉克隆不走 #lot-messages 作用域，保持疏朗）：
+     压内距/行距/互动行距，单条高度约减三成 */
+  #lot-messages #home-feed { gap: 6px; }
+  #lot-messages .feed-item { padding: 5px 9px; gap: 8px; }
+  #lot-messages .feed-item + .feed-item { border-top: 0; }
+  #lot-messages .feed-icon { font-size: 15px; line-height: 1.3; }
+  #lot-messages .feed-item p { margin: 0 0 2px; line-height: 1.4; }
+  #lot-messages .feed-reactions { gap: 4px; margin-top: 3px; }
+  #lot-messages .feed-react-btn { padding: 1px 8px; font-size: 11.5px; }
+}
+
+/* PC 宽屏矮窗口（≥801px 宽 且 ≤820px 高，高分屏系统缩放后常见）：
+   标题区与商圈横条紧凑化，把高度让给场景，减小按高定宽后场景与主列的宽度差 */
+@media (min-width: 801px) and (max-height: 820px) {
+  .lot-heading { margin-bottom: 8px; }
+  .lot-heading h1 { font-size: 26px; }
+  .lot-heading p { margin: 2px 0 0; font-size: 12px; }
+  .hotspot-banner { margin-bottom: 8px; }
 }
 
 @media (max-width: 700px) {
@@ -3250,6 +3410,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 .bay-status.is-warn { background: #d96b27; }
 .bay-status.is-safe { background: #3f7879; }
 .bay-status.is-temp { background: #c27803; color: #fffbeb; }
+.bay-status.is-cd { background: #6e6857; color: #f7f2e2; }
 .bay-status.is-prime {
   background: linear-gradient(180deg, #b8560a, #8a3806);
   color: #fff9e6;
@@ -3262,6 +3423,16 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   background: linear-gradient(90deg, rgba(248, 208, 102, .22), rgba(248, 208, 102, .05) 75%);
   box-shadow: inset 0 0 10px rgba(248, 208, 102, .16), 0 0 10px rgba(245, 180, 50, .18);
 }
+/* 驶离冷却：整场暂不可停的空位（⏳冷却），停掉呼吸光、压过旺位金光，灰化边界与 P 字
+   （置于 vacant / prime-bay 之后，保证同优先级覆盖） */
+.parking-bay.cooldown {
+  animation: none;
+  border-color: rgba(228, 218, 190, .34);
+  border-right-color: rgba(228, 218, 190, .2);
+  background: linear-gradient(90deg, rgba(112, 106, 90, .18), rgba(112, 106, 90, .06));
+  box-shadow: none;
+}
+.parking-bay.cooldown .parking-bay-empty { opacity: .35; }
 .parking-bay-empty { opacity: 1; }
 .slot-tag {
   display: inline-block;
@@ -3280,6 +3451,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 .slot-tag.is-temp { background: #fef3c7; color: #b45309; border: 1px solid rgba(245, 158, 11, .45); }
 .slot-tag.is-prime { background: #fef3c7; color: #b45309; border: 1px solid rgba(245, 158, 11, .4); }
 .slot-tag.is-quiet { background: var(--brand-tint); color: var(--green); border: 1px solid rgba(168, 191, 120, .5); }
+.slot-tag.is-cd { background: #e7e3d4; color: #6b6353; border: 1px solid rgba(148, 138, 112, .45); }
 .lot-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* ---------- 侧栏卡片（弹窗面板内的克隆内容同样适用） ---------- */
@@ -5110,6 +5282,26 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 
 /* ---------- 我的车库 ---------- */
 
+/* 车库子页签：车辆 / 副业 / 图鉴三分区切换（页签条复用全局 sub-tabs 样式）；
+   PC 由兼容层隐藏页签并整页铺开，此显隐规则只写在移动端层 */
+.garage-sub-bar { margin: 0 0 10px; }
+[data-garage-pane]:not(.is-active) { display: none !important; }
+/* 弹层里页签条吸顶：车辆列表较长时分区切换始终在手（与商店吸顶头同材质） */
+#sheet-body .garage-sub-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -14px 12px;
+  padding: 9px 14px 8px;
+  background: rgba(246, 240, 226, .92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(182, 158, 112, .22);
+}
+#sheet-body .garage-sub-bar .sub-tabs { margin-bottom: 0; }
+/* 页签内计数角标与文字的对齐（复用全局 .tab-badge 红色胶囊语义：有待领/可领奖励） */
+.garage-sub-tabs .tab-badge { vertical-align: -2px; margin-left: 3px; }
+
 .fleet-quota-card {
   display: flex;
   flex-wrap: wrap;
@@ -5119,7 +5311,8 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   margin-bottom: 14px;
 }
 .pokedex-card { margin-bottom: 14px; }
-.pokedex-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 9px; }
+/* 头部两列放不下时整行下落（右侧统计落第二行），保证标题行的「?」说明钮不折行 */
+.pokedex-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; row-gap: 2px; margin-bottom: 9px; }
 .pokedex-head strong { font-size: var(--fs-md); }
 .pokedex-head span { font-size: var(--fs-xs); color: var(--muted); }
 .pokedex-bar {
@@ -5536,6 +5729,90 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 }
 .ledger-amount.is-in { color: var(--green); }
 .ledger-amount.is-out { color: var(--red); }
+/* 盈亏分析卡：三格合计 + 两列大头拆解，统计口径固定为最近 100 条（不随筛选变化） */
+.ledger-summary {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: #fff9ea;
+}
+.ledger-summary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ledger-summary-head b { font-size: var(--fs-sm); color: var(--ink); }
+.ledger-summary-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.ledger-tile {
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-s);
+  background: var(--paper-raised);
+}
+.ledger-tile small { display: block; font-size: var(--fs-micro); color: var(--muted); }
+.ledger-tile b {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ledger-tile.is-in b { color: var(--green); }
+.ledger-tile.is-out b { color: var(--red); }
+.ledger-summary-breakdown {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 9px;
+}
+.ledger-break-col { min-width: 0; padding-top: 8px; border-top: 1px dashed var(--line); }
+.ledger-break-col > small { display: block; margin-bottom: 4px; font-size: var(--fs-micro); color: var(--muted); }
+.ledger-break-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  color: var(--ink);
+}
+.ledger-break-row + .ledger-break-row { margin-top: 3px; }
+.ledger-break-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger-break-row b { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ledger-break-row.is-in b { color: var(--green); }
+.ledger-break-row.is-out b { color: var(--red); }
+.ledger-break-empty { font-size: var(--fs-micro); color: var(--faint); }
+/* 流水时段/收支胶囊：与朋友/车场筛选同一 lot-link 语言 */
+.ledger-periods, .ledger-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ledger-periods .lot-link, .ledger-filters .lot-link { min-height: 34px; }
+.ledger-periods [aria-pressed="true"], .ledger-filters [aria-pressed="true"] {
+  background: linear-gradient(180deg, #6d8034, var(--brand));
+  border-color: var(--brand-dark);
+  color: #fef9ec;
+  box-shadow: var(--inset-hi), 0 2px 6px rgba(69, 82, 28, .3);
+}
+/* 自定义日期行：起止 + 查询，日期控件吃全局输入样式，这里只管排布 */
+.ledger-custom-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ledger-custom-row input[type="date"] {
+  flex: 1 1 118px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 8px;
+}
+.ledger-custom-row .lot-link { flex: none; min-height: 34px; }
+.ledger-summary-scope { color: var(--ink); }
 .visit-item { flex-direction: column; align-items: stretch; gap: 0; }
 .visit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .visit-head b { font-size: var(--fs-sm); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
@@ -5874,6 +6151,13 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 }
 .friend-slot.is-vacant.is-prime.is-hot strong { color: #7d3c08; }
 
+/* 驶离冷却：冷却未过整场不可停的空位格置灰（替代绿色「可停」），冷却结束随刷新恢复绿色 */
+.friend-slot.is-cd {
+  border-color: #a79a78;
+  background: linear-gradient(180deg, #efe9d6, #e1d7bd);
+}
+.friend-slot.is-cd strong { color: #6f6349; }
+
 /* 黄金商圈朋友卡片：整卡暖金底 + 高对比商圈徽标（PC 与移动端同步强化） */
 .friend-card.is-hotspot {
   border-color: rgba(223, 158, 40, .95);
@@ -5922,6 +6206,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   #sheet-body .feed-item,
   #sheet-body .msg-item,
   #sheet-body .ledger-item,
+  #sheet-body .ledger-summary,
   #sheet-body .rank-item,
   #sheet-body .visit-item,
   #sheet-body .bag-item,
@@ -6006,7 +6291,9 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 
   /* 4. 筛选胶囊与二级页签标准化（统一 32px/36px 高度与 12px/13px 规范字号） */
   #sheet-body .friends-filters .lot-link,
-  #sheet-body .market-filters .lot-link {
+  #sheet-body .market-filters .lot-link,
+  #sheet-body .ledger-periods .lot-link,
+  #sheet-body .ledger-filters .lot-link {
     min-height: var(--ctrl-sm);
     font-size: var(--fs-xs);
     background: rgba(132, 110, 74, .1);
@@ -6016,7 +6303,9 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
     font-weight: 600;
   }
   #sheet-body .friends-filters .lot-link[aria-pressed="true"],
-  #sheet-body .market-filters .lot-link[aria-pressed="true"] {
+  #sheet-body .market-filters .lot-link[aria-pressed="true"],
+  #sheet-body .ledger-periods .lot-link[aria-pressed="true"],
+  #sheet-body .ledger-filters .lot-link[aria-pressed="true"] {
     background: #556922;
     border-color: #495a1c;
     color: #fffdf5;
@@ -6138,6 +6427,10 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
     border: 1px solid rgba(196, 174, 130, .42);
     background: #faf4e4;
   }
+  #sheet-body .friend-slot.is-cd {
+    border: 1px dashed rgba(148, 138, 112, .55);
+    background: #efe9d6;
+  }
   #sheet-body .friend-slot::after {
     font-size: 22px;
     color: rgba(93, 64, 20, .06);
@@ -6182,6 +6475,13 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   #sheet-body .msg-main p,
   #sheet-body .visit-line { font-size: var(--fs-sm); line-height: 1.5; }
   #sheet-body .ledger-amount { font-size: var(--fs-base); font-weight: 700; }
+
+  /* 盈亏分析卡在窄面板里的字阶与留白 */
+  #sheet-body .ledger-tile { padding: 6px 8px; }
+  #sheet-body .ledger-tile b { font-size: var(--fs-sm); }
+  #sheet-body .ledger-break-row { font-size: var(--fs-xs); }
+  #sheet-body .ledger-custom-row input[type="date"] { flex: 1 1 104px; min-height: var(--ctrl-sm); }
+  #sheet-body .ledger-custom-row .lot-link { min-height: var(--ctrl-sm); }
 }
 
 /* 闲车副业派遣 */

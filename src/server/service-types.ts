@@ -255,6 +255,8 @@ export interface GameServices {
   localWeekKey(time: number): string;
   beijingDayStartMs(time: number): number;
   beijingWeekStartMs(time: number): number;
+  beijingMonthStartMs(time: number): number;
+  beijingYearStartMs(time: number): number;
   modelOf(car: Pick<CarRow, 'modelId'>): CarModel;
   movement(slot: SlotRow, car: CarRow, direction: Movement['direction'], reason: string): Movement;
   nextFleetExpansion(cap: number): Expansion | null;

@@ -34,7 +34,7 @@ export interface UiServices {
   modelStyleBadge(model: CarModel): string;
   nickAction(id: string | null, name: string | null, label?: string): string;
   toast(message: string, warn?: boolean, duration?: number): void;
-  openModal(title: string, content: string): void;
+  openModal(title: string, content: string, opts?: { wide?: boolean }): void;
   closeModal(): void;
   loadAll(): Promise<void>;
   scheduleRefresh(immediate?: boolean): void;

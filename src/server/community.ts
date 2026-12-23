@@ -5,7 +5,7 @@ export function createCommunity(services: Pick<GameServices,
   'FRIENDLY_BADGE_TTL_MS' | 'FRIENDLY_MAX_VISITORS' | 'FRIENDLY_MIN_DURATION_MIN' | 'FRIENDLY_MIN_VISITORS'
   | 'FRIENDLY_REWARD_PER_VISITOR_MULT' | 'LEDGER_MAX_ROWS' | 'MODELS' | 'REACTION_DAILY_ACTOR_LIMIT'
   | 'REACTION_DAILY_TARGET_LIMIT' | 'REACTION_REWARD_MIN' | 'REACTION_REWARD_MULT' | 'REPORT_POOL_FLOOR'
-  | 'WEEKLY_REPORT_PIN_MS' | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'db' | 'fail'
+  | 'WEEKLY_REPORT_PIN_MS' | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'beijingMonthStartMs' | 'beijingYearStartMs' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'fleetLicenseAssetValue' | 'localDayKey' | 'localWeekKey' | 'modelOf'
   | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'readBody' | 'requireUser' | 'sendSse'
   | 'trimHistory' | 'uid'
@@ -14,7 +14,7 @@ export function createCommunity(services: Pick<GameServices,
     FRIENDLY_BADGE_TTL_MS, FRIENDLY_MAX_VISITORS, FRIENDLY_MIN_DURATION_MIN, FRIENDLY_MIN_VISITORS,
     FRIENDLY_REWARD_PER_VISITOR_MULT, LEDGER_MAX_ROWS, MODELS, REACTION_DAILY_ACTOR_LIMIT,
     REACTION_DAILY_TARGET_LIMIT, REACTION_REWARD_MIN, REACTION_REWARD_MULT, REPORT_POOL_FLOOR,
-    WEEKLY_REPORT_PIN_MS, beijingDayStartMs, beijingWeekStartMs, db, fail,
+    WEEKLY_REPORT_PIN_MS, beijingDayStartMs, beijingWeekStartMs, beijingMonthStartMs, beijingYearStartMs, db, fail,
     fleetEconomyIndex, fleetLicenseAssetValue, localDayKey, localWeekKey, modelOf,
     ok, purgeExpiredCars, pushFeed, pushLedger, readBody, requireUser, sendSse, trimHistory, uid
   } = services;
@@ -443,12 +443,86 @@ export function createCommunity(services: Pick<GameServices,
     return ok(res, { list: enriched });
   }
 
+  // 流水页按时间窗查询：period=today/yesterday/week/month/year/all 或 custom(start,end 毫秒)。
+  // 列表与盈亏分析同窗：列表限量展示，summary 对全窗 SQL 聚合（不受列表条数限制影响）。
+  const LEDGER_PAGE_SIZE = 200;
+  const LEDGER_CUSTOM_MAX_MS = 366 * 86400000;
+
   function ledger(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
+    const now = Date.now();
+    const period = url.searchParams.get('period') || '';
+    let start = -Infinity;
+    let end = Infinity;
+    if (period === 'today') {
+      start = beijingDayStartMs(now);
+    } else if (period === 'yesterday') {
+      start = beijingDayStartMs(now) - dayMs;
+      end = start + dayMs;
+    } else if (period === 'week') {
+      start = beijingWeekStartMs(now);
+    } else if (period === 'month') {
+      start = beijingMonthStartMs(now);
+    } else if (period === 'year') {
+      start = beijingYearStartMs(now);
+    } else if (period === 'custom') {
+      const s = Number(url.searchParams.get('start'));
+      const e = Number(url.searchParams.get('end'));
+      if (!Number.isFinite(s) || !Number.isFinite(e) || s <= 0 || e <= s) return fail(res, 400, '自定义时间无效');
+      if (e - s > LEDGER_CUSTOM_MAX_MS) return fail(res, 400, '自定义时间最长一年');
+      start = s;
+      end = e;
+    }
+    const windowed = period !== '';
+
+    const conds = ['playerId = ?'];
+    const args: (string | number)[] = [player.id];
+    if (start > -Infinity) { conds.push('createdAt >= ?'); args.push(start); }
+    if (end < Infinity) { conds.push('createdAt < ?'); args.push(end); }
+    const where = conds.join(' AND ');
+
+    // 无 period 的旧调用（bootstrap 快照只要最新列表）跳过聚合，保持原有成本
+    if (!windowed) {
+      const list = db.all(`SELECT id, type, amount, createdAt, counterpartyNickname FROM ledger
+        WHERE ${where} ORDER BY rowid DESC LIMIT 100`, player.id);
+      return ok(res, { list, total: list.length, truncated: false, summary: null });
+    }
+
+    const summary = db.get(`SELECT
+        COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS incomeTotal,
+        COALESCE(SUM(CASE WHEN amount > 0 THEN 1 ELSE 0 END), 0) AS incomeCount,
+        COALESCE(SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END), 0) AS expenseTotal,
+        COALESCE(SUM(CASE WHEN amount < 0 THEN 1 ELSE 0 END), 0) AS expenseCount
+      FROM ledger WHERE ${where}`, ...args);
+    const typeRows = db.all(`SELECT type,
+        SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS inTotal,
+        SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END) AS outTotal,
+        SUM(CASE WHEN amount > 0 THEN 1 ELSE 0 END) AS inCount,
+        SUM(CASE WHEN amount < 0 THEN 1 ELSE 0 END) AS outCount
+      FROM ledger WHERE ${where} GROUP BY type`, ...args);
+    const incomeTop = typeRows.filter(r => (r.inTotal || 0) > 0)
+      .sort((a, b) => b.inTotal - a.inTotal).slice(0, 3)
+      .map(r => ({ type: r.type, total: r.inTotal, count: r.inCount }));
+    const expenseTop = typeRows.filter(r => (r.outTotal || 0) < 0)
+      .sort((a, b) => a.outTotal - b.outTotal).slice(0, 3)
+      .map(r => ({ type: r.type, total: r.outTotal, count: r.outCount }));
+
     const list = db.all(`SELECT id, type, amount, createdAt, counterpartyNickname FROM ledger
-      WHERE playerId = ? ORDER BY rowid DESC LIMIT 100`, player.id);
-    return ok(res, { list });
+      WHERE ${where} ORDER BY rowid DESC LIMIT ${LEDGER_PAGE_SIZE}`, ...args);
+    const total = db.get<{ c: number }>(`SELECT count(*) AS c FROM ledger WHERE ${where}`, ...args)?.c ?? 0;
+
+    return ok(res, {
+      list,
+      total,
+      truncated: total > list.length,
+      summary: {
+        incomeTotal: summary.incomeTotal, incomeCount: summary.incomeCount,
+        expenseTotal: summary.expenseTotal, expenseCount: summary.expenseCount,
+        net: summary.incomeTotal + summary.expenseTotal,
+        incomeTop, expenseTop
+      }
+    });
   }
 
   function messages(req: Request, res: Response, url: URL) {

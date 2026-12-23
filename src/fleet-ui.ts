@@ -25,7 +25,7 @@ export function createFleetUi({
     const eventBadge = state.activeEvent?.loginGiftClaimable ? 1 : 0;
     setTabBadge('garage', pdx.claimableCount + (state.dispatchState?.claimableCount || 0) + eventBadge);
     $('#tab-garage').innerHTML = renderGarageView({
-      me: state.me, cars: state.cars, dispatch: state.dispatchState, activeEvent: state.activeEvent, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, isCarFull, modelStyleBadge
+      me: state.me, cars: state.cars, dispatch: state.dispatchState, activeEvent: state.activeEvent, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, garageSubTab: state.garageSubTab, isCarFull, modelStyleBadge
     });
   }
 
@@ -53,7 +53,7 @@ export function createFleetUi({
       button.setAttribute('aria-pressed', String(button.dataset.marketFilter === state.marketFilter));
     });
     const { count, cards } = renderMarketCars({
-      models: state.models, specialModels: state.specialModels, cars: state.cars, coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, modelStyleBadge
+      models: state.models, specialModels: state.specialModels, cars: state.cars, unlockedModelIds: [...unlockedModelSet()], coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, modelStyleBadge
     });
     $('#market-count').textContent = '共 ' + count + ' 款';
     $('#market-cars').innerHTML = cards;
@@ -85,6 +85,16 @@ export function createFleetUi({
   }
 
   const clicks = [
+    // 车库子页签（车辆/副业/图鉴）：重渲后由面板观察者同步进打开中的弹层；
+    // 回顶要等观察者重克隆完成（微任务）后再执行，否则会被恢复旧滚动位置覆盖
+    { selector: '[data-garage-sub]', run: (subBtn: HTMLButtonElement) => {
+        state.garageSubTab = subBtn.dataset.garageSub || 'cars';
+        renderGarage();
+        setTimeout(() => {
+          const sheetBody = document.getElementById('sheet-body');
+          if (sheetBody) sheetBody.scrollTop = 0;
+        }, 0);
+    } },
     { selector: '[data-market-filter]', run: (button: HTMLButtonElement) => {
         const filter = button.dataset.marketFilter;
         if (filter === 'all' || filter === 'available' || filter === 'unavailable') state.marketFilter = filter;
@@ -293,7 +303,7 @@ export function createFleetUi({
         if (!state.me) return;
         const unlocked = unlockedModelSet();
         const pdx = pokedexProgress(unlocked.size, state.models.length || 36, state.me.pokedexClaimed || []);
-        openModal('车型图鉴', renderPokedexModal(state.models, unlocked, pdx.bonusPct));
+        openModal('车型图鉴', renderPokedexModal(state.models, unlocked, pdx.bonusPct), { wide: true });
     } },
     { selector: '#btn-my-items', run: () => {
         openModal('我的道具', renderMyItems(state.shopState));

@@ -40,15 +40,145 @@ function ledgerSource(entry: LedgerEntry, renderPlayer: RenderPlayer): string {
   return '';
 }
 
+export type LedgerFilter = 'all' | 'in' | 'out';
+
+export type LedgerPeriod = 'today' | 'yesterday' | 'week' | 'month' | 'year' | 'all' | 'custom';
+
+export const LEDGER_PERIODS: readonly { id: LedgerPeriod; label: string }[] = [
+  { id: 'today', label: '今日' }, { id: 'yesterday', label: '昨日' }, { id: 'week', label: '本周' },
+  { id: 'month', label: '本月' }, { id: 'year', label: '本年' }, { id: 'all', label: '累计' }, { id: 'custom', label: '自定义' }
+];
+
+export function ledgerPeriodLabel(period: string): string {
+  return LEDGER_PERIODS.find(p => p.id === period)?.label || '';
+}
+
+// 服务端聚合的盈亏摘要（type 不带名称/图标，渲染时查表补齐）
+export interface LedgerSummaryTypeStat {
+  type: string;
+  total: number; // 带符号：收入为正、支出为负
+  count: number;
+}
+
+export interface LedgerSummary {
+  incomeTotal: number;
+  incomeCount: number;
+  expenseTotal: number;
+  expenseCount: number;
+  net: number;
+  incomeTop: LedgerSummaryTypeStat[];
+  expenseTop: LedgerSummaryTypeStat[];
+}
+
+// 流水页数据视图：列表限量展示，summary 对全时间窗聚合（不受列表条数限制）
+export interface LedgerView {
+  list: readonly LedgerEntry[];
+  summary: LedgerSummary | null;
+  total: number;
+  truncated: boolean;
+}
+
+export interface LedgerUiState {
+  period: LedgerPeriod;
+  filter: LedgerFilter;
+  customStart: string; // YYYY-MM-DD（北京时间）
+  customEnd: string;
+}
+
+// 自定义起止日（北京时间的日界）转毫秒窗：end 取结束日次日 00:00（开区间）
+export function ledgerCustomWindowMs(startDay: string, endDay: string): { start: number; end: number } | null {
+  const start = Date.parse(startDay + 'T00:00:00+08:00');
+  const end = Date.parse(endDay + 'T00:00:00+08:00');
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return { start, end: end + 86400000 };
+}
+
+function statName(type: string): string {
+  return LEDGER_NAME[type] || type;
+}
+
+function statIcon(type: string): string {
+  return LEDGER_ICON[type] || '🪙';
+}
+
+function renderLedgerSummary(summary: LedgerSummary, periodLabel: string): string {
+  const fmt = (n: number) => n.toLocaleString('zh-CN');
+  const net = summary.net;
+  const netCls = net > 0 ? 'is-in' : net < 0 ? 'is-out' : '';
+  const netText = net > 0 ? '+' + fmt(net) : fmt(net);
+  const breakRow = (stat: LedgerSummaryTypeStat) =>
+    '<div class="ledger-break-row ' + (stat.total > 0 ? 'is-in' : 'is-out') + '">' +
+    '<span>' + statIcon(stat.type) + ' ' + esc(statName(stat.type)) + ' ×' + stat.count + '</span><b>' +
+    (stat.total > 0 ? '+' : '') + fmt(stat.total) + '</b></div>';
+  const breakCol = (label: string, stats: readonly LedgerSummaryTypeStat[]) =>
+    '<div class="ledger-break-col"><small>' + label + '</small>' +
+    (stats.length ? stats.map(breakRow).join('') : '<span class="ledger-break-empty">暂无</span>') +
+    '</div>';
+  return '<div class="ledger-summary">' +
+    '<div class="ledger-summary-head"><b>📊 盈亏分析<span class="ledger-summary-scope"> · ' + esc(periodLabel) + '</span></b>' +
+    '<span class="hint">按该时段全部流水统计</span></div>' +
+    '<div class="ledger-summary-tiles">' +
+    '<div class="ledger-tile is-in"><small>收入 ' + summary.incomeCount + ' 笔</small><b>+' + fmt(summary.incomeTotal) + '</b></div>' +
+    '<div class="ledger-tile is-out"><small>支出 ' + summary.expenseCount + ' 笔</small><b>' + fmt(summary.expenseTotal) + '</b></div>' +
+    '<div class="ledger-tile ' + netCls + '"><small>净盈亏</small><b>' + netText + '</b></div>' +
+    '</div>' +
+    '<div class="ledger-summary-breakdown">' +
+    breakCol('收入大头', summary.incomeTop) +
+    breakCol('支出大头', summary.expenseTop) +
+    '</div></div>';
+}
+
+function renderLedgerPeriods(period: LedgerPeriod): string {
+  const chip = (p: { id: LedgerPeriod; label: string }) =>
+    '<button type="button" class="lot-link" data-ledger-period="' + p.id + '" aria-pressed="' +
+    String(period === p.id) + '">' + p.label + '</button>';
+  return '<div class="ledger-periods" role="group" aria-label="统计时段">' +
+    LEDGER_PERIODS.map(chip).join('') + '</div>';
+}
+
+function renderLedgerCustomRow(ui: LedgerUiState): string {
+  return '<div class="ledger-custom-row">' +
+    '<span>起</span><input type="date" data-ledger-from value="' + esc(ui.customStart) + '">' +
+    '<span>止</span><input type="date" data-ledger-to value="' + esc(ui.customEnd) + '">' +
+    '<button type="button" class="lot-link" data-ledger-custom>查询</button></div>';
+}
+
+function renderLedgerFilters(filter: LedgerFilter, incomeCount: number, expenseCount: number): string {
+  const chip = (value: LedgerFilter, label: string, count?: number) =>
+    '<button type="button" class="lot-link" data-ledger-filter="' + value + '" aria-pressed="' +
+    String(filter === value) + '">' + label + (count === undefined ? '' : ' (' + count + ')') + '</button>';
+  return '<div class="ledger-filters" role="group" aria-label="收支筛选">' +
+    chip('all', '全部') + chip('in', '只看收入', incomeCount) + chip('out', '只看支出', expenseCount) +
+    '</div>';
+}
+
 export function renderLedgerEntries(
-  entries: readonly LedgerEntry[],
+  view: LedgerView,
+  ui: LedgerUiState,
   formatTime: (timestamp: number) => string,
   renderPlayer: RenderPlayer
 ): string {
-  const heading = '<h2>金币流水 <span class="hint">最近 100 条</span></h2>';
-  if (!entries.length) return heading + '<div class="empty-state">暂无流水</div>';
+  const periodLabel = ledgerPeriodLabel(ui.period);
+  const heading = '<h2>金币流水 <span class="hint">' + esc(periodLabel) +
+    (view.total ? ' · 共 ' + view.total.toLocaleString('zh-CN') + ' 条' : '') + '</span></h2>';
 
-  const items = entries.map(entry => {
+  let html = heading + renderLedgerPeriods(ui.period);
+  if (ui.period === 'custom') html += renderLedgerCustomRow(ui);
+  if (view.truncated) {
+    html += '<p class="sub">该时段共 ' + view.total.toLocaleString('zh-CN') +
+      ' 条，列表仅显示最新 ' + view.list.length + ' 条；盈亏分析仍按全时段统计。</p>';
+  }
+  if (view.summary) html += renderLedgerSummary(view.summary, periodLabel);
+
+  const incomeCount = view.summary ? view.summary.incomeCount : view.list.filter(e => e.amount > 0).length;
+  const expenseCount = view.summary ? view.summary.expenseCount : view.list.filter(e => e.amount < 0).length;
+  html += renderLedgerFilters(ui.filter, incomeCount, expenseCount);
+
+  const shown = ui.filter === 'in' ? view.list.filter(e => e.amount > 0)
+    : ui.filter === 'out' ? view.list.filter(e => e.amount < 0)
+      : view.list;
+
+  const items = shown.map(entry => {
     const positive = entry.amount > 0;
     const source = ledgerSource(entry, renderPlayer);
     return '<div class="ledger-item ' + (positive ? 'is-in' : 'is-out') + '">' +
@@ -59,5 +189,10 @@ export function renderLedgerEntries(
       (positive ? '+' : '') + entry.amount.toLocaleString('zh-CN') + '</span></div>';
   }).join('');
 
-  return heading + '<div class="ledger-list">' + items + '</div>';
+  if (items) html += '<div class="ledger-list">' + items + '</div>';
+  else if (view.summary && ui.filter !== 'all') html += '<div class="empty-state">' +
+    (ui.filter === 'in' ? '该时段没有收入流水' : '该时段没有支出流水') + '</div>';
+  else html += '<div class="empty-state">该时段暂无流水</div>';
+
+  return html;
 }

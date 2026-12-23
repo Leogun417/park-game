@@ -1,5 +1,6 @@
 import { $, bindDelegatedClicks } from './generated/ui-dom.js';
 import { createUiShell, fmt, fmtDuration, isCarFull, modelStyleBadge, toast } from './generated/ui-shell.js';
+import { ledgerCustomWindowMs } from './generated/ledger.js';
 import { createLiveUi } from './generated/live-ui.js';
 import { createSnapshotRenderer } from './generated/ui-snapshots.js';
 import { createLotsUi } from './generated/lots-ui.js';
@@ -44,7 +45,39 @@ const sync = createGameSync({
   }
 });
 const { scheduleRefresh, loadAll } = sync;
-const lazyLoadedAt = { rank: 0, ledger: 0, history: 0 };
+const lazyLoadedAt = { rank: 0, ledger: 0, ledgerView: 0, history: 0 };
+// 流水页按当前时段查询：列表限量展示，summary 由服务端对全时段 SQL 聚合
+function ledgerQueryPath() {
+  const params = new URLSearchParams({ period: state.ledgerPeriod });
+  if (state.ledgerPeriod === 'custom') {
+    const win = ledgerCustomWindowMs(state.ledgerCustomStart, state.ledgerCustomEnd);
+    if (win) {
+      params.set('start', String(win.start));
+      params.set('end', String(win.end));
+    }
+  }
+  return '/api/ledger?' + params.toString();
+}
+async function loadLedgerView(force = false) {
+  if (!state.token) return;
+  const now = Date.now();
+  if (!force && now - lazyLoadedAt.ledgerView < 3000) return;
+  lazyLoadedAt.ledgerView = now;
+  try {
+    const d = await api(ledgerQueryPath());
+    state.ledgerView = {
+      list: d.list || [],
+      summary: d.summary || null,
+      total: d.total || (d.list || []).length,
+      truncated: Boolean(d.truncated)
+    };
+    if (state.currentTab === 'ledger') communityUi.renderLedger();
+  } catch (err) {
+    lazyLoadedAt.ledgerView = 0;
+    // 用户主动触发的查询失败必须可感知：服务端老进程不认 period 参数、断网、掉登录都表现为「点了没变化」
+    if (force) toast(err instanceof Error ? err.message : '流水查询失败', true);
+  }
+}
 async function ensureTabData(kind) {
   if (!state.token) return;
   const now = Date.now();
@@ -70,6 +103,7 @@ const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails(),
   if (tab === 'rank') void ensureTabData('rank');
   if (tab === 'ledger') {
     void ensureTabData('ledger');
+    void loadLedgerView();
     // 「停我家记录」页签的条数角标需要访客数据，进面板就预取，不必先点过去
     void ensureTabData('history');
   }
@@ -84,7 +118,8 @@ const lotsUi = createLotsUi({
 const { nickAction, isActiveOther, revengeNicknames } = lotsUi;
 const communityUi = createCommunityUi({
   api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll,
-  onOpenHistory: () => { void ensureTabData('history'); }
+  onOpenHistory: () => { void ensureTabData('history'); },
+  reloadLedger: loadLedgerView
 });
 const fleetUi = createFleetUi({ api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast });
 const accountUi = createAccountUi({
@@ -119,6 +154,7 @@ function bind() {
   lotsUi.bindControls();
   fleetUi.bindControls();
   parkingUi.bindControls();
+  communityUi.bindControls();
   shell.bindControls(sync, liveUi.handleForegroundResume);
   bindDelegatedClicks([
     ...lotsUi.clicks, ...communityUi.clicks, ...fleetUi.clicks, ...parkingUi.clicks,

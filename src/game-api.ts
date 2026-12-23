@@ -2,7 +2,7 @@ import type { enforcementQuote } from './shared/economy.js';
 import type { MovementEvent } from './shared/movement.js';
 import type { CarModel, FleetExpansion, FleetPlayer, OwnedCar } from './garage.js';
 import type { ShopState } from './item-shop.js';
-import type { LedgerEntry } from './ledger.js';
+import type { LedgerEntry, LedgerSummary } from './ledger.js';
 import type { ParkingHistoryEntry } from './parking-history.js';
 import type { SceneSlot } from './parking-scene.js';
 
@@ -315,7 +315,11 @@ export interface ApiResponses {
     myReportsToday: number;
     reportDailyLimit: number | null;
   };
-  '/api/ledger': List<LedgerEntry>;
+  '/api/ledger': List<LedgerEntry> & {
+    total?: number;
+    truncated?: boolean;
+    summary?: LedgerSummary | null;
+  };
   '/api/messages': List<Message>;
   '/api/feed': List<{
     id: string; type: string; actorId: string | null; actorNickname: string;

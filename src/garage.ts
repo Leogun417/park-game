@@ -1,7 +1,7 @@
 import { VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetTime, type ValetMode } from './shared/valet.js';
 import { SPECIAL_MODEL_MAP } from './shared/special-cars.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg, type VehicleModel } from './parking-scene.js';
-import { formatTempRemaining } from './ui-dom.js';
+import { formatTempRemaining, isMobileUi } from './ui-dom.js';
 import { pokedexProgress } from './shared/economy.js';
 import { DISPATCH_DAILY_LIMIT, DISPATCH_MAX_CONCURRENT, DISPATCH_MISSIONS, DISPATCH_TIERS, dispatchMissionById, dispatchQuote } from './shared/dispatch.js';
 import type { ActiveEventPayload, DispatchState } from './game-api.js';
@@ -70,9 +70,13 @@ interface GarageViewData {
   modelCount: number;
   sellRefundRate: number;
   slot3Price: number;
+  garageSubTab: string;
   isCarFull: (car: OwnedCar) => boolean;
   modelStyleBadge: (model: CarModel) => string;
 }
+
+/** 车库三分区（移动端子页签切换）：车辆 / 副业 / 图鉴 */
+export type GarageSubTab = 'cars' | 'dispatch' | 'pokedex';
 
 /**
  * 三性格的玩家文案。这里是唯一出处：购车卡片、车库卡片共用。
@@ -178,7 +182,7 @@ export function sortOwnedCars<T extends Pick<OwnedCar, 'id' | 'status' | 'model'
 }
 
 export function renderGarageView({
-  me, cars, dispatch, activeEvent, modelCount, sellRefundRate, slot3Price, isCarFull, modelStyleBadge
+  me, cars, dispatch, activeEvent, modelCount, sellRefundRate, slot3Price, garageSubTab, isCarFull, modelStyleBadge
 }: GarageViewData): string {
   const unlocked = new Set(me.unlockedModels || []);
   for (const c of cars) if (!c.expiresAt) unlocked.add(c.modelId);
@@ -263,8 +267,23 @@ export function renderGarageView({
               : '<span class="badge">12 月 24 日 00:00 开放领取</span>') + '</div>'
         : '') + '</div>'
     : '';
-  let html = '<h2><span class="garage-h2-title">我的车库 </span><span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
-    eventCardHtml +
+  // —— 三分区结构：移动端子页签切换（车辆/副业/图鉴），PC 由样式隐藏页签整页铺开 ——
+  // 页签条吸顶（弹层内），事件卡始终可见（在页签条下方、各分区之上）
+  const subTab: GarageSubTab = garageSubTab === 'dispatch' || garageSubTab === 'pokedex' ? garageSubTab : 'cars';
+  const paneCls = (key: GarageSubTab) => subTab === key ? ' is-active' : '';
+  const garageTabs: Array<{ key: GarageSubTab; label: string; badge: number }> = [
+    { key: 'cars', label: '🚗 车辆', badge: 0 },
+    { key: 'dispatch', label: '💼 副业', badge: dispatch?.claimableCount || 0 },
+    { key: 'pokedex', label: '📖 图鉴', badge: pokedex.claimableCount }
+  ];
+  const subTabBarHtml =
+    '<div class="garage-sub-bar"><div class="sub-tabs garage-sub-tabs" role="tablist" aria-label="车库分区">' +
+    garageTabs.map(t =>
+      '<button type="button" class="sub-tab' + (subTab === t.key ? ' active' : '') + '" data-garage-sub="' + t.key +
+      '" role="tab" aria-selected="' + (subTab === t.key) + '">' + t.label +
+      (t.badge > 0 ? '<span class="tab-badge">' + t.badge + '</span>' : '') + '</button>'
+    ).join('') + '</div></div>';
+  const quotaCardHtml =
     '<div class="card fleet-quota-card"><div><strong>同时出车上限：' + activeCount + ' / ' + maxActive + ' 辆 · 今日代驾剩余 ' + me.valetRemaining + ' 次</strong>' +
     '<div class="sub">' + (canExpand
       ? '决定你最多同时派出几辆车停放（含自停，与自家院子 3 个车位无关）。可解锁第 ' + nextExp.next + ' 辆出车名额（封顶 ' + maxLimit + ' 辆，执照费全额计入总资产）'
@@ -272,22 +291,35 @@ export function renderGarageView({
     (canExpand
       ? '<button type="button" class="btn primary" id="btn-expand-fleet"' + (canAffordExpand ? '' : ' disabled') + '>' +
         (canAffordExpand ? '解锁第 ' + nextExp.next + ' 辆出车名额 (' + nextExp.price.toLocaleString('zh-CN') + ')' : '需 ' + nextExp.price.toLocaleString('zh-CN') + ' 金币') + '</button>'
-      : '<span class="badge idle">已满额</span>') + '</div>' +
+      : '<span class="badge idle">已满额</span>') + '</div>';
+  const dispatchCardHtml =
     '<div class="card dispatch-card"><div class="dispatch-head"><strong>💼 闲车副业派遣' +
     (tierInfo ? ' <span class="badge parked">Lv.' + tierInfo.level + ' ' + esc(tierInfo.title) + '</span>' : '') + '</strong>' +
     '<div class="dispatch-head-right"><span class="badge ' + (dispatchRem > 0 ? 'parked' : 'idle') + '">今日剩余 ' + dispatchRem + ' / ' + dispatchLimit +
     ' 次 · 进行中 ' + dispatchActive.length + ' / ' + dispatchMaxConc + ' 辆</span>' +
     '<button type="button" class="pokedex-view-btn" data-dispatch-guide>📋 派遣说明</button></div></div>' +
-    tierNextHint + dispatchActiveHtml + dispatchHistHtml + '</div>' +
+    tierNextHint + dispatchActiveHtml + dispatchHistHtml + '</div>';
+  // 图鉴口径说明：移动端放进标题行——折叠后「?」内联跟在「车型图鉴」旁（与出车上限卡同模式），
+  // 不再沉到卡片底部（tiers 网格之后）；PC 不折叠提示，保留卡片底部的完整小字说明
+  const pokedexNoteText = '按累计解锁车型数永久生效，未来出新车不会让已得加成倒退，并自动开放更高阶奖励（加成最高 +12%）';
+  const onMobile = isMobileUi();
+  const pokedexCardHtml =
     '<div class="card pokedex-card"><div class="pokedex-head"><div><strong>车型图鉴</strong>' +
-    (pokedex.current ? ' <span class="badge parked">🏅 ' + esc(pokedex.current.title) + '</span>' : '') + '</div>' +
+    (pokedex.current ? ' <span class="badge parked">🏅 ' + esc(pokedex.current.title) + '</span>' : '') +
+    (onMobile ? '<div class="sub">' + pokedexNoteText + '</div>' : '') + '</div>' +
     '<span>已点亮 <b>' + unlocked.size + '</b> / ' + totalModels + ' 款 · 停车收益加成 <b>+' + bonusPct + '%</b></span></div>' +
     '<div class="pokedex-bar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
     '<div class="pokedex-sub"><span>' + nextHint + '</span>' + claimAllBtn +
     '<button type="button" class="pokedex-view-btn" data-pokedex-view>📖 查看图鉴</button></div>' +
     '<div class="pokedex-tiers">' + tiersHtml + '</div>' +
-    '<div class="sub" style="margin-top:8px">按累计解锁车型数永久生效，未来出新车不会让已得加成倒退，并自动开放更高阶奖励（加成最高 +12%）。</div></div>' +
-    '<div class="grid cols-2">';
+    (onMobile ? '' : '<div class="sub" style="margin-top:8px">' + pokedexNoteText + '。</div>') + '</div>';
+  let html = '<h2><span class="garage-h2-title">我的车库 </span><span class="hint">空闲车辆支持按 ' + Math.round(sellRefundRate * 100) + '% 二手回收</span></h2>' +
+    subTabBarHtml +
+    eventCardHtml +
+    '<div class="garage-pane' + paneCls('cars') + '" data-garage-pane="cars">' + quotaCardHtml + '</div>' +
+    '<div class="garage-pane' + paneCls('dispatch') + '" data-garage-pane="dispatch">' + dispatchCardHtml + '</div>' +
+    '<div class="garage-pane' + paneCls('pokedex') + '" data-garage-pane="pokedex">' + pokedexCardHtml + '</div>' +
+    '<div class="grid cols-2' + paneCls('cars') + '" data-garage-pane="cars">';
   sortOwnedCars(cars).forEach(c => {
     const full = c.status === 'PARKED' && isCarFull(c);
     const isDispatched = c.status === 'DISPATCHED';

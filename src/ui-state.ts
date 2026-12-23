@@ -1,6 +1,7 @@
 import type { ActiveEventPayload, ApiResponses, DispatchState, GamePlayer, GameCar, GameSlot, TicketRule } from './game-api.js';
 import type { CarModel } from './garage.js';
 import type { MarketFilter } from './car-market.js';
+import type { LedgerView } from './ledger.js';
 
 export interface UiState {
   token: string;
@@ -34,8 +35,14 @@ export interface UiState {
   adminSelected: Set<string>;
   currentTab: string;
   homeNoteTab: string;
+  garageSubTab: string;
   rankTab: string;
   ledgerTab: string;
+  ledgerFilter: string;
+  ledgerPeriod: string;
+  ledgerCustomStart: string;
+  ledgerCustomEnd: string;
+  ledgerView: LedgerView;
   marketSubTab: string;
   marketFilter: MarketFilter;
   friendsFilter: string;
@@ -81,9 +88,15 @@ export function createUiState(): UiState {
     overview: null,
     adminSelected: new Set(),
     currentTab: 'home',
-    homeNoteTab: 'messages',
+    homeNoteTab: 'feed',
+    garageSubTab: 'cars',
     rankTab: 'asset',
     ledgerTab: 'ledger',
+    ledgerFilter: 'all',
+    ledgerPeriod: 'today',
+    ledgerCustomStart: '',
+    ledgerCustomEnd: '',
+    ledgerView: { list: [], summary: null, total: 0, truncated: false },
     marketSubTab: 'cars',
     marketFilter: 'all',
     friendsFilter: 'vacancy',

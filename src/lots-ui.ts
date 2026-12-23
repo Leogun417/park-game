@@ -1,5 +1,5 @@
 import { escapeMarkup as esc } from './parking-scene.js';
-import { $, $$, formatTempRemaining, isMobileUi, pokedexTitleOf, setTabBadge } from './ui-dom.js';
+import { $, $$, fmtCooldownShort, formatTempRemaining, isMobileUi, lotCooldownLeft, pokedexTitleOf, setTabBadge } from './ui-dom.js';
 import { HOTSPOT_MULTIPLIER, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, reportThresholds } from './shared/economy.js';
 import { isNoiseTaxActive, isStinkActive, lotSpecialEffectTags } from './shared/special-cars.js';
 import { renderHistoryItems } from './parking-history.js';
@@ -281,9 +281,12 @@ export function createLotsUi({
         mobileBackBtn?.classList.add('hidden');
       }
     }
-    $('#lot-messages').classList.toggle('hidden', !isMine);
+    // 「留言与来访」卡常驻侧栏（含朋友圈页签）：拜访好友时也能看自己的记录，
+    // 与移动端 HUD「留言」钮的行为一致
     renderLotEffects(shown, state.activeLotOwnerId);
-    parkingScene.show(state.activeLotOwnerId, shown, me.id);
+    // 拜访别人车场时带上本账号的驶离冷却剩余秒数，空位在场景里直接标「⏳冷却」置灰
+    parkingScene.show(state.activeLotOwnerId, shown, me.id,
+      isMineLot ? 0 : lotCooldownLeft(state.lotCooldowns, state.activeLotOwnerId));
     renderFriendLotNavigation(friends, activeIndex);
 
     $$('[data-home-note]').forEach(btn => {
@@ -293,6 +296,7 @@ export function createLotsUi({
     });
     $('#home-messages').classList.toggle('hidden', state.homeNoteTab !== 'messages');
     $('#home-history').classList.toggle('hidden', state.homeNoteTab !== 'history');
+    $('#lot-feed-card').classList.toggle('hidden', state.homeNoteTab !== 'feed');
 
     $('#home-messages').innerHTML = state.messages.length
       ? '<div class="msg-list">' + state.messages.slice(0, 20).map(m =>
@@ -571,6 +575,8 @@ export function createLotsUi({
       for (const fx of lotSpecialEffectTags(f.spots, f.id)) {
         tags.push('<span class="badge ' + (fx.polarity === 'neg' ? 'effect-neg' : 'effect-pos') + '">' + esc(fx.badgeText) + '</span>');
       }
+      // 本账号对该车场的驶离冷却剩余秒数：冷却期间整场不可新停，空位格从「可停」变「⏳冷却」
+      const cdSec = lotCooldownLeft(state.lotCooldowns, f.id);
       const statuses = f.spots.map(s => {
         const canReport = isSlotReportable(s);
         const q = canReport ? s.car?.ticketPenalty?.report : undefined;
@@ -580,7 +586,8 @@ export function createLotsUi({
           : '';
         const isWelcome = Boolean(!s.car && s.cone?.mode === 'welcome');
         const isBlocked = Boolean(!s.car && (isBlockingCone(s) || s.isDraining));
-        const slotState = s.car ? 'is-occupied' : isBlocked ? 'is-locked' : 'is-vacant';
+        const isCooling = Boolean(!s.car && !isBlocked && cdSec > 0);
+        const slotState = s.car ? 'is-occupied' : isBlocked ? 'is-locked' : isCooling ? 'is-cd' : 'is-vacant';
         // 车位上有车时标出车主：自己的车高亮显示「★ 我停的」，别人的车显示车主名
         const isMineCar = Boolean(s.car && s.car.playerId === state.me?.id);
         const owner = s.car
@@ -591,16 +598,18 @@ export function createLotsUi({
           ? '<small class="slot-temp">⏳体验剩 ' + esc(formatTempRemaining(s.car.expiresAt, now)) + '</small>'
           : '';
         // 不标 1/2/3 号位，也不按旺位/商圈特殊化车位格——商圈朋友整卡背景已是金调；
-        // 空位显示可停，占用显示车型与车主
+        // 空位显示可停（冷却中显示剩余时间），占用显示车型与车主
         const body = s.car
           ? '<strong>' + esc(s.car.model.name) + '</strong>' + owner + tempInfo
           : s.isDraining
             ? '<strong>🚧 撤场中</strong>'
             : isBlocked
               ? '<strong>🚧 施工中</strong>'
-              : isWelcome
-                ? '<strong>🏮 迎宾</strong>'
-                : '<strong>可停</strong>';
+              : isCooling
+                ? '<strong>⏳ 冷却 ' + esc(fmtCooldownShort(cdSec)) + '</strong>'
+                : isWelcome
+                  ? '<strong>🏮 迎宾</strong>'
+                  : '<strong>可停</strong>';
         return '<span class="friend-slot ' + slotState +
           (canReport ? ' is-reportable' : '') + '" data-no="' + (s.index + 1) + '">' + body + details + '</span>';
       }).join('');

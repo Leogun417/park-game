@@ -2,14 +2,16 @@ import { $ } from './ui-dom.js';
 import { escapeMarkup as esc } from './parking-scene.js';
 import { renderHistoryTable } from './parking-history.js';
 import { renderLedgerEntries } from './ledger.js';
+import type { LedgerFilter, LedgerPeriod } from './ledger.js';
 import type { ApiResponses } from './game-api.js';
 import type { UiServices } from './ui-services.js';
 
 export function createCommunityUi({
-  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory
+  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory, reloadLedger
 }: Pick<UiServices,
   'api' | 'fmt' | 'isActiveOther' | 'nickAction' | 'state' | 'toast' | 'updateHeader' | 'loadAll'
-> & { onOpenHistory?: () => void }) {
+> & { onOpenHistory?: () => void; reloadLedger?: (force?: boolean) => void }) {
+  const refreshLedger = reloadLedger || (() => {});
   const REACTION_CHOICES: Record<string, { id: string; label: string }[]> = {
     penalty: [
       { id: 'mercy', label: '🙏 安慰一下' },
@@ -226,7 +228,12 @@ export function createCommunityUi({
       '</div>';
     const content = state.ledgerTab === 'history'
       ? renderHistoryTable(state.parkingHistory, fmt, nickAction)
-      : renderLedgerEntries(state.ledger, fmt, nickAction);
+      : renderLedgerEntries(state.ledgerView, {
+          period: state.ledgerPeriod as LedgerPeriod,
+          filter: state.ledgerFilter as LedgerFilter,
+          customStart: state.ledgerCustomStart,
+          customEnd: state.ledgerCustomEnd
+        }, fmt, nickAction);
     $('#tab-ledger').innerHTML = '<div class="sheet-fixed">' + tabsHtml + '</div>' +
       '<div class="sheet-scroll">' + content + '</div>';
   }
@@ -250,6 +257,40 @@ export function createCommunityUi({
         state.ledgerTab = ledgerTabBtn.dataset.ledgerTab!;
         renderLedger();
         if (state.ledgerTab === 'history') onOpenHistory?.();
+
+    } },
+    { selector: '[data-ledger-filter]', run: (filterBtn: HTMLButtonElement) => {
+        const filter = filterBtn.dataset.ledgerFilter;
+        if (filter === 'all' || filter === 'in' || filter === 'out') state.ledgerFilter = filter;
+        renderLedger();
+
+    } },
+    { selector: '[data-ledger-period]', run: (periodBtn: HTMLButtonElement) => {
+        const period = periodBtn.dataset.ledgerPeriod;
+        if (!period || period === state.ledgerPeriod) return;
+        state.ledgerPeriod = period;
+        // 首次切自定义给默认窗：近 7 天（北京时间日界），可直接查询或改日期
+        if (period === 'custom' && (!state.ledgerCustomStart || !state.ledgerCustomEnd)) {
+          const bjDay = (t: number) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
+          const now = Date.now();
+          state.ledgerCustomStart = bjDay(now - 6 * 86400e3);
+          state.ledgerCustomEnd = bjDay(now);
+        }
+        renderLedger();
+        if (period !== 'custom' || (state.ledgerCustomStart && state.ledgerCustomEnd)) refreshLedger(true);
+
+    } },
+    { selector: '[data-ledger-custom]', run: (applyBtn: HTMLButtonElement) => {
+        // 移动端抽屉克隆了面板，日期输入要从当前点击所在的容器取值
+        const scope = applyBtn.closest('#sheet-body, #tab-ledger') || document;
+        const from = scope.querySelector<HTMLInputElement>('[data-ledger-from]')?.value || '';
+        const to = scope.querySelector<HTMLInputElement>('[data-ledger-to]')?.value || '';
+        if (!from || !to) return toast('请选择起止日期', true);
+        if (from > to) return toast('开始日期不能晚于结束日期', true);
+        state.ledgerCustomStart = from;
+        state.ledgerCustomEnd = to;
+        renderLedger();
+        refreshLedger(true);
 
     } },
     { selector: '[data-feed-react]', run: async (btn: HTMLButtonElement) => {
@@ -289,5 +330,21 @@ export function createCommunityUi({
     } },
   ];
 
-  return { clicks, renderFeed, renderRank, renderLedger };
+  // 自定义日期的即时回写：面板渲染/移动端抽屉克隆都会重置 input 现值，
+  // 若不实时同步进 state，后台刷新（SSE 触发全量渲染）会把用户刚选的日期抹回预填值，
+  // 再点「查询」就用旧区间出旧数据，看起来像按钮失灵（移动端原生日期选择器慢，必踩中）。
+  function bindControls() {
+    const syncCustomDates = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLInputElement)) return;
+      // 注意 data-ledger-from 是无值属性，dataset 里是 ''（falsy），必须用 in 判断
+      const key = 'ledgerFrom' in target.dataset ? 'ledgerCustomStart'
+        : 'ledgerTo' in target.dataset ? 'ledgerCustomEnd' : '';
+      if (!key) return;
+      if (target.value) state[key] = target.value;
+    };
+    document.addEventListener('change', e => syncCustomDates(e.target), true);
+    document.addEventListener('input', e => syncCustomDates(e.target), true);
+  }
+
+  return { bindControls, clicks, renderFeed, renderRank, renderLedger };
 }
