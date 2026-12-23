@@ -41,6 +41,7 @@ export interface OwnedCar {
   valetAt: number;
   valetMode?: ValetMode;
   valetFree?: boolean;
+  valetDiscount?: number;
   freeValetRemaining?: number;
   parkedAt: number;
   expiresAt: number;
@@ -336,7 +337,9 @@ export function renderGarageView({
       (c.modelId === 'sp02' && c.freeValetRemaining !== undefined
         ? '<div class="sub">🛡️ 今日免费代驾回库剩余 ' + c.freeValetRemaining + ' / ' + SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily + ' 次（不占常规额度）</div>' : '') +
       (c.valetAt ? '<div class="sub">代驾' + (c.valetMode === 'relocate' ? '挪车续停' : '回库') + ' ' + valetTime(c.valetAt) + ' · ' +
-        (c.valetFree ? '免代驾费' : '收取本次停车收入的 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</div>' : '') +
+        (c.valetFree ? '免代驾费'
+          : c.valetDiscount ? '金牌券半价 ' + Math.round((c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) * (100 - c.valetDiscount) / 100) + '%'
+            : '收取本次停车收入的 ' + (c.valetMode === 'relocate' ? VALET_RELOCATE_FEE_RATE : VALET_RETURN_FEE_RATE) + '%') + '</div>' : '') +
       '<div class="style-chips-row style-' + esc(c.model.style || 'B') + '">' + styleChips(c.model.style) + '</div>' +
       '<div class="stat-line"><span>8 小时满产 <b>' + (c.model.inc8h || c.model.maxIncome).toLocaleString('zh-CN') + '</b></span>' +
       '<span>最多被扣 <b>' + (c.model.fine8h || 0).toLocaleString('zh-CN') + '</b></span></div>' +
@@ -361,7 +364,7 @@ export function renderSellConfirmation(car: OwnedCar, sellRefundRate: number): s
  * 车型图鉴弹窗：全部车型按档位/价格排列，已点亮（拥有过/拥有中）的亮彩显示数值，
  * 未点亮的置灰加锁，只露名字不露数值。
  */
-export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | null): string {
+export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | null, luckQty = 0): string {
   const tier = car.model.tier || 1;
   const rem = dispatch?.remainingToday ?? DISPATCH_DAILY_LIMIT;
   const limit = dispatch?.dailyLimit ?? DISPATCH_DAILY_LIMIT;
@@ -372,6 +375,10 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
   const usedByMission = dispatch?.usedTodayByMission || {};
   const activeByMission = dispatch?.activeByMission || {};
   const list = (dispatch?.missions?.length ? dispatch.missions : DISPATCH_MISSIONS) as typeof DISPATCH_MISSIONS;
+  const luckHtml = luckQty > 0 && tier >= 2
+    ? '<label class="item-check-row"><input type="checkbox" id="dispatch-use-luck"><span><b>🍀 使用「副业幸运符」</b>（背包余 ' + luckQty +
+      '）· 派出 T2+ 常规项目时，本次<b>特殊限定车 / 限定道具</b>掉率绝对值 <b>+5%</b>（不加成常规体验车；主动取消不退券）</span></label>'
+    : '';
   const items = list.map(m => {
     const q = dispatchQuote(m.id, car.model.price, tier, list)!;
     const mUsed = usedByMission[m.id] || 0;
@@ -406,7 +413,7 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
       '<span>' + esc(bonusText) + '</span></div>' +
       '<div class="dispatch-mission-foot">' +
       (canGo
-        ? '<button type="button" class="btn primary" data-dispatch-start="' + esc(m.id) + '" data-dispatch-car-id="' + esc(car.id) + '">立刻派车</button>'
+        ? '<button type="button" class="btn primary" data-dispatch-start="' + esc(m.id) + '" data-dispatch-car-id="' + esc(car.id) + '" data-dispatch-min-tier="' + m.minTier + '">立刻派车</button>'
         : '<span class="market-unavailable">' + esc(lockReason) + '</span>') +
       '</div></div>';
   }).join('');
@@ -414,6 +421,7 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
     '<div><h3>' + esc(car.model.name) + ' <span class="badge">T' + tier + '</span></h3>' +
     '<p>今日剩余派遣次数：<b>' + rem + ' / ' + limit + '</b>（进行中 ' + activeCount + '/' + maxConc + ' 辆 · 每车每日限 1 次）</p>' +
     '<p class="sub">派遣期间车辆不可停车或卖出；副业收益低于停车主业，多留不同档位闲车可解锁最高 5 车齐发。</p></div></section>' +
+    luckHtml +
     '<div class="dispatch-mission-list">' + items + '</div>';
 }
 

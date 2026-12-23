@@ -72,9 +72,9 @@ test('商店动态定价 E_fleet、日/周限购与背包上限', async t => {
   const s1 = await request('shop', a.token);
   assert.equal(s1.economyIndex, 16000);
   const insure1 = s1.items.find(i => i.id === 'insure');
-  assert.equal(insure1.price, 2200); // 16000 * 0.14
+  assert.equal(insure1.price, 1800); // 16000 * 0.11
   const shield1 = s1.items.find(i => i.id === 'shield');
-  assert.equal(shield1.price, 4200); // 16000 * 0.26
+  assert.equal(shield1.price, 3200); // 16000 * 0.20
 
   // 买 1 辆 m20：当日基准锁定不变，次日零点后才重算提升 E_fleet
   await request('cars/buy', a.token, { modelId: 'm20' });
@@ -372,8 +372,8 @@ test('相同价格的稳健、均衡和激进车共享商店报价、实付价�
     const shop = await request('shop', a.token);
     assert.equal(shop.economyIndex, 36100);
     assert.equal(shop.coneUnlockFee, 1800);
-    assert.deepEqual(Object.fromEntries(shop.items.map(i => [i.id, i.price])),
-      { insure: 5100, shield: 9400, bounty: 2900, cone: 1400 });
+    assert.deepEqual(Object.fromEntries(shop.items.filter(i => i.purchasable !== false).map(i => [i.id, i.price])),
+      { insure: 4000, shield: 7200, valet_vip: 1800, cone: 1400, dispatch_luck: 2500, bounty: 2900, report_coffee: 1100 });
   }
   const balance = (await request('me', a.token)).player.coins;
   const purchase = await request('shop/buy', a.token, { itemId: 'bounty' });
@@ -396,8 +396,8 @@ test('购买道具在扣款时按已扩容的名额选取最高基础满产，�
     request('me/expand-fleet', a.token, {})
   ]);
   assert.equal((await request('shop', a.token)).economyIndex, 36700);
-  assert.equal(purchase.price, 5100);
-  assert.equal(purchase.coins, expanded.coins - 5100);
+  assert.equal(purchase.price, 4000);
+  assert.equal(purchase.coins, expanded.coins - 4000);
   // 跨日后按扩容后的 3 车名额重算基准
   db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   assert.equal((await request('shop', a.token)).economyIndex, 29800);
@@ -407,7 +407,7 @@ test('购买道具在扣款时按已扩容的名额选取最高基础满产，�
   // 再次跨日后按实际剩余辆数重算基准
   db.run("UPDATE players SET economyIndexDay = '2020-01-01' WHERE id = ?", a.player.id);
   assert.equal((await request('shop', a.token)).economyIndex, 26000);
-  assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 3600);
+  assert.equal((await request('shop/buy', a.token, { itemId: 'insure' })).price, 2900);
 });
 
 test('拆旧版反光锥按最新名额核价，并保留另一终端已经支付的扩容费', async t => {

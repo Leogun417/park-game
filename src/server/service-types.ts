@@ -21,6 +21,7 @@ export interface CarRow {
   valetAt: number;
   valetMode?: string;
   valetFree?: number;
+  valetDiscount?: number;
   parkingId: string | null;
   parkedSlotId: string | null;
   parkedAt: number;
@@ -81,6 +82,7 @@ export interface PlayerRow {
   dailyTicketCount: number;
   reportFailDay?: string;
   reportFailCount?: number;
+  reportCdClearedAt?: number;
   unlockedModels: string;
   pokedexClaimed?: string;
   wxOpenid?: string;
@@ -121,6 +123,10 @@ export interface ShopItem {
   limit: number;
   bagCap: number;
   summary: string;
+  purchasable?: boolean;
+  category?: 'defense' | 'offense' | 'limited';
+  sourceNote?: string;
+  convertMult?: number;
 }
 
 export interface ActiveEffect {

@@ -1,6 +1,10 @@
 import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
 import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
+import {
+  DRIFT_CHARM_MAX_AGE_MS, PARTY_GIFT_DAILY_RECV_LIMIT, PARTY_GIFT_MIN_COINS,
+  PARTY_GIFT_MIN_PARK_MINUTES, PARTY_GIFT_RATE, REPORT_COFFEE_TTL_MS
+} from './rules';
 import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
 
 export function createItemEffects(services: Pick<GameServices,
@@ -9,7 +13,7 @@ export function createItemEffects(services: Pick<GameServices,
   | 'ESCORT_MIN_DISTINCT_REPORTERS' | 'ESCORT_MIN_REPORTS' | 'ESCORT_WINDOW_MS'
   | 'INSURE_MAX_AGE_MS' | 'ITEM_MAP' | 'LEDGER_MAX_ROWS'
   | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'VALET_VOUCHER_TTL_MS' | 'db' | 'fail'
-  | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
+  | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'localDayKey' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordMunicipalIncome' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
   | 'purgeExpiredCars' | 'settleToWallet' | 'trimHistory' | 'uid'
 > & { syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown }) {
@@ -19,7 +23,7 @@ export function createItemEffects(services: Pick<GameServices,
     ESCORT_MIN_DISTINCT_REPORTERS, ESCORT_MIN_REPORTS, ESCORT_WINDOW_MS,
     INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS,
     SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, VALET_VOUCHER_TTL_MS, db, fail, fleetEconomyIndex,
-    itemPriceForPlayer, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
+    itemPriceForPlayer, localDayKey, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
     recordMunicipalIncome, recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, trimHistory, uid
   } = services;
 
@@ -83,7 +87,7 @@ export function createItemEffects(services: Pick<GameServices,
     if (!carEffect || carEffect.effectType !== 'SHIELD') return null;
     const carOwner = db.get('SELECT * FROM players WHERE id = ?', car.playerId);
     const ownerE = fleetEconomyIndex(car.playerId, carOwner?.maxActiveCars || 2);
-    const paid = carEffect.payload?.lastPaidPrice || itemPriceForPlayer(ITEM_MAP.shield, ownerE);
+    const paid = carEffect.payload?.lastPaidPrice ?? itemPriceForPlayer(ITEM_MAP.shield, ownerE);
     const baseConsolation = Math.min(Math.round(ownerE * 0.12), Math.round(paid * 0.25));
     // 随手拍加急单撞上暗盾时，慰问金保底覆盖随手拍购价，避免举报人净亏
     const consolation = paidBountyPrice > 0 ? Math.max(paidBountyPrice, baseConsolation) : baseConsolation;
@@ -122,17 +126,25 @@ export function createItemEffects(services: Pick<GameServices,
     const inv = db.get('SELECT qty, lastPaidPrice FROM player_items WHERE playerId = ? AND itemId = ?', player.id, itemId);
     if (!inv || inv.qty <= 0) return fail(res, 400, '背包中没有「' + item.name + '」');
 
-    if (itemId === 'insure' || itemId === 'shield') {
+    if (itemId === 'insure' || itemId === 'shield' || itemId === 'drift_charm') {
       const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', targetId, player.id);
       if (!car?.parkingId || b.parkingId !== car.parkingId) return fail(res, 409, '停放状态已变化，请刷新');
       const slot = db.get('SELECT * FROM slots WHERE id = ?', car.parkedSlotId);
-      if (!slot || slot.playerId === player.id) return fail(res, 400, '自家车位不会挨贴条，无需使用该道具');
+      if (!slot || slot.playerId === player.id) return fail(res, 400, '自家车位不会挨贴条或举报，无需使用该道具');
       const parkedMs = Math.max(0, time - car.parkedAt);
       if (itemId === 'insure' && parkedMs > INSURE_MAX_AGE_MS) {
         return fail(res, 400, '防破防违停险须在停入 1 小时内投保');
       }
       if (itemId === 'shield' && parkedMs > SHIELD_MAX_AGE_MS) {
         return fail(res, 400, '「你知道我爸是谁吗」须在停入 1 小时内激活');
+      }
+      if (itemId === 'drift_charm') {
+        if (parkedMs > DRIFT_CHARM_MAX_AGE_MS) {
+          return fail(res, 400, '「排水渠甩尾符」须在停入 1 小时内挂上');
+        }
+        if (car.modelId === 'sp01') {
+          return fail(res, 400, '秋名山五菱自带排水渠过弯，无需叠加甩尾符');
+        }
       }
       if (getActiveCarEffect(car.id, time)) {
         return fail(res, 409, '该车已挂载防护道具，同车不可叠加');
@@ -145,7 +157,7 @@ export function createItemEffects(services: Pick<GameServices,
           return fail(res, 400, '同一好友车场 48 小时内只能触发一次金牌（还剩约 ' + leftH + ' 小时）');
         }
       }
-      const effectType = itemId === 'insure' ? 'INSURE' : 'SHIELD';
+      const effectType = itemId === 'insure' ? 'INSURE' : itemId === 'shield' ? 'SHIELD' : 'DRIFT_CHARM';
       const expiresAt = itemId === 'insure' ? (car.parkedAt + 24 * 3600 * 1000) : (car.parkedAt + CAP_MINUTES * 60000);
       db.transaction(() => {
         db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
@@ -154,6 +166,105 @@ export function createItemEffects(services: Pick<GameServices,
         uid('ef'), car.id, player.id, effectType, JSON.stringify({ lastPaidPrice: inv.lastPaidPrice }), expiresAt, time);
       });
       return ok(res, { itemId, carId: car.id, effectType, expiresAt });
+    }
+
+    if (itemId === 'report_coffee') {
+      const coffeeKey = 'report_coffee:' + player.id;
+      const existing = db.get(
+        "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
+        coffeeKey, time
+      );
+      if (existing) {
+        return fail(res, 409, '提神冰美式效果已激活，请先用于下一次免费早举报后再喝');
+      }
+      const expiresAt = time + REPORT_COFFEE_TTL_MS;
+      db.transaction(() => {
+        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
+        db.run('UPDATE players SET reportCdClearedAt = ? WHERE id = ?', time, player.id);
+        db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_FAIL_CD'", 'report_fail:' + player.id);
+        db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE'", coffeeKey);
+        db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
+          VALUES (?, 'pair', ?, ?, 'REPORT_COFFEE', '{}', ?, ?)`,
+        uid('ef'), coffeeKey, player.id, expiresAt, time);
+      });
+      return ok(res, { itemId, coffeeActive: true, reportCooldownUntil: 0, expiresAt });
+    }
+
+    if (itemId === 'party_gift') {
+      const hostId = targetId;
+      if (!hostId || isPublicLotId(hostId)) {
+        return fail(res, 400, '公共车场不可燃放满院发糖烟花，请选择好友车场');
+      }
+      const host = db.get<{ id: string; username: string; maxActiveCars: number; status: string }>(
+        "SELECT id, username, maxActiveCars, status FROM players WHERE id = ? AND status = 'active'",
+        hostId
+      );
+      if (!host) return fail(res, 400, '目标车场不存在或未活跃');
+      const minParkedAt = time - PARTY_GIFT_MIN_PARK_MINUTES * MINUTE_MS;
+      const foreignVisitors = db.all<{ playerId: string; username: string; maxActiveCars: number }>(
+        `SELECT DISTINCT c.playerId, p.username, p.maxActiveCars
+         FROM cars c
+         JOIN slots s ON s.id = c.parkedSlotId
+         JOIN players p ON p.id = c.playerId
+         WHERE s.playerId = ? AND c.playerId != s.playerId AND c.parkedAt <= ? AND p.status = 'active'`,
+        hostId, minParkedAt
+      );
+      if (!foreignVisitors.length) {
+        return fail(res, 400, '该车场内暂无停满 15 分钟的外来车辆，稍后再放烟花吧');
+      }
+      // 受益人去重并排除施放者本人（杜绝自停自放刷钱）
+      const recipientMap = new Map<string, { id: string; username: string; maxActiveCars: number }>();
+      if (host.id !== player.id) {
+        recipientMap.set(host.id, { id: host.id, username: host.username, maxActiveCars: host.maxActiveCars || 2 });
+      }
+      for (const v of foreignVisitors) {
+        if (v.playerId !== player.id) {
+          recipientMap.set(v.playerId, { id: v.playerId, username: v.username, maxActiveCars: v.maxActiveCars || 2 });
+        }
+      }
+      if (!recipientMap.size) {
+        return fail(res, 400, '院内没有其他好友可领取烟花彩头（自己不可领取自己的烟花）');
+      }
+      const msg = String(('message' in extra ? extra.message : '') || '').trim().slice(0, 20) || '大家停车发大财，沾沾喜气！';
+      const actorE = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
+      const dayKey = localDayKey(time);
+      const payout = db.transaction(() => {
+        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
+        let rewardedCount = 0;
+        let totalPaid = 0;
+        const details: { playerId: string; username: string; amount: number; capped: boolean }[] = [];
+        for (const r of recipientMap.values()) {
+          const recvKey = `partyGiftRecv:${r.id}:${dayKey}`;
+          const used = Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', recvKey)?.value || 0);
+          if (used >= PARTY_GIFT_DAILY_RECV_LIMIT) {
+            details.push({ playerId: r.id, username: r.username, amount: 0, capped: true });
+            continue;
+          }
+          const recE = fleetEconomyIndex(r.id, r.maxActiveCars);
+          const amt = Math.max(PARTY_GIFT_MIN_COINS, Math.round((Math.min(actorE, recE) * PARTY_GIFT_RATE) / 50) * 50);
+          db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', recvKey, String(used + 1));
+          db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amt, r.id);
+          pushLedger(r.id, 'PARTY_GIFT', amt, hostId, time, player.username);
+          rewardedCount++;
+          totalPaid += amt;
+          details.push({ playerId: r.id, username: r.username, amount: amt, capped: false });
+        }
+        pushFeed('PARTY_GIFT', player.id, player.username, host.id === player.id ? null : host.id, host.id === player.id ? null : host.username,
+          `🧧 ${player.username} 在 ${host.username} 的停车场燃放了「满院发糖烟花」：「${msg}」，向 ${rewardedCount} 位好友共派发 +${totalPaid.toLocaleString('zh-CN')} 金币彩头！`, time);
+        trimHistory('ledger', LEDGER_MAX_ROWS);
+        return { rewardedCount, totalPaid, details };
+      });
+      sendSse({ type: 'refresh' });
+      sendSse({ type: 'feed' });
+      return ok(res, { itemId, hostId, hostUsername: host.username, message: msg, ...payout });
+    }
+
+    if (itemId === 'valet_vip' || itemId === 'dispatch_luck' || itemId === 'report_waiver') {
+      return fail(res, 400, itemId === 'valet_vip'
+        ? '请在停车预约「直接回库」代驾时勾选使用金牌代驾券'
+        : itemId === 'dispatch_luck'
+          ? '请在派出 T2+ 副业派遣时勾选使用副业幸运符'
+          : '请在发起免费早举报时勾选使用执法免责券');
     }
 
     if (itemId === 'cone') {

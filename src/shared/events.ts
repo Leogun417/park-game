@@ -38,7 +38,7 @@ export const XMAS_DISPATCH_MISSION: DispatchMission = {
   bonusBaseChance: 0.34,
   bonusPerExtraTier: 0,
   bonusMaxChance: 0.34,
-  bonusLabel: '18% 掉 8h 随机特殊限定车（含圣诞雪橇） · 16% 常规道具',
+  bonusLabel: '18% 掉 8h 随机特殊限定车（含圣诞雪橇） · 16% 道具（含限定「满院发糖烟花」/「执法免责券」）',
   dailyLimit: 1,
   maxConcurrent: 1
 };

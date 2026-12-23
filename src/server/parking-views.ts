@@ -265,13 +265,18 @@ export function createParkingViews(services: Pick<GameServices,
       "SELECT max(createdAt) AS lastAt FROM reports WHERE reporterId = ? AND id NOT LIKE 'rb_%'",
       player.id
     )?.lastAt ?? 0;
-    const successCdUntil = lastReportAt && lastReportAt + REPORT_COOLDOWN_MS > time
+    const clearedAt = player.reportCdClearedAt || 0;
+    const successCdUntil = lastReportAt && lastReportAt > clearedAt && lastReportAt + REPORT_COOLDOWN_MS > time
       ? lastReportAt + REPORT_COOLDOWN_MS : 0;
     const failCdUntil = db.get<{ expiresAt: number }>(
       "SELECT expiresAt FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_FAIL_CD' AND expiresAt > ?",
       'report_fail:' + player.id, time
     )?.expiresAt ?? 0;
     const reportCooldownUntil = Math.max(successCdUntil, failCdUntil);
+    const reportCoffeeActive = Boolean(db.get(
+      "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
+      'report_coffee:' + player.id, time
+    ));
 
     // 汇总每位玩家的车辆公开动态（精简载荷不重复传完整 model 字典，不暴露私密道具）
     const activeShields = new Map<string, { expiresAt: number }>();
@@ -330,6 +335,7 @@ export function createParkingViews(services: Pick<GameServices,
       publicLotSummary: services.getPublicLotSummary ? services.getPublicLotSummary(time) : null,
       lotCooldowns, exitLotCooldownMs: EXIT_LOT_COOLDOWN_MS,
       reportCooldownUntil,
+      reportCoffeeActive,
       ticketRule: {
         safeMinutes: SAFE_PARK_MINUTES, capMinutes: CAP_MINUTES, overtimeCapMinutes: OVERTIME_CAP_MINUTES,
         hostShare: TICKET_HOST_SHARE, extraShare: TICKET_EXTRA_SHARE,

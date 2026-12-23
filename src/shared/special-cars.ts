@@ -84,8 +84,8 @@ export const SPECIAL_MODEL_DEFS: readonly SpecialModelDef[] = [
       icon: '🍬',
       name: '顺手蹭喜糖',
       category: 'social',
-      summary: '停入时同院每有 1 辆停满 ≥15 分钟的好友外来车，收益 +8%（最高 +16%）；被贴条时从基础 15% 市政税池向同院邻居均分喜糖（每人最高 500，账目公开）。',
-      params: { neighborMinMinutes: 15, bonusPerNeighborPct: 8, maxBonusPct: 16, candyCapPerNeighbor: 500 }
+      summary: '停入时同院每有 1 辆停满 ≥15 分钟的好友外来车，收益 +8%（最高 +16%）；被贴条时从基础 15% 市政税池向同院邻居均分喜糖（单人按邻居车队基准 5% 动态封顶，保底 200，账目公开）。',
+      params: { neighborMinMinutes: 15, bonusPerNeighborPct: 8, maxBonusPct: 16, candyCapRate: 0.05, candyCapMin: 200 }
     }
   },
   {
@@ -127,8 +127,8 @@ export const SPECIAL_MODEL_DEFS: readonly SpecialModelDef[] = [
       icon: '🛷',
       name: '烟囱空投',
       category: 'social',
-      summary: '停满 ≥4h 安全回库时，自己额外获 +12% 圣诞红包，同时给车位主空投 5%（上限 3,000）圣诞袜小礼（每日限 2 次）。',
-      params: { minMinutes: 240, ownerBonusRate: 0.12, hostGiftRate: 0.05, hostGiftCap: 3000, dailyLimit: 2 }
+      summary: '停满 ≥4h 安全回库时，自己额外获 +12% 圣诞红包，同时给车位主空投 5%（按车位主车队基准 6% 动态封顶）圣诞袜小礼（每日限 2 次）。',
+      params: { minMinutes: 240, ownerBonusRate: 0.12, hostGiftRate: 0.05, hostGiftCapRate: 0.06, dailyLimit: 2 }
     }
   }
 ];

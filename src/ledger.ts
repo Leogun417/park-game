@@ -17,7 +17,7 @@ const LEDGER_NAME: Record<string, string> = {
   CONE_UNLOCK: '拆除反光锥', POKEDEX_REWARD: '图鉴阶段奖励', DISPATCH_REWARD: '副业派遣酬劳',
   EVENT_GIFT: '圣诞节日大礼包', SKILL_BONUS: '特殊车技能奖励', TEMP_ABANDON: '体验车折现回收',
   WELCOME_BONUS: '迎宾位停车奖励', WELCOME_FEE: '迎宾招财牌场地费',
-  FRIENDLY_LOT_REWARD: '友善车场口碑补贴', FEED_REACTION: '动态互动彩蛋'
+  FRIENDLY_LOT_REWARD: '友善车场口碑补贴', FEED_REACTION: '动态互动彩蛋', PARTY_GIFT: '满院发糖烟花'
 };
 
 const LEDGER_ICON: Record<string, string> = {
@@ -26,7 +26,7 @@ const LEDGER_ICON: Record<string, string> = {
   SELL_CAR: '🏷️', ADMIN_ADJUST: '🛠️', MIGRATION_REFUND: '↩️', EXPAND_FLEET: '📈',
   BUY_ITEM: '🎒', ITEM_REFUND: '💝', BOUNTY_REWARD: '🤝', CONE_UNLOCK: '🚧',
   POKEDEX_REWARD: '📖', DISPATCH_REWARD: '💼', EVENT_GIFT: '🎅', SKILL_BONUS: '✨', TEMP_ABANDON: '💱',
-  WELCOME_BONUS: '🏮', WELCOME_FEE: '🏮', FRIENDLY_LOT_REWARD: '🌟', FEED_REACTION: '🎉'
+  WELCOME_BONUS: '🏮', WELCOME_FEE: '🏮', FRIENDLY_LOT_REWARD: '🌟', FEED_REACTION: '🎉', PARTY_GIFT: '🧧'
 };
 
 function ledgerSource(entry: LedgerEntry, renderPlayer: RenderPlayer): string {

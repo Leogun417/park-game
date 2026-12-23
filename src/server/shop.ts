@@ -3,20 +3,54 @@ import type { GameServices, Request, Response, ShopItem } from './service-types'
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
   {
-    id: 'insure', name: '防破防违停险', icon: '🧾', mult: 0.14, period: 'day', limit: 2, bagCap: 2,
+    id: 'insure', name: '防破防违停险', icon: '🧾', mult: 0.11, period: 'day', limit: 2, bagCap: 2,
+    purchasable: true, category: 'defense',
     summary: '**停车后 1 小时内**投保：**6 小时**内不被免费举报，挨罚时罚单再减 **60%**。不防贴条与随手拍，8 小时后的超时加罚不保；离线同样生效。'
   },
   {
-    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.26, period: 'week', limit: 1, bagCap: 1,
+    id: 'shield', name: '你知道我爸是谁吗', icon: '👑', mult: 0.20, period: 'week', limit: 1, bagCap: 1,
+    purchasable: true, category: 'defense',
     summary: '**停入 1 小时内**激活：首次被贴条或举报**免罚一次**，并公开开盾护到 **8 小时**；若平安离开未触发护盾，**自动返还 25% 购价**。同一院子 **48 小时**限用一次。'
   },
   {
-    id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.08, period: 'day', limit: 1, bagCap: 2,
-    summary: '**停满 3 小时**可用：**必定成功**，跳过冷却、隐匿与甩尾，按全额罚金结算。线人费为实扣的 **35%**（早举报，封顶 **1.2 倍**购价，不计分红）或 **50%**（大肥鱼，封顶 **3 倍**购价，计分红）；先买先用，逐张按购价结算。'
+    id: 'valet_vip', name: '金牌代驾券', icon: '🎩', mult: 0.05, period: 'week', limit: 2, bagCap: 2,
+    purchasable: true, category: 'defense',
+    summary: '预约**直接回库**时勾选使用：**不占每日 2 次代驾额度**，且本次回库手续费**减半（8% → 4%）**。装甲车免费回库或持有护航免单券时不可叠加；提前离场/被抓不退券。'
   },
   {
     id: 'cone', name: '迎宾招财牌', icon: '🏮', mult: 0.04, period: 'week', limit: 2, bagCap: 2,
+    purchasable: true, category: 'defense',
     summary: '挂在**自家空位**上持续 **6 小时**（每院限挂 1 位）：好友停满 **1 小时**且未被你贴条安全离开时，好友额外拿 **+10%** 停车奖励，你稳拿 **6% 车队基准**迎宾场地费；若中途贴条则作废。'
+  },
+  {
+    id: 'dispatch_luck', name: '副业幸运符', icon: '🍀', mult: 0.07, period: 'week', limit: 1, bagCap: 2,
+    purchasable: true, category: 'defense',
+    summary: '派出 **T2+ 常规派遣**时勾选使用：本次派遣的**特殊限定车 / 限定道具**掉率绝对值 **+5%**（不加成常规体验车）；主动取消派遣不退券。'
+  },
+  {
+    id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.08, period: 'day', limit: 1, bagCap: 2,
+    purchasable: true, category: 'offense',
+    summary: '**停满 3 小时**可用：**必定成功**，跳过冷却、隐匿与甩尾，按全额罚金结算。线人费为实扣的 **35%**（早举报，封顶 **1.2 倍**购价，不计分红）或 **50%**（大肥鱼，封顶 **3 倍**购价，计分红）；先买先用，逐张按购价结算。'
+  },
+  {
+    id: 'report_coffee', name: '提神冰美式', icon: '☕', mult: 0.03, period: 'week', limit: 3, bagCap: 2,
+    purchasable: true, category: 'offense',
+    summary: '**立即清零**当前免费举报冷却（不重置当日早报失败梯度），并使你**下一次免费早举报成功率 +10%（上限 85%）**；提神状态生效期间不可重复饮用。'
+  },
+  {
+    id: 'drift_charm', name: '排水渠甩尾符', icon: '🛞', mult: 0, convertMult: 0.05, period: 'week', limit: 0, bagCap: 1,
+    purchasable: false, category: 'limited', sourceNote: '剧组替身 / 神秘大佬派遣、活动掉落',
+    summary: '**停入 1 小时内**暗挂在普通车上（与保险/金牌互斥，秋名山五菱不可用）：离线生效，遭遇路人免费举报时 **100% 触发一次甩尾闪避 + 30 分钟免疫**（不防贴条与随手拍）。'
+  },
+  {
+    id: 'report_waiver', name: '执法免责券', icon: '🪪', mult: 0, convertMult: 0.04, period: 'week', limit: 0, bagCap: 2,
+    purchasable: false, category: 'limited', sourceNote: '顺风接单 / 神秘大佬派遣、活动掉落',
+    summary: '发起**免费早举报**时勾选消耗：若本次举报失败，**免除失败罚款、不升当日失败梯度，且冷却减半（15 分钟）**；大肥鱼无需使用。'
+  },
+  {
+    id: 'party_gift', name: '满院发糖烟花', icon: '🧧', mult: 0, convertMult: 0.04, period: 'week', limit: 0, bagCap: 2,
+    purchasable: false, category: 'limited', sourceNote: '节日活动礼包 / 活动派遣、大佬接机彩蛋',
+    summary: '在活跃好友车场燃放烟花 + 20 字祝福（禁公共车场、院内须至少有 1 辆停满 15m 外来车）：给车位主及符合条件的外来车主（不含自己）每人发 **3% 双方最小车队基准**彩头（保底 500，每人每日限领 2 次）。'
   }
 ];
 export const ITEM_MAP = Object.fromEntries(SHOP_ITEMS.map(item => [item.id, item]));
@@ -91,7 +125,8 @@ export function createShop(services: Pick<GameServices,
   }
 
   function itemPriceForPlayer(item: ShopItem, eValue: number) {
-    return Math.max(500, Math.round((eValue * item.mult) / 100) * 100);
+    const mult = item.purchasable === false ? (item.convertMult ?? 0.04) : item.mult;
+    return Math.max(500, Math.round((eValue * mult) / 100) * 100);
   }
 
   function shop(req: Request, res: Response, url: URL) {
@@ -103,21 +138,29 @@ export function createShop(services: Pick<GameServices,
       json_extract(bountyPrices, '$[0]') AS nextPaidPrice FROM player_items WHERE playerId = ?`, player.id);
     const invMap = Object.fromEntries(invRows.map(r => [r.itemId, r]));
     const returns = db.all('SELECT id, itemId FROM item_returns WHERE playerId=? AND claimedAt IS NULL ORDER BY rowid', player.id);
+    const coffeeActive = Boolean(db.get(
+      "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
+      'report_coffee:' + player.id, time
+    ));
     const items = SHOP_ITEMS.map(item => {
+      const purchasable = item.purchasable !== false;
       const periodKey = itemPeriodKey(item, time);
-      const bought = db.get('SELECT coalesce(sum(qty), 0) AS c FROM shop_purchases WHERE playerId = ? AND itemId = ? AND periodKey = ?',
-        player.id, item.id, periodKey).c;
+      const bought = purchasable
+        ? db.get('SELECT coalesce(sum(qty), 0) AS c FROM shop_purchases WHERE playerId = ? AND itemId = ? AND periodKey = ?',
+          player.id, item.id, periodKey).c
+        : 0;
       const inv = invMap[item.id] || { qty: 0, lastPaidPrice: 0 };
-      const price = itemPriceForPlayer(item, eValue);
+      const price = purchasable ? itemPriceForPlayer(item, eValue) : 0;
       return {
         pendingReturns: returns.filter(r => r.itemId === item.id).map(r => r.id),
-        ...item, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice, nextPaidPrice: inv.nextPaidPrice ?? 0,
-        boughtInPeriod: bought, remainingLimit: Math.max(0, item.limit - bought)
+        ...item, purchasable, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice, nextPaidPrice: inv.nextPaidPrice ?? 0,
+        boughtInPeriod: bought, remainingLimit: purchasable ? Math.max(0, item.limit - bought) : 0
       };
     });
     return ok(res, {
       economyIndex: eValue,
       coneUnlockFee: Math.max(500, Math.round((eValue * 0.05) / 100) * 100),
+      reportCoffeeActive: coffeeActive,
       items
     });
   }
@@ -137,6 +180,7 @@ export function createShop(services: Pick<GameServices,
     if (!player) return;
     const item = ITEM_MAP[String(b.itemId || '')];
     if (!item) return fail(res, 400, '道具不存在');
+    if (item.purchasable === false) return fail(res, 400, '该限定道具不可购买，仅限副业派遣或活动掉落');
     const time = Date.now();
     const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
     const price = itemPriceForPlayer(item, eValue);

@@ -188,17 +188,21 @@ export function createFleetUi({
         const car = state.cars.find(c => c.id === btn.dataset.dispatchCar && c.status === 'IDLE');
         if (!car) return toast('只能派遣空闲车辆', true);
         if (car.expiresAt) return toast('限时体验车不可外出派遣', true);
-        openModal('💼 选择副业派遣项目', renderDispatchModal(car, state.dispatchState));
+        const luckQty = state.shopState.items.find(it => it.id === 'dispatch_luck')?.qty || 0;
+        openModal('💼 选择副业派遣项目', renderDispatchModal(car, state.dispatchState, luckQty));
     } },
     { selector: '[data-dispatch-start]', run: async (btn: HTMLButtonElement) => {
         btn.disabled = true;
         try {
+          const minTier = Number(btn.dataset.dispatchMinTier || 1);
+          const luckCheck = document.getElementById('dispatch-use-luck') as HTMLInputElement | null;
+          const useLuck = Boolean(luckCheck?.checked && minTier >= 2);
           const d = await api('/api/dispatch/start', {
             method: 'POST',
-            body: { carId: btn.dataset.dispatchCarId!, missionId: btn.dataset.dispatchStart! }
+            body: { carId: btn.dataset.dispatchCarId!, missionId: btn.dataset.dispatchStart!, useLuck }
           });
           closeModal();
-          toast('已派出 ' + d.dispatch.modelName + ' 执行「' + d.dispatch.missionName + '」');
+          toast('已派出 ' + d.dispatch.modelName + ' 执行「' + d.dispatch.missionName + '」' + (useLuck ? '（🍀 已附副业幸运符 +5%）' : ''));
           await loadAll();
         } catch (err) {
           btn.disabled = false;
@@ -296,7 +300,61 @@ export function createFleetUi({
         openModal('车型图鉴', renderPokedexModal(state.models, unlocked, pdx.bonusPct));
     } },
     { selector: '#btn-my-items', run: () => {
-        openModal('我的道具', renderMyItems(state.shopState));
+        openModal('我的道具', renderMyItems({ ...state.shopState, reportCoffeeActive: state.reportCoffeeActive || state.shopState.reportCoffeeActive }));
+    } },
+    { selector: '[data-use-coffee]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        try {
+          await api('/api/items/use', { method: 'POST', body: { itemId: 'report_coffee' } });
+          state.reportCoffeeActive = true;
+          state.reportCooldownUntil = 0;
+          closeModal();
+          toast('☕ 提神冰美式生效！免费举报冷却已清零，下次免费早举报成功率 +10%（上限 85%）');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
+    { selector: '[data-open-party-gift]', run: () => {
+        const me = state.me;
+        if (!me) return;
+        const lotMap = new Map<string, { id: string; label: string }>();
+        for (const s of state.slots) {
+          if (s.isPublic || lotMap.has(s.ownerId)) continue;
+          const name = s.ownerDisplayParkName || (s.ownerNickname + '的停车场');
+          lotMap.set(s.ownerId, { id: s.ownerId, label: name + (s.ownerId === me.id ? '（我家）' : '') });
+        }
+        const lots = [...lotMap.values()];
+        if (!lots.length) return toast('暂无可燃放烟花的活跃车场', true);
+        const defaultId = lotMap.has(state.activeLotOwnerId) ? state.activeLotOwnerId : lots[0].id;
+        openModal('🧧 燃放满院发糖烟花',
+          '<form id="party-gift-form">' +
+          '<label class="dialog-field">选择车场（须至少有 1 辆停满 15m 外来车）<select id="party-gift-lot">' +
+          lots.map(l => '<option value="' + esc(l.id) + '"' + (l.id === defaultId ? ' selected' : '') + '>' + esc(l.label) + '</option>').join('') +
+          '</select></label>' +
+          '<label class="dialog-field" style="margin-top:10px">烟花祝福语（最多 20 字，同步上朋友圈）' +
+          '<input id="party-gift-msg" maxlength="20" value="大家停车发大财，沾沾喜气！" placeholder="大家停车发大财，沾沾喜气！"></label>' +
+          '<p class="vehicle-status-note">给车位主及院内停满 15m 的外来车主（不含自己）每人派发 3% 双方最小车队基准彩头（保底 500，每人每日限领 2 次）。</p>' +
+          '<footer class="parking-dialog-footer"><button type="button" class="btn" id="party-gift-cancel">再想想</button>' +
+          '<button class="dialog-action" id="party-gift-confirm">🧧 点燃烟花</button></footer></form>');
+        $('#party-gift-cancel').onclick = closeModal;
+        $('#party-gift-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const confirmBtn = $<HTMLButtonElement>('#party-gift-confirm');
+          confirmBtn.disabled = true;
+          try {
+            const targetId = $<HTMLSelectElement>('#party-gift-lot').value;
+            const message = $<HTMLInputElement>('#party-gift-msg').value;
+            const d = await api('/api/items/use', { method: 'POST', body: { itemId: 'party_gift', targetId, extra: { message } } });
+            closeModal();
+            toast('🧧 烟花绽放！向 ' + (d.rewardedCount ?? 0) + ' 位好友共派发 +' + (d.totalPaid ?? 0).toLocaleString('zh-CN') + ' 金币彩头！');
+            await loadAll();
+          } catch (err) {
+            confirmBtn.disabled = false;
+            toast(errorMessage(err), true);
+          }
+        };
     } },
     { selector: '#btn-expand-fleet', run: () => {
         const me = state.me;

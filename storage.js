@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 20) throw new Error('数据库版本比当前程序更新');
-      if (version === 20) return;
+      if (version < 0 || version > 21) throw new Error('数据库版本比当前程序更新');
+      if (version === 21) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -560,9 +560,28 @@ function openStore(dir) {
         connection.exec('CREATE INDEX IF NOT EXISTS municipal_treasury_created ON municipal_treasury(createdAt)');
         connection.exec('CREATE INDEX IF NOT EXISTS municipal_treasury_source ON municipal_treasury(sourceType, createdAt)');
       }
+      function upgradeV21(fromVersion) {
+        if (fromVersion >= 21) return;
+        const carCols = db.all('PRAGMA table_info(cars)').map(c => c.name);
+        if (!carCols.includes('valetDiscount')) {
+          connection.exec('ALTER TABLE cars ADD COLUMN valetDiscount INTEGER NOT NULL DEFAULT 0');
+        }
+        const playerCols = db.all('PRAGMA table_info(players)').map(c => c.name);
+        if (!playerCols.includes('reportCdClearedAt')) {
+          connection.exec('ALTER TABLE players ADD COLUMN reportCdClearedAt INTEGER NOT NULL DEFAULT 0');
+        }
+        const hasDispatch = db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'car_dispatches'").length > 0;
+        if (hasDispatch) {
+          const dspCols = db.all('PRAGMA table_info(car_dispatches)').map(c => c.name);
+          if (!dspCols.includes('luckBoost')) {
+            connection.exec('ALTER TABLE car_dispatches ADD COLUMN luckBoost INTEGER NOT NULL DEFAULT 0');
+          }
+        }
+      }
       if (version >= 10) {
         upgradeSpecialCars(version);
         upgradeV18(version);
+        upgradeV21(version);
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
@@ -570,7 +589,9 @@ function openStore(dir) {
         upgradeDispatches(version);
         upgradeV19(version);
         upgradeV20(version);
-        connection.exec('PRAGMA user_version = 20');
+        // car_dispatches 可能在 upgradeDispatches 中才新建，确保 luckBoost 存在
+        upgradeV21(version);
+        connection.exec('PRAGMA user_version = 21');
         return;
       }
       if (version === 0) {
@@ -586,6 +607,7 @@ function openStore(dir) {
         }
         upgradeSpecialCars(version);
         upgradeV18(version);
+        upgradeV21(version);
         upgradeParking();
         upgradeWechat(version);
         upgradeEconomyIndex(version);
@@ -593,7 +615,8 @@ function openStore(dir) {
         upgradeDispatches(version);
         upgradeV19(version);
         upgradeV20(version);
-        connection.exec('PRAGMA user_version = 20');
+        upgradeV21(version);
+        connection.exec('PRAGMA user_version = 21');
         return;
       }
       if (version < 2) {
@@ -657,6 +680,7 @@ function openStore(dir) {
       }
       upgradeSpecialCars(version);
       upgradeV18(version);
+      upgradeV21(version);
       upgradeParking();
       upgradeWechat(version);
       upgradeEconomyIndex(version);
@@ -664,7 +688,8 @@ function openStore(dir) {
       upgradeDispatches(version);
       upgradeV19(version);
       upgradeV20(version);
-      connection.exec('PRAGMA user_version = 20');
+      upgradeV21(version);
+      connection.exec('PRAGMA user_version = 21');
     });
     return db;
   } catch (error) {

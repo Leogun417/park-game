@@ -60,12 +60,12 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
 
   let viewsRef: ReturnType<typeof createParkingViews> | null = null;
   const publicLots = createPublicLots(base);
+  const shop = createShop(base);
   const vehicles = createVehicleSettlement({
-    ...base,
+    ...base, ...shop,
     isHotspotHost: (playerId, time) => Boolean(viewsRef?.getDailyHotspots(time).some(host => host.id === playerId)),
     syncPublicLots: publicLots.syncPublicLots
   });
-  const shop = createShop(base);
   let dispatchRef: ReturnType<typeof createDispatch> | null = null;
   const fleet = createFleet({
     ...base, ...vehicles,

@@ -61,6 +61,7 @@ export function createSnapshotRenderer(state: UiState, {
     state.hotspots = lots.hotspots || [];
     state.lotCooldowns = lots.lotCooldowns || {};
     state.reportCooldownUntil = lots.reportCooldownUntil || 0;
+    state.reportCoffeeActive = Boolean((lots as { reportCoffeeActive?: boolean }).reportCoffeeActive);
     state.ticketRule = lots.ticketRule;
     updateParkingView(state.slots, state.ticketRule);
     updateHeader();
@@ -108,7 +109,12 @@ export function createSnapshotRenderer(state: UiState, {
     if (snapshot.messages) state.messages = snapshot.messages.list;
     if (snapshot.feed) state.feed = snapshot.feed.list || [];
     if (snapshot.history) state.parkingHistory = snapshot.history.list || [];
-    if (snapshot.shop) state.shopState = snapshot.shop;
+    if (snapshot.shop) {
+      state.shopState = snapshot.shop;
+      if (snapshot.shop.reportCoffeeActive !== undefined) {
+        state.reportCoffeeActive = Boolean(snapshot.shop.reportCoffeeActive);
+      }
+    }
     markAllDirty();
     renderTab(state.currentTab || 'home', true);
     // updateHeader 在 applyCoreSnapshot 里跑，那时 feed 还是旧列表；
