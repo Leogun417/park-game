@@ -283,8 +283,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 21) throw new Error('数据库版本比当前程序更新');
-      if (version === 21) return;
+      if (version < 0 || version > 22) throw new Error('数据库版本比当前程序更新');
+      if (version === 22) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -578,6 +578,39 @@ function openStore(dir) {
           }
         }
       }
+      function upgradeV22(fromVersion) {
+        if (fromVersion >= 22) return;
+        const carCols = db.all('PRAGMA table_info(cars)').map(c => c.name);
+        if (!carCols.includes('source')) {
+          connection.exec("ALTER TABLE cars ADD COLUMN source TEXT NOT NULL DEFAULT ''");
+        }
+        // 回填已领取节日礼包体验车的来源标记，避免后续派遣继续误折现
+        db.run(`UPDATE cars SET source = 'event_gift'
+          WHERE source = '' AND expiresAt > 0
+            AND EXISTS (
+              SELECT 1 FROM meta m
+              WHERE m.key LIKE 'eventGift:%:' || cars.playerId
+                AND CAST(m.value AS INTEGER) = cars.createdAt
+            )`);
+        if (fromVersion > 0 && !db.get("SELECT 1 FROM meta WHERE key = 'xmas2026DispatchCompensatedAt'")) {
+          const hasDispatch = db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'car_dispatches'").length > 0;
+          const time = Date.now();
+          let compensated = [];
+          if (hasDispatch) {
+            const { compensateXmasGiftDispatchConversions } = require('./runtime/server/dispatch');
+            compensated = compensateXmasGiftDispatchConversions(
+              db,
+              time,
+              prefix => prefix + '_' + crypto.randomBytes(12).toString('hex'),
+              (min, max) => crypto.randomInt(min, max)
+            );
+          }
+          db.run(
+            "INSERT INTO meta (key, value) VALUES ('xmas2026DispatchCompensatedAt', ?)",
+            JSON.stringify({ at: time, compensated })
+          );
+        }
+      }
       if (version >= 10) {
         upgradeSpecialCars(version);
         upgradeV18(version);
@@ -591,7 +624,8 @@ function openStore(dir) {
         upgradeV20(version);
         // car_dispatches 可能在 upgradeDispatches 中才新建，确保 luckBoost 存在
         upgradeV21(version);
-        connection.exec('PRAGMA user_version = 21');
+        upgradeV22(version);
+        connection.exec('PRAGMA user_version = 22');
         return;
       }
       if (version === 0) {
@@ -616,7 +650,8 @@ function openStore(dir) {
         upgradeV19(version);
         upgradeV20(version);
         upgradeV21(version);
-        connection.exec('PRAGMA user_version = 21');
+        upgradeV22(version);
+        connection.exec('PRAGMA user_version = 22');
         return;
       }
       if (version < 2) {
@@ -689,7 +724,8 @@ function openStore(dir) {
       upgradeV19(version);
       upgradeV20(version);
       upgradeV21(version);
-      connection.exec('PRAGMA user_version = 21');
+      upgradeV22(version);
+      connection.exec('PRAGMA user_version = 22');
     });
     return db;
   } catch (error) {

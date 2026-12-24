@@ -2,10 +2,11 @@ import {
   DISPATCH_MISSIONS, dispatchBaseIncome, dispatchMissionById, dispatchQuote,
   evaluateDispatchTier, type DispatchMission
 } from '../shared/dispatch';
-import { SPECIAL_MODEL_DEFS, specialDefById } from '../shared/special-cars';
+import { computeSpecialEffectivePrice, SPECIAL_MODEL_DEFS, specialDefById } from '../shared/special-cars';
 import type { SeasonalEvent } from '../shared/events';
+import { modelOf as catalogModelOf } from './catalog';
 import { DISPATCH_LUCK_BONUS_BPS } from './rules';
-import type { CarModel, GameServices, Request, Response, ShopItem } from './service-types';
+import type { CarModel, GameDatabase, GameServices, Request, Response, ShopItem } from './service-types';
 
 interface DispatchRow {
   id: string;
@@ -55,7 +56,10 @@ export function createDispatch(services: Pick<GameServices,
     extraCoins: number;
     note: string;
   } {
-    const hasTemp = Boolean(db.get('SELECT 1 FROM cars WHERE playerId = ? AND expiresAt > ? LIMIT 1', playerId, time));
+    const hasTemp = Boolean(db.get(
+      "SELECT 1 FROM cars WHERE playerId = ? AND expiresAt > ? AND source != 'event_gift' LIMIT 1",
+      playerId, time
+    ));
     if (hasTemp) {
       const cash = Math.max(1000, Math.round((baseInc * 0.20) / 100) * 100);
       return {
@@ -64,7 +68,7 @@ export function createDispatch(services: Pick<GameServices,
       };
     }
     const specialId = pickWeightedSpecialId(time, includeEventCars);
-    createCar(playerId, specialId, time, time + hours * 3600_000);
+    createCar(playerId, specialId, time, time + hours * 3600_000, 'dispatch');
     const def = specialDefById(specialId)!;
     const model = modelOf({ modelId: specialId });
     return {
@@ -194,7 +198,10 @@ export function createDispatch(services: Pick<GameServices,
     extraCoins: number;
     note: string;
   } {
-    const hasTemp = Boolean(db.get('SELECT 1 FROM cars WHERE playerId = ? AND expiresAt > ? LIMIT 1', playerId, time));
+    const hasTemp = Boolean(db.get(
+      "SELECT 1 FROM cars WHERE playerId = ? AND expiresAt > ? AND source != 'event_gift' LIMIT 1",
+      playerId, time
+    ));
     const pool = MODELS.filter(m => m.tier === targetTier && countCars(playerId, m.id) < MAX_PER_MODEL);
     if (hasTemp || !pool.length) {
       const cash = Math.max(1000, Math.round((baseInc * 0.20) / 100) * 100);
@@ -206,7 +213,7 @@ export function createDispatch(services: Pick<GameServices,
       };
     }
     const picked = pool[crypto.randomInt(0, pool.length)];
-    createCar(playerId, picked.id, time, time + hours * 3600_000);
+    createCar(playerId, picked.id, time, time + hours * 3600_000, 'dispatch');
     return {
       tempModel: picked,
       extraCoins: 0,
@@ -586,4 +593,128 @@ export function createDispatch(services: Pick<GameServices,
   }
 
   return { getDispatchState, dispatchOverview, dispatchStart, dispatchClaim, dispatchCancel };
+}
+
+export interface XmasDispatchCompensationRecord {
+  playerId: string;
+  username: string;
+  dispatchId: string;
+  modelId: string;
+  modelName: string;
+}
+
+/**
+ * 一次性补发迁移：查找因领取 2026 圣诞大礼包（12h 雪橇车）而在礼包有效期内
+ * 触发「当前已有体验车，自动折现」且当时并无其他派遣体验车的玩家，
+ * 每位受影响玩家补发 1 辆 8 小时随机特殊限定车（sp01~sp06，避免与雪橇重复），原折现金币保留。
+ */
+export function compensateXmasGiftDispatchConversions(
+  db: GameDatabase,
+  time: number,
+  uid: (prefix: string) => string,
+  randomInt: (min: number, max: number) => number
+): XmasDispatchCompensationRecord[] {
+  const giftRows = db.all<{ key: string; value: string }>(
+    "SELECT key, value FROM meta WHERE key LIKE 'eventGift:xmas_2026:%'"
+  );
+  if (!giftRows.length) return [];
+
+  const candidates = SPECIAL_MODEL_DEFS.filter(d => !d.eventOnly);
+  const totalWeight = candidates.reduce((s, d) => s + d.weight, 0);
+  const pickSpecial = () => {
+    let r = randomInt(0, totalWeight);
+    for (const d of candidates) {
+      if (r < d.weight) return d;
+      r -= d.weight;
+    }
+    return candidates[0];
+  };
+
+  const compensated: XmasDispatchCompensationRecord[] = [];
+  for (const row of giftRows) {
+    const playerId = row.key.slice('eventGift:xmas_2026:'.length);
+    const giftClaimedAt = Number(row.value);
+    if (!playerId || !Number.isFinite(giftClaimedAt) || giftClaimedAt <= 0) continue;
+    const giftExpiresAt = giftClaimedAt + 12 * 3600_000;
+
+    const player = db.get<{ id: string; username: string; specialUnlocked?: string }>(
+      'SELECT id, username, specialUnlocked FROM players WHERE id = ?',
+      playerId
+    );
+    if (!player) continue;
+
+    const convertedRows = db.all<{ id: string; claimedAt: number; rewardSummary: string }>(
+      `SELECT id, claimedAt, rewardSummary FROM car_dispatches
+       WHERE playerId = ? AND status = 'CLAIMED'
+         AND claimedAt >= ? AND claimedAt < ?
+         AND rewardSummary LIKE '%（当前已有体验车，自动折现%'
+       ORDER BY claimedAt ASC`,
+      playerId, giftClaimedAt, giftExpiresAt
+    );
+    if (!convertedRows.length) continue;
+
+    // 排除当时原本就持有其他派遣/非礼包体验车的正常折现场景
+    let affectedDispatch: { id: string; claimedAt: number } | null = null;
+    for (const d of convertedRows) {
+      const hadPriorDispatchTemp = Boolean(db.get(
+        `SELECT 1 FROM car_dispatches
+         WHERE playerId = ? AND status = 'CLAIMED'
+           AND claimedAt < ? AND claimedAt + 28800000 > ?
+           AND rewardSummary LIKE '%喜提 % 小时%'
+         LIMIT 1`,
+        playerId, d.claimedAt, d.claimedAt
+      ));
+      if (hadPriorDispatchTemp) continue;
+      const hadOtherNonGiftTemp = Boolean(db.get(
+        `SELECT 1 FROM cars
+         WHERE playerId = ? AND source != 'event_gift'
+           AND expiresAt > ? AND createdAt <= ?
+         LIMIT 1`,
+        playerId, d.claimedAt, d.claimedAt
+      ));
+      if (hadOtherNonGiftTemp) continue;
+      affectedDispatch = d;
+      break;
+    }
+    if (!affectedDispatch) continue;
+
+    const permRows = db.all<{ modelId: string }>('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', playerId);
+    let bestPrice = 32_800;
+    for (const pr of permRows) {
+      const p = catalogModelOf(pr).price;
+      if (p > bestPrice) bestPrice = p;
+    }
+    const effPrice = computeSpecialEffectivePrice(bestPrice);
+    const def = pickSpecial();
+
+    db.run(
+      'INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt, effectivePrice, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      uid('car'), playerId, def.id, time, time + 8 * 3600_000, effPrice, 'dispatch'
+    );
+
+    const unlocked = [...new Set(String(player.specialUnlocked || '').split(',').filter(Boolean))];
+    if (!unlocked.includes(def.id)) {
+      unlocked.push(def.id);
+      db.run('UPDATE players SET specialUnlocked = ? WHERE id = ?', unlocked.join(','), playerId);
+    }
+
+    db.run(
+      `INSERT INTO feed (id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt)
+       VALUES (?, 'DISPATCH_BONUS', ?, ?, NULL, NULL, ?, ?)`,
+      uid('fd'),
+      playerId,
+      player.username,
+      `🎁 系统补发：${player.username} 今日因圣诞雪橇礼包触发派遣体验车误折现，已补发 8 小时特殊限定车 ${def.skill.icon}「${def.name}」（原折现金币保留）！`,
+      time
+    );
+
+    compensated.push({
+      playerId,
+      username: player.username,
+      dispatchId: affectedDispatch.id,
+      modelId: def.id,
+      modelName: def.name
+    });
+  }
+  return compensated;
 }

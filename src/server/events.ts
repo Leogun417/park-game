@@ -78,7 +78,7 @@ export function createEvents(services: Pick<GameServices,
       const fresh = db.get<{ coins: number }>('SELECT coins FROM players WHERE id = ?', player.id)!;
       const coins = fresh.coins + giftCoins;
       db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
-      createCar(player.id, gift.tempCarModelId, time, time + gift.tempCarHours * 3600_000);
+      createCar(player.id, gift.tempCarModelId, time, time + gift.tempCarHours * 3600_000, 'event_gift');
       const model = modelOf({ modelId: gift.tempCarModelId });
       pushLedger(player.id, 'EVENT_GIFT', giftCoins, ev.id, time);
       trimHistory('ledger', LEDGER_MAX_ROWS);

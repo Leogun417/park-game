@@ -55,12 +55,12 @@ export function createFleet(services: Pick<GameServices,
     return best;
   }
 
-  function createCar(playerId: string, modelId: string, time: number, expiresAt = 0) {
+  function createCar(playerId: string, modelId: string, time: number, expiresAt = 0, source = '') {
     const isSpecial = isSpecialModelId(modelId);
     const exp = expiresAt > 0 ? Math.trunc(expiresAt) : isSpecial ? Math.trunc(time + 12 * 3600_000) : 0;
     const effPrice = isSpecial ? computeSpecialEffectivePrice(bestPermanentPrice(playerId)) : 0;
-    db.run('INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt, effectivePrice) VALUES (?, ?, ?, ?, ?, ?)',
-      uid('car'), playerId, modelId, time, exp, effPrice);
+    db.run('INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt, effectivePrice, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      uid('car'), playerId, modelId, time, exp, effPrice, source);
     if (isSpecial) unlockSpecialModel(playerId, modelId);
     else if (!exp) unlockModel(playerId, modelId);
   }

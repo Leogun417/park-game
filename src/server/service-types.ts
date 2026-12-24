@@ -33,6 +33,7 @@ export interface CarRow {
   factor: number;
   expiresAt: number;
   effectivePrice?: number;
+  source?: string;
   driftCount?: number;
   ownerUsername?: string;
   parkedAtOwnerId?: string | null;
@@ -250,7 +251,7 @@ export interface GameServices {
   carsWithContext: string;
   closeStream(token: string): void;
   countCars(playerId: string, modelId: string): number;
-  createCar(playerId: string, modelId: string, time: number, expiresAt?: number): void;
+  createCar(playerId: string, modelId: string, time: number, expiresAt?: number, source?: string): void;
   createStarter(playerId: string, time: number): void;
   displayParkName(username: string, parkName: string | null): string;
   fail(response: Response, status: number, message: string): void;

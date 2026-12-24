@@ -263,3 +263,37 @@ test('活动限定车辆仅在活动派遣掉落，不进入常驻派遣掉落�
 
   assert.ok(eventPoolTotal > regularPoolTotal, `预期活动池权重 ${eventPoolTotal} > 常驻池权重 ${regularPoolTotal}`);
 });
+
+test('节日礼包体验车不参与派遣去重：先领圣诞雪橇后派遣仍可同时获得特殊车，二次派遣才折现', async t => {
+  const crypto = require('node:crypto');
+  let now = Date.parse('2026-12-24T10:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(crypto, 'randomInt', (min, max) => (max === 10000 ? 0 : min));
+
+  const { request, players: [a], batch, db } = await game(t);
+  // 再给玩家 2 辆永久车，升至 Lv.2 方便当日多派
+  await batch('gift', [a], { modelId: 'm16', quantity: 1 });
+  await batch('gift', [a], { modelId: 'm12', quantity: 1 });
+
+  // 1) 先领取圣诞大礼包，获得 12h 雪橇车（source = 'event_gift'）
+  await request('event/claim-gift', a.token, {});
+  const giftCar = db.get("SELECT id, modelId, source FROM cars WHERE playerId = ? AND modelId = 'sp_xmas'", a.player.id);
+  assert.ok(giftCar);
+  assert.equal(giftCar.source, 'event_gift');
+
+  // 2) 在雪橇车有效期内完成第 1 次派遣并命中特殊车：不应折现，应与雪橇车同时存在
+  const permCars = (await request('cars', a.token)).cars.filter(c => !c.expiresAt);
+  const d1 = await request('dispatch/start', a.token, { carId: permCars[0].id, missionId: 'freight' });
+  now = d1.dispatch.endsAt + 1000;
+  const c1 = await request('dispatch/claim', a.token, { dispatchId: d1.dispatch.id });
+  assert.equal(c1.bonusType, 'temp_car');
+  const tempCarsAfter1 = (await request('cars', a.token)).cars.filter(c => c.expiresAt > 0);
+  assert.equal(tempCarsAfter1.length, 2);
+
+  // 3) 此时已持有派遣体验车（source = 'dispatch'），再完成第 2 次派遣命中特殊车：正常触发折现
+  const d2 = await request('dispatch/start', a.token, { carId: permCars[1].id, missionId: 'freight' });
+  now = d2.dispatch.endsAt + 1000;
+  const c2 = await request('dispatch/claim', a.token, { dispatchId: d2.dispatch.id });
+  assert.equal(c2.bonusType, 'cash_convert');
+  assert.match(c2.summary, /自动折现/);
+});

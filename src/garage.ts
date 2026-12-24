@@ -554,7 +554,7 @@ export function renderDispatchGuideModal(dispatch?: DispatchState | null, cars: 
   }).join('');
 
   return '<div class="dispatch-guide-wrap">' +
-    '<div class="sub dispatch-guide-rules">不占用同时出车名额；仅限车库空闲永久车参与（体验车禁派）；<b>每车每日限派 1 次</b>，提前召回 0 奖励且不退次数。道具背包满时按 50% 折现，已有体验车时重复掉落折现 20%。</div>' +
+    '<div class="sub dispatch-guide-rules">不占用同时出车名额；仅限车库空闲永久车参与（体验车禁派）；<b>每车每日限派 1 次</b>，提前召回 0 奖励且不退次数。道具背包满时按 50% 折现，已有派遣体验车时重复掉落折现 20%（节日礼包赠送的体验车不占名额，可同时拥有）。</div>' +
     '<h4 class="dispatch-guide-h4">🏢 车行等级与多车齐发（按实时库存动态生效）</h4>' +
     '<div class="style-table-wrap"><table class="style-table dispatch-tier-table"><thead><tr><th>等级</th><th>实持车库条件（不含体验车）</th><th>并发 / 日限</th></tr></thead><tbody>' +
     tierRows + '</tbody></table></div>' +
