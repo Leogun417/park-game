@@ -292,10 +292,12 @@ test('节日礼包体验车不参与派遣去重：先领圣诞雪橇后派遣�
   const tempCarsAfter1 = (await request('cars', a.token)).cars.filter(c => c.expiresAt > 0);
   assert.equal(tempCarsAfter1.length, 2);
 
-  // 3) 此时已持有派遣体验车（source = 'dispatch'），再完成第 2 次派遣命中特殊车：正常触发折现
+  // 3) 此时已持有派遣体验车（source = 'dispatch'），再完成第 2 次派遣命中特殊车：正常触发 50% 自动折现
   const d2 = await request('dispatch/start', a.token, { carId: permCars[1].id, missionId: 'freight' });
   now = d2.dispatch.endsAt + 1000;
   const c2 = await request('dispatch/claim', a.token, { dispatchId: d2.dispatch.id });
   assert.equal(c2.bonusType, 'cash_convert');
   assert.match(c2.summary, /自动折现/);
+  const expectedConvert = Math.max(1000, Math.round((require('../runtime/shared/dispatch').dispatchBaseIncome(permCars[1].model.price) * 0.50) / 100) * 100);
+  assert.equal(c2.rewardCoins, d2.dispatch.expectedCoins + expectedConvert);
 });

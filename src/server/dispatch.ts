@@ -70,7 +70,7 @@ export function createDispatch(services: Pick<GameServices,
       playerId, time
     ));
     if (hasTemp) {
-      const cash = Math.max(1000, Math.round((baseInc * 0.20) / 100) * 100);
+      const cash = Math.max(1000, Math.round((baseInc * 0.50) / 100) * 100);
       return {
         extraCoins: cash,
         note: `限定体验券（当前已有体验车，自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
@@ -219,7 +219,7 @@ export function createDispatch(services: Pick<GameServices,
     ));
     const pool = MODELS.filter(m => m.tier === targetTier && countCars(playerId, m.id) < MAX_PER_MODEL);
     if (hasTemp || !pool.length) {
-      const cash = Math.max(1000, Math.round((baseInc * 0.20) / 100) * 100);
+      const cash = Math.max(1000, Math.round((baseInc * 0.50) / 100) * 100);
       return {
         extraCoins: cash,
         note: hasTemp
