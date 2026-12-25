@@ -101,11 +101,7 @@ export function createFleet(services: Pick<GameServices,
     return ok(res, { coins, maxActiveCars: exp.next, nextExpansion: nextFleetExpansion(exp.next) });
   }
 
-  function cars(req: Request, res: Response, url: URL) {
-    const player = requireUser(req, url, res);
-    if (!player) return;
-    const now = Date.now();
-    purgeExpiredCars(now);
+  function carsData(player: { id: string; maxActiveCars?: number }, now = Date.now()) {
     const today = localDayKey(now);
     const sp02FreeDaily = SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily;
     const cars = db.all(carsWithContext + ' WHERE c.playerId = ? ORDER BY c.createdAt, c.id', player.id).map(row => {
@@ -122,14 +118,22 @@ export function createFleet(services: Pick<GameServices,
       ...buildSpecialModel(def, effPrice),
       eventOnly: def.eventOnly || ''
     }));
-    return ok(res, {
+    return {
       cars, models: MODELS, specialModels, baseRate: BASE_RATE,
       maxPerModel: MAX_PER_MODEL, sellRefundRate: SELL_REFUND_RATE,
       slot3Price: SLOT3_PRICE, fleetExpansions: FLEET_EXPANSIONS,
       maxActiveCars, maxActiveCarsLimit: MAX_ACTIVE_CARS_LIMIT,
       nextExpansion: nextFleetExpansion(maxActiveCars),
-      dispatch: services.getDispatchState ? services.getDispatchState(player.id, Date.now()) : null
-    });
+      dispatch: services.getDispatchState ? services.getDispatchState(player.id, now) : null
+    };
+  }
+
+  function cars(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const now = Date.now();
+    purgeExpiredCars(now);
+    return ok(res, carsData(player, now));
   }
 
   async function carsBuy(req: Request, res: Response, url: URL) {
@@ -238,11 +242,13 @@ export function createFleet(services: Pick<GameServices,
     const carId = String(b.carId || '');
     const time = Date.now();
     const result = db.transaction(() => {
-      const car = db.get<{ id: string; modelId: string; expiresAt: number; parkedSlotId: string | null; effectivePrice?: number }>(
-        'SELECT id, modelId, expiresAt, parkedSlotId, effectivePrice FROM cars WHERE id = ? AND playerId = ?', carId, player.id
+      const car = db.get<{ id: string; modelId: string; expiresAt: number; parkedSlotId: string | null; effectivePrice?: number; lastParkAt?: number; source?: string }>(
+        'SELECT id, modelId, expiresAt, parkedSlotId, effectivePrice, lastParkAt, source FROM cars WHERE id = ? AND playerId = ?', carId, player.id
       );
       if (!car) throw Object.assign(new Error('没有这辆车'), { status: 400 });
       if (!car.expiresAt) throw Object.assign(new Error('仅限对限时体验车执行折现放弃'), { status: 400 });
+      if (car.source === 'event_gift') throw Object.assign(new Error('节日赠送的限时体验车不可折现放弃'), { status: 400 });
+      if (Number(car.lastParkAt || 0) > 0) throw Object.assign(new Error('已停放过的限时体验车不可再全额折现'), { status: 400 });
       if (car.parkedSlotId) throw Object.assign(new Error('车辆正在停放中，请先开回车库再放弃'), { status: 409 });
       const model = modelOf(car);
       const refund = Math.max(1000, Math.round((baseIncomeForPrice(model.price) * 0.20) / 100) * 100);
@@ -257,5 +263,5 @@ export function createFleet(services: Pick<GameServices,
     return ok(res, result);
   }
 
-  return { parseUnlocked, unlockModel, createCar, countCars, createStarter, meExpandFleet, cars, carsBuy, carsSell, carsAbandonTemp, pokedexClaim };
+  return { parseUnlocked, unlockModel, createCar, countCars, createStarter, meExpandFleet, carsData, cars, carsBuy, carsSell, carsAbandonTemp, pokedexClaim };
 }

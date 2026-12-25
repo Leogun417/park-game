@@ -98,7 +98,7 @@ export const SPECIAL_MODEL_DEFS: readonly SpecialModelDef[] = [
       icon: '🛸',
       name: '光学迷彩',
       category: 'prank',
-      summary: '好友列表雷达曝光额外延迟 +2 小时（车位主照常可见、随手拍穿透）；路人盲点早报失败冷却由 25 分钟延至 35 分钟。',
+      summary: '好友列表雷达曝光额外延迟 +2 小时（车位主照常可见、随手拍穿透）；路人盲点早报失败冷却延至 35 分钟（基础 30 分钟）。',
       params: { radarDelayMinutes: 120, failCooldownMinutes: 35 }
     }
   },

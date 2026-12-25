@@ -253,9 +253,14 @@ function openStore(dir) {
   fs.closeSync(fs.openSync(databasePath, 'a', 0o600));
   const connection = new DatabaseSync(databasePath, {
     enableForeignKeyConstraints: true,
-    timeout: 1000
+    timeout: 5000
   });
+  connection.exec('PRAGMA journal_mode = WAL');
+  connection.exec('PRAGMA synchronous = NORMAL');
+  connection.exec('PRAGMA busy_timeout = 5000');
   const statements = new Map();
+  let txDepth = 0;
+  let afterCommitCallbacks = [];
 
   function statement(sql) {
     if (!statements.has(sql)) statements.set(sql, connection.prepare(sql));
@@ -267,14 +272,45 @@ function openStore(dir) {
     all: (sql, ...params) => statement(sql).all(...params),
     run: (sql, ...params) => statement(sql).run(...params),
     close: () => connection.close(),
+    onAfterCommit(fn) {
+      if (txDepth > 0) afterCommitCallbacks.push(fn);
+      else fn();
+    },
     transaction(work) {
-      connection.exec('BEGIN IMMEDIATE');
+      const depth = txDepth;
+      if (depth === 0) {
+        connection.exec('BEGIN IMMEDIATE');
+      } else {
+        connection.exec(`SAVEPOINT sp_${depth}`);
+      }
+      txDepth = depth + 1;
       try {
         const result = work();
-        connection.exec('COMMIT');
+        if (depth === 0) {
+          connection.exec('COMMIT');
+        } else {
+          connection.exec(`RELEASE SAVEPOINT sp_${depth}`);
+        }
+        txDepth = depth;
+        if (depth === 0 && afterCommitCallbacks.length) {
+          const pending = afterCommitCallbacks;
+          afterCommitCallbacks = [];
+          for (const cb of pending) {
+            try { cb(); } catch (err) { console.error('[afterCommit]', err); }
+          }
+        }
         return result;
       } catch (error) {
-        connection.exec('ROLLBACK');
+        txDepth = depth;
+        if (depth === 0) {
+          afterCommitCallbacks = [];
+          try { connection.exec('ROLLBACK'); } catch { /* ignore */ }
+        } else {
+          try {
+            connection.exec(`ROLLBACK TO SAVEPOINT sp_${depth}`);
+            connection.exec(`RELEASE SAVEPOINT sp_${depth}`);
+          } catch { /* ignore */ }
+        }
         throw error;
       }
     }
@@ -283,8 +319,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 22) throw new Error('数据库版本比当前程序更新');
-      if (version === 22) return;
+      if (version < 0 || version > 23) throw new Error('数据库版本比当前程序更新');
+      if (version === 23) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -611,21 +647,47 @@ function openStore(dir) {
           );
         }
       }
-      if (version >= 10) {
-        upgradeSpecialCars(version);
-        upgradeV18(version);
-        upgradeV21(version);
+      function upgradeV23(fromVersion) {
+        if (fromVersion >= 23) return;
+        const tables = new Set(db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(r => r.name));
+        if (tables.has('cars')) {
+          connection.exec('CREATE INDEX IF NOT EXISTS cars_expires ON cars(expiresAt) WHERE expiresAt > 0');
+          connection.exec('CREATE INDEX IF NOT EXISTS cars_valet ON cars(valetAt) WHERE valetAt > 0');
+        }
+        if (tables.has('active_effects')) {
+          connection.exec('CREATE INDEX IF NOT EXISTS active_effects_scope_type_exp ON active_effects(scopeType, effectType, expiresAt)');
+        }
+        if (tables.has('car_dispatches')) {
+          connection.exec('CREATE INDEX IF NOT EXISTS car_dispatches_player_status ON car_dispatches(playerId, status, claimedAt)');
+        }
+        if (tables.has('report_credit_penalties')) {
+          connection.exec('CREATE INDEX IF NOT EXISTS report_credit_penalties_created ON report_credit_penalties(createdAt)');
+        }
+        if (tables.has('ledger')) {
+          connection.exec('CREATE INDEX IF NOT EXISTS ledger_type_created ON ledger(type, createdAt)');
+        }
+        if (tables.has('item_returns')) {
+          connection.exec('CREATE INDEX IF NOT EXISTS item_returns_player_claimed ON item_returns(playerId, claimedAt)');
+        }
+      }
+      function runAllUpgrades(fromVersion) {
+        upgradeSpecialCars(fromVersion);
+        upgradeV18(fromVersion);
+        upgradeV21(fromVersion);
         upgradeParking();
-        upgradeWechat(version);
-        upgradeEconomyIndex(version);
-        upgradePlayerStats(version);
-        upgradeDispatches(version);
-        upgradeV19(version);
-        upgradeV20(version);
-        // car_dispatches 可能在 upgradeDispatches 中才新建，确保 luckBoost 存在
-        upgradeV21(version);
-        upgradeV22(version);
-        connection.exec('PRAGMA user_version = 22');
+        upgradeWechat(fromVersion);
+        upgradeEconomyIndex(fromVersion);
+        upgradePlayerStats(fromVersion);
+        upgradeDispatches(fromVersion);
+        upgradeV19(fromVersion);
+        upgradeV20(fromVersion);
+        upgradeV21(fromVersion);
+        upgradeV22(fromVersion);
+        upgradeV23(fromVersion);
+        connection.exec('PRAGMA user_version = 23');
+      }
+      if (version >= 10) {
+        runAllUpgrades(version);
         return;
       }
       if (version === 0) {
@@ -639,19 +701,7 @@ function openStore(dir) {
         } else {
           backfillPlayerMeta(db);
         }
-        upgradeSpecialCars(version);
-        upgradeV18(version);
-        upgradeV21(version);
-        upgradeParking();
-        upgradeWechat(version);
-        upgradeEconomyIndex(version);
-        upgradePlayerStats(version);
-        upgradeDispatches(version);
-        upgradeV19(version);
-        upgradeV20(version);
-        upgradeV21(version);
-        upgradeV22(version);
-        connection.exec('PRAGMA user_version = 22');
+        runAllUpgrades(version);
         return;
       }
       if (version < 2) {
@@ -713,19 +763,7 @@ function openStore(dir) {
       if (version < 10) {
         connection.exec("ALTER TABLE players ADD COLUMN pokedexClaimed TEXT NOT NULL DEFAULT ''");
       }
-      upgradeSpecialCars(version);
-      upgradeV18(version);
-      upgradeV21(version);
-      upgradeParking();
-      upgradeWechat(version);
-      upgradeEconomyIndex(version);
-      upgradePlayerStats(version);
-      upgradeDispatches(version);
-      upgradeV19(version);
-      upgradeV20(version);
-      upgradeV21(version);
-      upgradeV22(version);
-      connection.exec('PRAGMA user_version = 22');
+      runAllUpgrades(version);
     });
     return db;
   } catch (error) {

@@ -38,7 +38,7 @@ interface FetchResponse {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<FetchResponse>;
+type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<FetchResponse>;
 type TimerLike = { unref?(): unknown };
 
 interface WechatDb {
@@ -75,6 +75,8 @@ export interface WechatChannelOptions {
 }
 
 export interface WechatChannel {
+  /** 回调签名校验（GET/POST 通用） */
+  verifySignature(query: URLSearchParams): boolean;
   /** GET 验签：通过返回 echostr，失败返回 null */
   verifyCallback(query: URLSearchParams): string | null;
   /** 处理回调 XML：返回需被动回复的 XML 文本，无需回复返回 null */
@@ -198,19 +200,42 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   }
 
   let tokenCache: { value: string; expiresAt: number } | null = null;
+  let tokenPromise: Promise<string | null> | null = null;
+  let draining = false;
   let queue: { openid: string; type: string; title: string; body: string; time: number }[] = [];
   let timer: TimerLike | null = null;
   const bindFails = new Map<string, { count: number; resetAt: number }>();
+  const MAX_BIND_FAILS = 1000;
+  const WX_FETCH_TIMEOUT_MS = 8000;
+
+  function fetchWithTimeout(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<FetchResponse> {
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(WX_FETCH_TIMEOUT_MS)
+      : undefined;
+    return send(url, signal ? { ...init, signal } : init);
+  }
+
+  function constantTimeEqual(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
 
   // ---------------- 回调验签与被动回复 ----------------
 
-  function verifyCallback(query: URLSearchParams): string | null {
+  function verifySignature(query: URLSearchParams): boolean {
     const token = resolveCallbackToken();
-    if (!token) return null;
-    const echostr = query.get('echostr') || '';
+    if (!token) return false;
     const signature = query.get('signature') || '';
+    if (!signature) return false;
     const expected = sha1([token, query.get('timestamp') || '', query.get('nonce') || ''].sort().join(''));
-    return expected === signature && echostr ? echostr : null;
+    return constantTimeEqual(expected, signature);
+  }
+
+  function verifyCallback(query: URLSearchParams): string | null {
+    const echostr = query.get('echostr') || '';
+    return verifySignature(query) && echostr ? echostr : null;
   }
 
   function replyText(fromUser: string, toUser: string, content: string): string {
@@ -258,7 +283,18 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
 
     const row = db.get<{ playerId: string }>('SELECT playerId FROM wx_bind_codes WHERE code = ? AND expiresAt > ?', code, now());
     if (!row) {
-      const next = fail && now() < fail.resetAt ? fail : { count: 0, resetAt: now() + BIND_FAIL_WINDOW_MS };
+      const currentTime = now();
+      if (bindFails.size >= MAX_BIND_FAILS) {
+        for (const [k, v] of bindFails) {
+          if (currentTime >= v.resetAt) bindFails.delete(k);
+        }
+        while (bindFails.size >= MAX_BIND_FAILS) {
+          const oldest = bindFails.keys().next().value;
+          if (oldest === undefined) break;
+          bindFails.delete(oldest);
+        }
+      }
+      const next = fail && currentTime < fail.resetAt ? fail : { count: 0, resetAt: currentTime + BIND_FAIL_WINDOW_MS };
       next.count += 1;
       bindFails.set(from, next);
       return replyText(from, to, '❌ 绑定码无效或已过期（10 分钟内有效）。请到游戏「设置 → 微信通知」重新获取。');
@@ -294,18 +330,21 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     db.run('DELETE FROM wx_bind_codes WHERE expiresAt < ?', time);
     let code = makeCode();
     const expiresAt = time + BIND_CODE_TTL_MS;
+    let inserted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const changes = db.transaction(() =>
-          Number(db.run('DELETE FROM wx_bind_codes WHERE playerId = ?', player.id).changes) +
-          Number(db.run('INSERT INTO wx_bind_codes (code, playerId, createdAt, expiresAt) VALUES (?, ?, ?, ?)',
-            code, player.id, time, expiresAt).changes));
-        if (changes >= 2) break;
+        const changes = db.transaction(() => {
+          db.run('DELETE FROM wx_bind_codes WHERE playerId = ?', player.id);
+          return Number(db.run('INSERT INTO wx_bind_codes (code, playerId, createdAt, expiresAt) VALUES (?, ?, ?, ?)',
+            code, player.id, time, expiresAt).changes);
+        });
+        if (changes === 1) { inserted = true; break; }
         code = makeCode();
       } catch {
         code = makeCode(); // 主键撞码（概率极低）时换码重试
       }
     }
+    if (!inserted) return fail(res, 500, '生成绑定码失败，请重试');
     return ok(res, { code, expiresAt });
   }
 
@@ -368,17 +407,19 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     const secretNow = 'appSecret' in credentials ? credentials.appSecret : resolveSecret();
     const nonEmpty = Object.values(cleaned).filter(Boolean);
     if (nonEmpty.length && appidNow && secretNow && typeof send === 'function') {
-      // 尽力校验模板 ID 真实存在（微信 API 不可达时跳过校验直接保存）
+      // 尽力校验模板 ID 真实存在（微信 API 不可达或返回错误时跳过校验直接保存）
       try {
-        const tokenData = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
+        const tokenData = await fetchWithTimeout('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
           '&appid=' + encodeURIComponent(appidNow) + '&secret=' + encodeURIComponent(secretNow))
           .then(r => r.json().catch(() => null)) as { access_token?: string } | null;
         if (tokenData && tokenData.access_token) {
-          const listData = await send('https://api.weixin.qq.com/cgi-bin/template/get_all_private_template?access_token=' + tokenData.access_token)
+          const listData = await fetchWithTimeout('https://api.weixin.qq.com/cgi-bin/template/get_all_private_template?access_token=' + tokenData.access_token)
             .then(r => r.json().catch(() => null)) as { template_list?: { template_id?: string }[] } | null;
-          const valid = new Set(((listData && listData.template_list) || []).map(t => String(t.template_id || '')));
-          const invalid = nonEmpty.filter(id => !valid.has(id));
-          if (invalid.length) return fail(res, 400, '以下模板 ID 在测试号中不存在，请检查：' + invalid.join('、'));
+          if (listData && Array.isArray(listData.template_list)) {
+            const valid = new Set(listData.template_list.map(t => String(t.template_id || '')));
+            const invalid = nonEmpty.filter(id => !valid.has(id));
+            if (invalid.length) return fail(res, 400, '以下模板 ID 在测试号中不存在，请检查：' + invalid.join('、'));
+          }
         }
       } catch { /* 校验通道不可用，按原样保存 */ }
     }
@@ -411,19 +452,20 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (!appIdNow || !secretNow) return fail(res, 400, '请先在上方填写并保存 appID/appSecret，再生成二维码');
     if (typeof send !== 'function') return fail(res, 500, '运行环境缺少 fetch');
     try {
-      const tokenData = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
+      const tokenData = await fetchWithTimeout('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
         '&appid=' + encodeURIComponent(appIdNow) + '&secret=' + encodeURIComponent(secretNow))
         .then(r => r.json().catch(() => null)) as { access_token?: string; errcode?: number } | null;
       if (!tokenData || !tokenData.access_token) {
         return fail(res, 400, '获取 access_token 失败（errcode=' + String(tokenData && tokenData.errcode) + '），请检查 appID/appSecret');
       }
-      const qrData = await send('https://api.weixin.qq.com/cgi-bin/qrcode/create?access_token=' + tokenData.access_token, {
+      const qrData = await fetchWithTimeout('https://api.weixin.qq.com/cgi-bin/qrcode/create?access_token=' + tokenData.access_token, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action_name: 'QR_LIMIT_STR_SCENE', action_info: { scene: { scene_str: QR_SCENE_STR } } })
       }).then(r => r.json().catch(() => null)) as { ticket?: string; url?: string } | null;
       if (!qrData || !qrData.ticket) return fail(res, 400, '生成二维码失败：' + JSON.stringify(qrData).slice(0, 80));
-      const imgRes = await send('https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=' + encodeURIComponent(qrData.ticket));
+      const imgRes = await fetchWithTimeout('https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=' + encodeURIComponent(qrData.ticket));
+      if (!imgRes.ok) return fail(res, 400, '二维码图片下载失败（HTTP ' + String(imgRes.status) + '），请稍后重试');
       const bytes = new Uint8Array(await imgRes.arrayBuffer());
       if (bytes.length < 500) return fail(res, 400, '二维码图片下载失败，请稍后重试');
       const base64 = bytesToBase64(bytes);
@@ -454,75 +496,95 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   // ---------------- 模板消息推送（事务外异步） ----------------
 
   function scheduleFlush(delay: number): void {
-    if (timer) return;
+    if (timer || draining) return;
     timer = scheduleWith(() => { timer = null; void drain(); }, delay);
     timer?.unref?.();
   }
 
   async function accessToken(): Promise<string | null> {
     if (tokenCache && now() < tokenCache.expiresAt) return tokenCache.value;
-    try {
-      const res = await send('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
-        '&appid=' + encodeURIComponent(resolveAppId()) + '&secret=' + encodeURIComponent(resolveSecret()));
-      const data = await res.json().catch(() => null) as { access_token?: string; expires_in?: number; errcode?: number } | null;
-      if (data && data.access_token) {
-        tokenCache = { value: data.access_token, expiresAt: now() + Math.max(60, (Number(data.expires_in) || 7200) - 300) * 1000 };
-        return tokenCache.value;
+    if (tokenPromise) return tokenPromise;
+    tokenPromise = (async () => {
+      try {
+        const res = await fetchWithTimeout('https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential' +
+          '&appid=' + encodeURIComponent(resolveAppId()) + '&secret=' + encodeURIComponent(resolveSecret()));
+        const data = await res.json().catch(() => null) as { access_token?: string; expires_in?: number; errcode?: number } | null;
+        if (data && data.access_token) {
+          tokenCache = { value: data.access_token, expiresAt: now() + Math.max(60, (Number(data.expires_in) || 7200) - 300) * 1000 };
+          return tokenCache.value;
+        }
+        log('[wxnotify] 获取 access_token 失败 errcode=' + String(data && data.errcode));
+      } catch (error) {
+        log('[wxnotify] 获取 access_token 失败（不影响游戏）: ' + (error instanceof Error ? error.message : String(error)));
+      } finally {
+        tokenPromise = null;
       }
-      log('[wxnotify] 获取 access_token 失败 errcode=' + String(data && data.errcode));
-    } catch (error) {
-      log('[wxnotify] 获取 access_token 失败（不影响游戏）: ' + (error instanceof Error ? error.message : String(error)));
-    }
-    return null;
+      return null;
+    })();
+    return tokenPromise;
   }
 
   function formatBeijing(time: number): string {
     return new Date(time + 8 * 3600 * 1000).toISOString().slice(0, 16).replace('T', ' ');
   }
 
+  async function sendTemplateItem(item: { openid: string; type: string; title: string; body: string; time: number }, token: string): Promise<{ errcode: number; msgid?: number }> {
+    const gameUrlNow = resolveGameUrl();
+    const res = await fetchWithTimeout('https://api.weixin.qq.com/cgi-bin/message/template/send?access_token=' + token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        touser: item.openid,
+        template_id: templateIdFor(item.type),
+        url: gameUrlNow || undefined,
+        data: {
+          first: { value: item.title },
+          keyword1: { value: item.body },
+          keyword2: { value: formatBeijing(item.time) + ' 北京时间' },
+          remark: { value: gameUrlNow ? '点击本条消息打开游戏' : '打开游戏查看详情' }
+        }
+      })
+    });
+    const data = await res.json().catch(() => null) as { errcode?: number; msgid?: number } | null;
+    return { errcode: data && typeof data.errcode === 'number' ? data.errcode : -1, msgid: data?.msgid };
+  }
+
   async function drain(): Promise<void> {
-    while (queue.length) {
-      const token = await accessToken();
-      if (!token) {
-        log('[wxnotify] 暂无 access_token，丢弃 ' + queue.length + ' 条待发消息');
-        queue = [];
-        return;
-      }
-      const item = queue.shift()!;
-      const gameUrlNow = resolveGameUrl();
-      try {
-        const res = await send('https://api.weixin.qq.com/cgi-bin/message/template/send?access_token=' + token, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            touser: item.openid,
-            template_id: templateIdFor(item.type),
-            url: gameUrlNow || undefined,
-            data: {
-              first: { value: item.title },
-              keyword1: { value: item.body },
-              keyword2: { value: formatBeijing(item.time) + ' 北京时间' },
-              remark: { value: gameUrlNow ? '点击本条消息打开游戏' : '打开游戏查看详情' }
-            }
-          })
-        });
-        const data = await res.json().catch(() => null) as { errcode?: number; msgid?: number } | null;
-        const errcode = data && typeof data.errcode === 'number' ? data.errcode : -1;
-        if (errcode === 0) {
-          // 受理成功也记一条日志，便于运维比对投递问题（msgid 可向微信侧核查）
-          log(`[wxnotify] 已受理 type=${item.type} tpl=${templateIdFor(item.type).slice(0, 8)}… openid=${item.openid.slice(0, 10)}… msgid=${String(data?.msgid)}`);
-          continue;
+    if (draining) return;
+    draining = true;
+    try {
+      while (queue.length) {
+        const token = await accessToken();
+        if (!token) {
+          log('[wxnotify] 暂无 access_token，丢弃 ' + queue.length + ' 条待发消息');
+          queue = [];
+          return;
         }
-        if (errcode === 43004) {
-          // 用户已取关/未关注：自动解除绑定，避免继续白发
-          db.run("UPDATE players SET wxOpenid = '' WHERE wxOpenid = ?", item.openid);
-          continue;
+        const item = queue.shift();
+        if (!item) break;
+        try {
+          let result = await sendTemplateItem(item, token);
+          if (result.errcode === 40001 || result.errcode === 42001) {
+            tokenCache = null;
+            const freshToken = await accessToken();
+            if (freshToken) result = await sendTemplateItem(item, freshToken);
+          }
+          if (result.errcode === 0) {
+            log(`[wxnotify] 已受理 type=${item.type} tpl=${templateIdFor(item.type).slice(0, 8)}… openid=${item.openid.slice(0, 10)}… msgid=${String(result.msgid)}`);
+            continue;
+          }
+          if (result.errcode === 43004) {
+            db.run("UPDATE players SET wxOpenid = '' WHERE wxOpenid = ?", item.openid);
+            continue;
+          }
+          log('[wxnotify] 模板消息未送达 errcode=' + String(result.errcode));
+        } catch (error) {
+          log('[wxnotify] 模板消息发送失败（不影响游戏）: ' + (error instanceof Error ? error.message : String(error)));
         }
-        if (errcode === 40001 || errcode === 42001) tokenCache = null;
-        log('[wxnotify] 模板消息未送达 errcode=' + String(errcode));
-      } catch (error) {
-        log('[wxnotify] 模板消息发送失败（不影响游戏）: ' + (error instanceof Error ? error.message : String(error)));
       }
+    } finally {
+      draining = false;
+      if (queue.length) scheduleFlush(flushDelayMs);
     }
   }
 
@@ -531,9 +593,9 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
   }
 
   function onFeedEvent(event: FeedEvent): void {
-    if (!pushEnabledNow()) return;
     const route = PUSH_ROUTES[event.type];
     if (!route) return;
+    if (!pushEnabledNow()) return;
     const notifyType = NOTIFY_ALIAS[event.type] || event.type;
     if (!templateIdFor(notifyType)) {
       // 未配置模板 ID 的类型不推送；记一条日志便于排查“为什么没收到”
@@ -580,5 +642,5 @@ export function createWechatChannel(options: WechatChannelOptions): WechatChanne
     if (queue.length) scheduleFlush(flushDelayMs);
   }
 
-  return { verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs, adminWxTemplates, adminWxTemplatesSave, adminGenerateQr, qrImage };
+  return { verifySignature, verifyCallback, handleMessage, onFeedEvent, notifyGameUpdate, meBindCode, meUnbind, mePrefs, adminWxTemplates, adminWxTemplatesSave, adminGenerateQr, qrImage };
 }

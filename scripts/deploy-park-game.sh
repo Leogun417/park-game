@@ -19,6 +19,7 @@ KEEP_BACKUPS="${KEEP_BACKUPS:-15}"
 HAS_DB=0
 DEPLOY_OK=0
 SWAP_STARTED=0
+ROLLBACK_STARTED=0
 ROLLBACK_FAILED=0
 ROLLBACK_DONE=0
 
@@ -65,9 +66,12 @@ HOST_NODE_MAJOR="$(host_node_major)"
 STAGE_DIR="$(mktemp -d)"
 ROLLBACK_DIR="$(mktemp -d)"
 cleanup() {
-  if [ "$DEPLOY_OK" -ne 1 ] && [ "$ROLLBACK_FAILED" -eq 0 ] && [ "$ROLLBACK_DONE" -ne 1 ] && [ "$SWAP_STARTED" -eq 1 ]; then
+  if [ "$DEPLOY_OK" -ne 1 ] && [ "$ROLLBACK_STARTED" -eq 0 ] && [ "$ROLLBACK_FAILED" -eq 0 ] && [ "$ROLLBACK_DONE" -ne 1 ] && [ "$SWAP_STARTED" -eq 1 ]; then
     echo "Deploy aborted during/after swap; rolling back..." >&2
-    rollback
+    rollback || true
+  fi
+  if [ "$DEPLOY_OK" -ne 1 ] && [ -n "${PACKAGE_PATH:-}" ] && [ -f "$PACKAGE_PATH" ]; then
+    rm -f "$PACKAGE_PATH" || true
   fi
   rm -rf "$STAGE_DIR" "$ROLLBACK_DIR"
 }
@@ -77,7 +81,7 @@ echo "[1/6] Unpacking and verifying archive..."
 tar -xzf "$PACKAGE_PATH" -C "$STAGE_DIR"
 
 runtime_modules=(runtime/shared/economy.js runtime/server/wechat.js runtime/server/game-services.js runtime/server/parking.js runtime/server/economy-cutover.js runtime/server/dispatch.js)
-for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/parking-scene.js "${runtime_modules[@]}"; do
+for req in server.js storage.js releases.js backup.js public/index.html public/app.js public/generated/app.bundle.js public/generated/parking-scene.js "${runtime_modules[@]}"; do
   if [ ! -f "$STAGE_DIR/$req" ]; then
     echo "Error: missing required file in package: $req" >&2
     exit 1
@@ -90,18 +94,23 @@ if [ "$HOST_NODE_MAJOR" -ge 22 ]; then
   "$NODE_BIN" --check "$STAGE_DIR/releases.js"
   "$NODE_BIN" --check "$STAGE_DIR/backup.js"
   "$NODE_BIN" --check "$STAGE_DIR/public/app.js"
-  for module in "${runtime_modules[@]}"; do
-    "$NODE_BIN" --check "$STAGE_DIR/$module"
-  done
+  "$NODE_BIN" --check "$STAGE_DIR/public/generated/app.bundle.js"
+  while IFS= read -r -d '' module; do
+    "$NODE_BIN" --check "$module"
+  done < <(find "$STAGE_DIR/runtime" -type f -name '*.js' -print0)
 else
   echo "Host Node major=$HOST_NODE_MAJOR (<22); skipping host --check (verified in CI on Node 22)"
 fi
 
 wait_healthy() {
-  local tries="$1" i
+  local tries="$1" i base="${HEALTH_URL%/}" api_code
   for i in $(seq 1 "$tries"); do
-    if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1; then
-      return 0
+    if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1 \
+      && curl -fsS --max-time 2 "$base/generated/app.bundle.js" >/dev/null 2>&1; then
+      api_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "$base/api/cars" 2>/dev/null || echo 000)"
+      if [ "$api_code" = "401" ]; then
+        return 0
+      fi
     fi
     sleep 1
   done
@@ -151,6 +160,7 @@ restore_database() {
     return 0
   fi
   if sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" test -f /app/data/park.sqlite 2>/dev/null; then
+    sudo -n /usr/bin/docker exec "$DOCKER_CONTAINER" rm -f /app/data/park.sqlite-wal /app/data/park.sqlite-shm >/dev/null 2>&1 || true
     if sudo -n /usr/bin/docker inspect -f '{{.State.Running}}' "$DOCKER_CONTAINER" 2>/dev/null | grep -q true; then
       sudo -n /usr/bin/docker stop "$DOCKER_CONTAINER" >/dev/null 2>&1 || true
     fi
@@ -164,6 +174,10 @@ restore_database() {
 }
 
 rollback() {
+  if [ "$ROLLBACK_STARTED" -eq 1 ]; then
+    return 1
+  fi
+  ROLLBACK_STARTED=1
   echo "!!! Deploy failed — rolling back code and database..." >&2
   for f in server.js storage.js releases.js backup.js; do
     if [ -f "$ROLLBACK_DIR/$f" ]; then

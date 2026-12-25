@@ -103,11 +103,11 @@ export function createNotices(services: Pick<GameServices,
   }
 
   async function announcementSeen(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    const b = await readBody(req);
     const rawList: string[] = Array.isArray(b.versions)
-      ? b.versions.map((v: unknown) => String(v || '').trim()).filter(Boolean)
+      ? [...new Set(b.versions.map((v: unknown) => String(v || '').trim()).filter(Boolean))].slice(0, 20)
       : [];
     if (!rawList.length) {
       const single = String(b.version || RELEASES[0]?.version || '').trim();
@@ -121,21 +121,23 @@ export function createNotices(services: Pick<GameServices,
     let releaseSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
     let featuredSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'featuredSeen:' + player.id)?.value || '';
     const markedVersions: string[] = [];
-    for (const rel of targets) {
-      if (!rel) continue;
-      const key = noticeKey(rel);
-      const isFeatured = Boolean(featured && rel.version === featured.version);
-      const isLatest = Boolean(latest && rel.version === latest.version);
-      if (isFeatured) {
-        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'featuredSeen:' + player.id, key);
-        featuredSeenKey = key;
+    db.transaction(() => {
+      for (const rel of targets) {
+        if (!rel) continue;
+        const key = noticeKey(rel);
+        const isFeatured = Boolean(featured && rel.version === featured.version);
+        const isLatest = Boolean(latest && rel.version === latest.version);
+        if (isFeatured) {
+          db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'featuredSeen:' + player.id, key);
+          featuredSeenKey = key;
+        }
+        if (isLatest || !isFeatured) {
+          db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, key);
+          releaseSeenKey = key;
+        }
+        if (!markedVersions.includes(rel.version)) markedVersions.push(rel.version);
       }
-      if (isLatest || !isFeatured) {
-        db.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', 'releaseSeen:' + player.id, key);
-        releaseSeenKey = key;
-      }
-      if (!markedVersions.includes(rel.version)) markedVersions.push(rel.version);
-    }
+    });
     return ok(res, {
       seenVersion: versionOfKey(releaseSeenKey),
       featuredSeenVersion: versionOfKey(featuredSeenKey),

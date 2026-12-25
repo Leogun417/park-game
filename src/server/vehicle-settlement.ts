@@ -18,6 +18,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
   | 'sendSse' | 'trimHistory' | 'uid'
 > & {
   isHotspotHost?: (playerId: string, time: number) => boolean;
+  getHotspotIds?: (time: number) => Set<string>;
   syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
 }) {
   const {
@@ -91,7 +92,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
     return { visitorBonus, shieldRefund };
   }
 
-  function findValetRelocateSlot(playerId: string, oldHostId: string, time: number): SlotRow | null {
+  function findValetRelocateSlot(playerId: string, oldHostId: string, time: number, hotspotIds?: ReadonlySet<string>): SlotRow | null {
     const candidates = db.all<SlotRow>(
       `SELECT s.* FROM slots s
        JOIN players p ON p.id = s.playerId
@@ -116,7 +117,8 @@ export function createVehicleSettlement(services: Pick<GameServices,
     }
     const open = candidates.filter(s => !blockedSlotIds.has(s.id));
     if (!open.length) return null;
-    const isHot = (hostId: string) => !isPublicLotId(hostId) && Boolean(services.isHotspotHost?.(hostId, time));
+    const hotSet = hotspotIds ?? services.getHotspotIds?.(time);
+    const isHot = (hostId: string) => !isPublicLotId(hostId) && (hotSet ? hotSet.has(hostId) : Boolean(services.isHotspotHost?.(hostId, time)));
     // 优先好友非热点普通位 -> 非热点旺位 -> 热点普通位 -> 公共车场空位兜底（绝不抢热点旺位）
     const tier1 = open.filter(s => !isPublicLotId(s.playerId) && !isHot(s.playerId) && s.index > PRIME_SLOT_INDEX);
     const tier2 = open.filter(s => !isPublicLotId(s.playerId) && !isHot(s.playerId) && s.index === PRIME_SLOT_INDEX);
@@ -192,6 +194,9 @@ export function createVehicleSettlement(services: Pick<GameServices,
       ORDER BY CASE WHEN c.expiresAt = 0 THEN c.valetAt WHEN c.valetAt = 0 THEN c.expiresAt
         ELSE MIN(c.expiresAt, c.valetAt) END, c.valetAt > 0 AND (c.expiresAt = 0 OR c.expiresAt > c.valetAt)`, now, now);
     if (!expired.length) return 0;
+    // 在进入外层事务前预取一次当日热点，避免 08:00 跨日换届在事务内重入事务，并消除 N+1 热点查询
+    const hasRelocate = expired.some(c => c.valetAt > 0 && c.valetMode === 'relocate');
+    const hotspotIds = hasRelocate ? services.getHotspotIds?.(now) : undefined;
     const returns: MovementEvent<CarModel>[] = [];
     const notifications: { playerId: string; modelName: string; income: number; moveEvent: MovementEvent<CarModel> | null }[] = [];
     db.transaction(() => {
@@ -206,9 +211,11 @@ export function createVehicleSettlement(services: Pick<GameServices,
             const requestedMode: ValetMode = car.valetMode === 'relocate' ? 'relocate' : 'return';
             const isFreeValet = Boolean(car.valetFree);
             const parkedMin = Math.floor((car.valetAt - car.parkedAt) / 60000);
+            let skillBonus = 0;
             if (car.modelId === 'sp02' && slot.playerId !== car.playerId && parkedMin >= SPECIAL_MODEL_MAP.sp02.skill.params.escortMinMinutes && gross > 0) {
               const bonus = Math.floor(gross * SPECIAL_MODEL_MAP.sp02.skill.params.escortBonusRate);
               if (bonus > 0) {
+                skillBonus = bonus;
                 db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
                 pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp02-escort', car.valetAt);
               }
@@ -226,6 +233,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
                 const hostCap = hostRow ? Math.round(fleetEconomyIndex(slot.playerId, hostRow.maxActiveCars || 2) * p.hostGiftCapRate) : 0;
                 const hostGift = hostRow ? Math.min(hostCap, Math.floor(gross * p.hostGiftRate)) : 0;
                 if (bonus > 0) {
+                  skillBonus = bonus;
                   db.run('UPDATE players SET coins = coins + ? WHERE id = ?', bonus, car.playerId);
                   pushLedger(car.playerId, 'SKILL_BONUS', bonus, 'sp_xmas-bonus', car.valetAt);
                 }
@@ -243,14 +251,14 @@ export function createVehicleSettlement(services: Pick<GameServices,
             recordExitCooldown(car.playerId, slot.playerId, cooldownBase);
 
             const canRelocate = requestedMode === 'relocate' && (!car.expiresAt || car.expiresAt > now);
-            const nextSlot = canRelocate ? findValetRelocateSlot(car.playerId, slot.playerId, now) : null;
+            const nextSlot = canRelocate ? findValetRelocateSlot(car.playerId, slot.playerId, now, hotspotIds) : null;
             const effectiveMode: ValetMode = nextSlot ? 'relocate' : 'return';
             const fee = isFreeValet ? 0 : valetFee(gross, effectiveMode, car.valetDiscount || 0);
             if (fee > 0) {
               db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
               pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
             }
-            recordParkingHistory(slot, car, ownerName, car.valetAt, gross + perks.visitorBonus, 0, 'valet', false, fee);
+            recordParkingHistory(slot, car, ownerName, car.valetAt, gross + skillBonus + perks.visitorBonus, 0, 'valet', false, fee);
             releaseCar(car.id);
             returns.push({ ...movement(slot, car, 'out', 'valet'), by: '代驾' });
 
@@ -258,7 +266,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
               const ownerRow = db.get<{ unlockedModels: string }>('SELECT unlockedModels FROM players WHERE id = ?', car.playerId);
               const bonusPct = pokedexBonusPct(parseUnlockedCount(ownerRow?.unlockedModels));
               const isPublic = isPublicLotId(nextSlot.playerId);
-              const isHot = !isPublic && Boolean(services.isHotspotHost?.(nextSlot.playerId, now));
+              const isHot = !isPublic && (hotspotIds ? hotspotIds.has(nextSlot.playerId) : Boolean(services.isHotspotHost?.(nextSlot.playerId, now)));
               const isPrime = !isPublic && nextSlot.index === PRIME_SLOT_INDEX;
               const factor = parkingBoostBps(slotMultiplier(isHot, isPrime, isPublic), bonusPct);
               const newParkingId = uid('park');
@@ -278,8 +286,12 @@ export function createVehicleSettlement(services: Pick<GameServices,
             if (!car.expiresAt || car.expiresAt > now) continue;
           } else {
             income = settleToWallet(car, car.expiresAt);
+            const ownerName = car.ownerUsername || '好友';
+            const perks = slot && slot.playerId !== car.playerId
+              ? settleSafeExitPerks(car, slot, income, car.expiresAt, ownerName)
+              : { visitorBonus: 0, shieldRefund: 0 };
             if (slot && slot.playerId !== car.playerId) {
-              recordParkingHistory(slot, car, car.ownerUsername || '好友', car.expiresAt, income, 0, 'admin');
+              recordParkingHistory(slot, car, ownerName, car.expiresAt, income + perks.visitorBonus, 0, 'admin');
             }
             if (slot) moveEvent = { ...movement(slot, car, 'out', 'expired'), by: '系统' };
           }

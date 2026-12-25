@@ -10,6 +10,7 @@ export interface GameDatabase {
   all<Row = any>(sql: string, ...params: SqlValue[]): Row[];
   run(sql: string, ...params: SqlValue[]): { changes: number | bigint };
   transaction<Result>(work: () => Result): Result;
+  onAfterCommit?: (fn: () => void) => void;
 }
 
 export interface CarRow {

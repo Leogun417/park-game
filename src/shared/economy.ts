@@ -219,9 +219,9 @@ function charge(raw: number, income: number, role: 'host' | 'bystander', overtim
   const { insured, fine8h, lightMinutes = 60, mods } = params;
   const percent = role === 'host' ? 75 : 60;
   const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
-  const washScaled = mods?.washFeeRate ? Math.round(raw * (1 + mods.washFeeRate)) : raw;
-  const normalPart = Math.min(washScaled, fine8h);
-  const overtimePart = Math.max(0, washScaled - fine8h);
+  const washMult = mods?.washFeeRate ? (1 + mods.washFeeRate) : 1;
+  const normalPart = Math.round(Math.min(raw, fine8h) * washMult);
+  const overtimePart = Math.round(Math.max(0, raw - fine8h) * washMult);
   const insureMult = insured ? 0.40 : 1;
   const skillMult = mods?.fineDiscountRate ? (1 - mods.fineDiscountRate) : 1;
   const baseMult = insureMult * skillMult;

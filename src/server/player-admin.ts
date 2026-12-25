@@ -39,6 +39,11 @@ export function createPlayerAdmin(services: Pick<GameServices,
     db.run('DELETE FROM slots WHERE playerId = ?', playerId);
     db.run('DELETE FROM ledger WHERE playerId = ?', playerId);
     db.run('DELETE FROM messages WHERE "to" = ? OR "from" = ?', playerId, playerId);
+    db.run('DELETE FROM player_stats WHERE playerId = ?', playerId);
+    db.run('DELETE FROM feed_reactions WHERE playerId = ? OR targetPlayerId = ?', playerId, playerId);
+    db.run('DELETE FROM friendly_lot_days WHERE playerId = ?', playerId);
+    db.run('DELETE FROM report_credit_penalties WHERE playerId = ?', playerId);
+    db.run('DELETE FROM report_hides WHERE reporterId = ? OR ownerId = ?', playerId, playerId);
   }
 
   function managePlayers(res: Response, action: unknown, playerIds: unknown, body: RequestBody) {
@@ -148,6 +153,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
           }
         } else if (action === 'reset-pin') {
           db.run('UPDATE players SET pinHash = NULL, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?', player.id);
+          db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
         } else if (action === 'archive') {
           // 封存：不删除玩家任何历史数据，但将停在其车场的外来车与该玩家停在外面的车结算回库，避免锁死车位或暴露入口
           for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
@@ -166,15 +172,21 @@ export function createPlayerAdmin(services: Pick<GameServices,
         } else {
           clearPlayerAssets(player.id, time, ids);
           if (action === 'reset') {
+            db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
             createStarter(player.id, time);
-            db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastSeenAt = ?, lastActionAt = ?,
-              unlockedModels = ?, pokedexClaimed = '', maxActiveCars = 2, valetDay = '', valetUsed = 0, dailyTicketCount = 0, dailyTicketDay = '' WHERE id = ?`,
-            time, time, MODELS[0].id, player.id);
+            db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastLoginAt = ?, lastSeenAt = ?, lastActionAt = ?,
+              unlockedModels = ?, pokedexClaimed = '', maxActiveCars = 2, valetDay = '', valetUsed = 0,
+              dailyTicketCount = 0, dailyTicketDay = '', economyIndex = 0, reportFailDay = '', reportFailCount = 0, reportCdClearedAt = 0
+              WHERE id = ?`,
+            time, time, time, MODELS[0].id, player.id);
           } else {
             db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
             db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
-            db.run('DELETE FROM meta WHERE key = ?', 'releaseSeen:' + player.id);
-            db.run('DELETE FROM meta WHERE key = ?', 'featuredSeen:' + player.id);
+            db.run('DELETE FROM wx_bind_codes WHERE playerId = ?', player.id);
+            db.run('DELETE FROM meta WHERE key = ? OR key = ? OR key = ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?',
+              'releaseSeen:' + player.id, 'featuredSeen:' + player.id, 'wxPrefs:' + player.id,
+              'eventGift:%:' + player.id, 'partyGiftRecv:' + player.id + ':%',
+              'xmasAirdrop:' + player.id + ':%', 'sp02Valet:' + player.id + ':%');
             db.run('UPDATE feed SET actorId = NULL WHERE actorId = ?', player.id);
             db.run('UPDATE feed SET targetId = NULL WHERE targetId = ?', player.id);
             db.run('UPDATE invites SET usedBy = NULL WHERE usedBy = ?', player.id);
@@ -214,10 +226,12 @@ export function createPlayerAdmin(services: Pick<GameServices,
       result.nickname = newUsername;
       result.oldUsername = targets[0].username;
       return ok(res, result);
-    } else if (action === 'reset' || action === 'delete' || action === 'archive' || action === 'unarchive') {
-      services.syncPublicLots?.(time, { broadcast: false });
-      sendSse({ type: 'refresh' });
-      if (action === 'delete' || action === 'archive') {
+    } else if (action === 'reset' || action === 'delete' || action === 'archive' || action === 'unarchive' || action === 'reset-pin') {
+      if (action !== 'reset-pin') {
+        services.syncPublicLots?.(time, { broadcast: false });
+        sendSse({ type: 'refresh' });
+      }
+      if (action === 'delete' || action === 'archive' || action === 'reset-pin') {
         for (const [res, client] of streams) {
           if (ids.has(client.playerId)) {
             streams.delete(res);

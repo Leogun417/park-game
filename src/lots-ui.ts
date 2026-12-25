@@ -352,7 +352,7 @@ export function createLotsUi({
           cls: 'is-social',
           shortLabel: '🛷 烟囱空投',
           title: '🛷 ' + slotTag + ' 烟囱空投' + (ready ? '（已达 4h）' : ''),
-          desc: '停满 4h 安全回库将给车位主空投 5%（上限 3,000）圣诞袜小礼',
+          desc: '停满 4h 安全回库将给车位主空投 5%（上限 6% 车队基准）圣诞袜小礼',
           carId: car.id
         });
       }
