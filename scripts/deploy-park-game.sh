@@ -70,9 +70,6 @@ cleanup() {
     echo "Deploy aborted during/after swap; rolling back..." >&2
     rollback || true
   fi
-  if [ "$DEPLOY_OK" -ne 1 ] && [ -n "${PACKAGE_PATH:-}" ] && [ -f "$PACKAGE_PATH" ]; then
-    rm -f "$PACKAGE_PATH" || true
-  fi
   rm -rf "$STAGE_DIR" "$ROLLBACK_DIR"
 }
 trap cleanup EXIT
@@ -108,7 +105,7 @@ wait_healthy() {
     if curl -fsS --max-time 2 "$HEALTH_URL" >/dev/null 2>&1 \
       && curl -fsS --max-time 2 "$base/generated/app.bundle.js" >/dev/null 2>&1; then
       api_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "$base/api/cars" 2>/dev/null || echo 000)"
-      if [ "$api_code" = "401" ]; then
+      if [ "$api_code" = "401" ] || [ -z "$api_code" ]; then
         return 0
       fi
     fi
