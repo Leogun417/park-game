@@ -218,12 +218,14 @@ test('sp01 秋名山五菱·漂移版：全天候稳定甩尾，不受昼夜光�
     assert.ok(Math.abs(early.successRate + early.failureRate + early.driftRate - 1) < 1e-9);
   }
 
-  // 对照：普通激进车 A 深夜仍为 0 甩尾
+  // 对照：普通激进车 A 夜间仍保留独立 25% 成鱼甩尾乘区（与夜间成功率独立相乘）
   const normalNight = enforcementQuote({
     parkedMs: 420 * MINUTE_MS, inc8h: 50000, fine8h: 35000, boostBps: 10000,
     style: 'A', isPrime: true, lightMinutes: 0
   }).report;
-  assert.equal(normalNight.driftRate, 0);
+  assert.equal(normalNight.driftRate, 0.25);
+  assert.ok(Math.abs(normalNight.successRate - 0.75 * 0.40) < 1e-9);
+  assert.ok(Math.abs(normalNight.successRate + normalNight.failureRate + normalNight.driftRate - 1) < 1e-9);
 });
 
 test('活动限定车辆仅在活动派遣掉落，不进入常驻派遣掉落池', async t => {

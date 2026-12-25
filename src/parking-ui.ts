@@ -971,8 +971,10 @@ export function createParkingUi({
       lines.push('普通失败 ' + pct(q.failureRate) + tierText + '：你付 ' + money(q.failureFine) +
         '（车主拿 ' + money(comp) + '），冷却 ' + cdMin + ' 分钟' + creditText);
     }
-    if (q.nightMultiplier < 1) {
-      lines.push('夜间：路人罚金只按 ' + pct(q.nightMultiplier) + ' 计算');
+    if (q.isNight || q.nightMultiplier < 1) {
+      const succPct = q.nightSuccessCap !== undefined ? pct(q.nightSuccessCap) : '';
+      const failPct = q.nightFailFineMultiplier !== undefined ? pct(q.nightFailFineMultiplier) : '';
+      lines.push('🌙 夜间（00:00–08:00）：成功率乘区 ' + succPct + ' · 路人收益 ' + pct(q.nightMultiplier) + ' · 失败罚款 ' + failPct);
     }
     return lines.join(' ｜ ');
   }

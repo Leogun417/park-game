@@ -1,7 +1,7 @@
 import { VALET_HOURS, VALET_LIMIT, VALET_MODES, valetRemaining, type ValetMode } from '../shared/valet';
 import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
-  daylightMinutes, enforcementQuote, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
+  enforcementQuote, nightReportProfile, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
 } from '../shared/economy';
 import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
@@ -637,7 +637,7 @@ export function createParkingActions({
     const usedToday = db.get<{ c: number }>("SELECT count(*) AS c FROM reports WHERE reporterId = ? AND createdAt >= ? AND id NOT LIKE 'rb_%'",
       player.id, dayStartMs)?.c ?? 0;
     const quoteOpts = {
-      ...carModel, lightMinutes: daylightMinutes(time), driftUsed: car.driftUntil > 0,
+      ...carModel, nightProfile: nightReportProfile(time), driftUsed: car.driftUntil > 0,
       driftCount: car.driftCount || (car.driftUntil > 0 ? 1 : 0), mods: carMods,
       reporterIndex: fleetEconomyIndex(player.id, player.maxActiveCars),
       dailyEarlyFailCount: prevEarlyFailCount, parkedMs, isPrime,
@@ -658,8 +658,9 @@ export function createParkingActions({
       "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
       coffeeKey, time
     ));
+    const coffeeCap = Math.min(REPORT_COFFEE_MAX_SUCCESS_RATE, (1 - previewQuote.driftRate) * previewQuote.nightSuccessCap);
     const effectiveSuccessRate = hasCoffee
-      ? Math.min(REPORT_COFFEE_MAX_SUCCESS_RATE, previewQuote.successRate + REPORT_COFFEE_BONUS_RATE)
+      ? Math.min(coffeeCap, previewQuote.successRate + REPORT_COFFEE_BONUS_RATE)
       : previewQuote.successRate;
     const effectiveFailureRate = Math.max(0, 1 - effectiveSuccessRate - previewQuote.driftRate);
     const { failureFine } = previewQuote;

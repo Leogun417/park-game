@@ -1,4 +1,4 @@
-import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, daylightMinutes, enforcementQuote, MINUTE_MS, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, enforcementQuote, MINUTE_MS, nightReportProfile, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import { isStinkActive, specialModsForCar } from '../shared/special-cars';
 import type { PublicLotSummary } from './public-lots';
@@ -212,7 +212,7 @@ export function createParkingViews(services: Pick<GameServices,
           car.ticketPenalty = enforcementQuote({
             bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
             ...modelOf(car), reporterIndex, dailyEarlyFailCount, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
-            lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
+            nightProfile: nightReportProfile(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
             insured: isInsured, escortDiscount: escortActiveSet.has(car.playerId),
             isPrime: isPublic || slot.index === PRIME_SLOT_INDEX
           });

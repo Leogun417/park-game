@@ -189,10 +189,66 @@ export function parkingFine(fine8h: number, elapsedMs: number, style?: string, s
   };
 }
 
+export interface NightReportProfile {
+  /** 是否处于夜间（北京时间 00:00–08:00） */
+  isNight: boolean;
+  /** 夜间深度 d = 1 - u² ∈ [0, 1]（开口向下抛物线：00:00/08:00 为 0，凌晨 04:00 最深为 1） */
+  depth: number;
+  /** 夜间成功率乘区（白天 1；夜间 0.40 + 0.35·u² ∈ [0.40, 0.75]，开口向上，最高不超过 75%） */
+  successCap: number;
+  /** 夜间路人举报收益倍率（白天 1；夜间 0.55 + 0.30·u² ∈ [0.55, 0.85]，开口向上） */
+  rewardMultiplier: number;
+  /** 夜间举报失败罚款倍率（白天 1；夜间 1.15 + 0.60·d ∈ [1.15, 1.75]，开口向下，越夜深越高） */
+  failFineMultiplier: number;
+}
+
+const DAYTIME_NIGHT_PROFILE: NightReportProfile = {
+  isNight: false,
+  depth: 0,
+  successCap: 1,
+  rewardMultiplier: 1,
+  failFineMultiplier: 1
+};
+
+export function nightProfileFromDepth(depth: number, isNight = true): NightReportProfile {
+  if (!isNight) return DAYTIME_NIGHT_PROFILE;
+  const d = Math.max(0, Math.min(1, depth));
+  const u2 = 1 - d; // 开口向上二次项 u² = ((h - 4) / 4)²
+  return {
+    isNight: true,
+    depth: d,
+    successCap: Number((0.40 + 0.35 * u2).toFixed(6)),
+    rewardMultiplier: Number((0.55 + 0.30 * u2).toFixed(6)),
+    failFineMultiplier: Number((1.15 + 0.60 * d).toFixed(6))
+  };
+}
+
+/**
+ * 北京时间 00:00–08:00 夜间举报二次曲线参数：
+ * - 令 u = (minute - 240) / 240 ∈ [-1, 1]（对称轴凌晨 04:00），d = 1 - u² ∈ [0, 1]
+ * - 成功率（开口向上）：00:00/08:00 为 75%，04:00 谷底为 40%（与激进车闪避独立乘区）
+ * - 路人收益（开口向上）：00:00/08:00 为 85%，04:00 谷底为 55%
+ * - 失败罚款（开口向下）：00:00/08:00 为 115%，04:00 峰值 175%（全夜高于白天）
+ */
+export function nightReportProfile(time: number): NightReportProfile {
+  const minute = ((Math.floor(time / MINUTE_MS) + 480) % 1440 + 1440) % 1440;
+  if (minute >= 480) return DAYTIME_NIGHT_PROFILE;
+  const u = (minute - 240) / 240;
+  const depth = Math.max(0, Math.min(1, 1 - u * u));
+  return nightProfileFromDepth(depth, true);
+}
+
+/** 兼容接口：返回 [0, 60] 的光照度（白天 60；夜间 00:00–08:00 按 60·u² 变化，04:00 为 0） */
 export function daylightMinutes(time: number) {
-  const minute = (Math.floor(time / MINUTE_MS) + 480) % 1440;
-  if (minute >= 1380) return 1440 - minute;
-  return Math.min(60, Math.max(0, minute - 450));
+  const profile = nightReportProfile(time);
+  return profile.isNight ? Math.round(60 * (1 - profile.depth)) : 60;
+}
+
+function resolveNightProfile(params: Pick<EnforcementParams, 'nightProfile' | 'lightMinutes'>): NightReportProfile {
+  if (params.nightProfile) return params.nightProfile;
+  if (params.lightMinutes === undefined || params.lightMinutes >= 60) return DAYTIME_NIGHT_PROFILE;
+  const depth = Math.max(0, Math.min(1, (60 - params.lightMinutes) / 60));
+  return nightProfileFromDepth(depth, true);
 }
 
 interface EnforcementParams {
@@ -207,16 +263,18 @@ interface EnforcementParams {
   insured?: boolean; income?: number; isPrime?: boolean;
   /** 轻量护航减伤（仅对路人举报正常罚金生效，取优不与保险/技能叠乘） */
   escortDiscount?: boolean;
-  /** 白天权重的整数分子，0 为深夜，60 为白天。 */
+  /** 白天权重的整数分子（兼容旧调用），0 为最深凌晨，60 为白天。 */
   lightMinutes?: number;
+  /** 夜间（00:00–08:00）二次曲线参数，优先于 lightMinutes。 */
+  nightProfile?: NightReportProfile;
 }
 
 function escortTakesEffect(params: Pick<EnforcementParams, 'escortDiscount' | 'insured' | 'mods'>): boolean {
   return Boolean(params.escortDiscount && !params.insured && (params.mods?.fineDiscountRate ?? 0) < 0.5);
 }
 
-function charge(raw: number, income: number, role: 'host' | 'bystander', overtime: number, params: EnforcementParams) {
-  const { insured, fine8h, lightMinutes = 60, mods } = params;
+function charge(raw: number, income: number, role: 'host' | 'bystander', overtime: number, params: EnforcementParams, ignoreNight = false) {
+  const { insured, fine8h, mods } = params;
   const percent = role === 'host' ? 75 : 60;
   const span = OVERTIME_CAP_MINUTES - CAP_MINUTES;
   const washMult = mods?.washFeeRate ? (1 + mods.washFeeRate) : 1;
@@ -229,7 +287,9 @@ function charge(raw: number, income: number, role: 'host' | 'bystander', overtim
   const discounted = Math.round(normalPart * finalMult) + overtimePart;
   const limit = Math.floor(income * (percent * span + (100 - percent) * overtime) / (100 * span));
   const capped = Math.min(discounted, limit);
-  return role === 'host' ? capped : Math.round(capped * (180 + lightMinutes) / 240);
+  if (role === 'host' || ignoreNight) return capped;
+  const night = resolveNightProfile(params);
+  return Math.round(capped * night.rewardMultiplier);
 }
 
 // 同一组条件共享各分钟减免，按需计算，避免每次车场刷新都回算数百分钟。
@@ -237,11 +297,12 @@ const reliefCurves = new Map<string, { peak: number; relief: number[] }>();
 
 function reportRelief(params: EnforcementParams, first: number, minutes: number) {
   const { inc8h, fine8h, boostBps, style, insured = false, isPrime = true, mods } = params;
+  const night = resolveNightProfile(params);
   const modKey = mods
     ? [mods.safeMinutesOverride ?? 0, mods.fineDiscountRate ?? 0, mods.washFeeRate ?? 0, mods.thresholdAdvanceMinutes ?? 0].join(',')
     : '0';
   const escortFlag = escortTakesEffect(params) ? 1 : 0;
-  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, params.lightMinutes ?? 60, modKey, escortFlag].join('/');
+  const key = [inc8h, fine8h, boostBps, style, insured, isPrime, night.rewardMultiplier.toFixed(4), modKey, escortFlag].join('/');
   let curve = reliefCurves.get(key);
   if (!curve) {
     if (reliefCurves.size >= 512) reliefCurves.delete(reliefCurves.keys().next().value!);
@@ -274,30 +335,35 @@ export function enforcementQuote(params: EnforcementParams) {
   const relief = minutes >= first && minutes < OVERTIME_CAP_MINUTES ? reportRelief(params, first, minutes) : 0;
   const fine = immune ? 0 : Math.max(0, charge(quote.fine, income, 'bystander', overtime, params) - relief);
   const denominator = 100 * (quote.isBigFish ? CAP_MINUTES - quote.fullMinutes : quote.fullMinutes - quote.minMinutes);
-  const light = params.lightMinutes ?? 60;
-  const nightMultiplier = (180 + light) / 240;
+  const night = resolveNightProfile(params);
+  const nightMultiplier = night.rewardMultiplier;
   const reportable = quote.reportable && !immune;
   const maxDrifts = mods?.maxDrifts ?? 1;
   const usedDrifts = params.driftCount ?? (params.driftUsed ? 1 : 0);
   const canDrift = usedDrifts < maxDrifts;
   const bigDriftRate = mods?.bigDriftRate ?? 0.25;
   const earlyDriftRate = mods?.earlyDriftRate ?? 0;
-  const driftLightScale = mods?.driftIgnoreLight ? 1 : light / 60;
+  // 激进车闪避（甩尾）与夜间成功率互为独立乘区：全天保留独立闪避率，非闪避部分再乘夜间成功率曲线
   const driftRate = !reportable || !canDrift ? 0
-    : quote.isBigFish && style === 'A' ? (bigDriftRate * driftLightScale)
-    : !quote.isBigFish && earlyDriftRate > 0 ? (earlyDriftRate * driftLightScale) : 0;
-  const nightFailure = (60 - light) * 45 / 6000;
-  const successRate = !reportable ? 0 : quote.isBigFish
-    ? Math.max(0, 1 - driftRate - nightFailure)
-    : Math.max(0, Math.min(quote.successRate, 1 - nightFailure - driftRate));
-  const failureRate = !reportable ? 0 : quote.isBigFish ? nightFailure : Math.max(0, 1 - successRate - driftRate);
+    : quote.isBigFish && style === 'A' ? bigDriftRate
+    : !quote.isBigFish && earlyDriftRate > 0 ? earlyDriftRate : 0;
+  const baseSuccess = quote.isBigFish ? 1 : quote.successRate;
+  const successRate = !reportable ? 0 : Math.max(0, (1 - driftRate) * baseSuccess * night.successCap);
+  const failureRate = !reportable ? 0 : Math.max(0, 1 - driftRate - successRate);
   const escortApplied = escortTakesEffect(params);
-  const baseFailureFine = failureRate > 0 && params.reporterIndex
-    ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(fine / 4)) : 0;
+  // 夜间失败罚款基于白天等额参考罚金再乘开口向下的夜间惩罚倍率，保证夜间失败罚款严格高于白天
+  const daytimeFineRef = immune ? 0 : Math.max(0, charge(quote.fine, income, 'bystander', overtime, params, true) - relief);
+  const dayBaseFailureFine = failureRate > 0 && params.reporterIndex
+    ? Math.max(Math.round(params.reporterIndex / 500) * 10, Math.round(daytimeFineRef / 4)) : 0;
+  const baseFailureFine = dayBaseFailureFine > 0 ? Math.round(dayBaseFailureFine * night.failFineMultiplier) : 0;
   const failTier = reportFailTierFor(params.dailyEarlyFailCount ?? 0, quote.isBigFish);
   const failureFine = baseFailureFine > 0 ? Math.round(baseFailureFine * failTier.fineMultiplier) : 0;
   const report = {
-    ...quote, fine, immune, escortApplied, successRate, failureRate, driftRate, nightMultiplier,
+    ...quote, fine, immune, escortApplied, successRate, failureRate, driftRate,
+    isNight: night.isNight,
+    nightMultiplier,
+    nightSuccessCap: night.successCap,
+    nightFailFineMultiplier: night.failFineMultiplier,
     baseFailureFine, failureFine,
     failTier: failTier.tier,
     failMultiplier: failTier.fineMultiplier,
@@ -411,7 +477,7 @@ export function holdIncentiveQuote(params: {
 
   const quoteAt = (ms: number) => enforcementQuote({
     ...params, parkedMs: ms,
-    lightMinutes: params.time === undefined ? 60 : daylightMinutes(params.time + Math.max(0, ms - parkedMs))
+    nightProfile: params.time === undefined ? undefined : nightReportProfile(params.time + Math.max(0, ms - parkedMs))
   });
   if (role === 'host') {
     if (curMin >= OVERTIME_CAP_MINUTES) {

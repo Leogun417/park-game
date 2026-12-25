@@ -301,11 +301,71 @@ test('全目录逐分钟对照未保护结果，固定车位、光照和保险�
         const raw = economy.parkingFine(model.fine8h, parkedMs, model.style).amount;
         const base = economy.reportQuote(raw, parkedMs, { style: model.style, isPrime }).fine;
         const capped = Math.min(insured ? Math.round(base * 0.4) : base, Math.floor(income * 3 / 5));
-        const beforeProtection = lightMinutes ? capped : Math.round(capped * 0.75);
+        const beforeProtection = lightMinutes ? capped : Math.round(capped * 0.55);
         peak = Math.max(peak, income - beforeProtection);
         assert.equal(report.reportable, true);
         assert.equal(income - report.fine, peak, [model.id, isPrime, lightMinutes, insured, m].join('/'));
       }
     }
   }
+});
+
+test('夜间（00:00–08:00）二次函数曲线：成功率开口向上 ≤75%（与激进车闪避独立乘区）、收益开口向上、失败罚款开口向下且高于白天', () => {
+  const { MODELS } = require('../runtime/server/catalog');
+  const balanced = MODELS.find(m => m.style === 'B');
+  const aggressive = MODELS.find(m => m.style === 'A');
+  const atHour = h => Date.parse(`2026-01-05T${String(h).padStart(2, '0')}:00:00+08:00`);
+
+  // 白天（08:00 及 23:30）均不受夜间曲线影响
+  for (const h of [8, 12, 23]) {
+    const p = economy.nightReportProfile(atHour(h));
+    assert.equal(p.isNight, false);
+    assert.equal(p.successCap, 1);
+    assert.equal(p.rewardMultiplier, 1);
+    assert.equal(p.failFineMultiplier, 1);
+  }
+
+  // 夜间 00:00–07:00：对称于 04:00，成功率与收益开口向上、失败罚款开口向下
+  const p0 = economy.nightReportProfile(atHour(0));
+  const p2 = economy.nightReportProfile(atHour(2));
+  const p4 = economy.nightReportProfile(atHour(4));
+  const p6 = economy.nightReportProfile(atHour(6));
+  assert.equal(p0.isNight, true);
+  assert.equal(p0.successCap, 0.75);
+  assert.equal(p4.successCap, 0.40);
+  assert.ok(p0.successCap > p2.successCap && p2.successCap > p4.successCap);
+  assert.equal(p2.successCap, p6.successCap);
+  assert.equal(p0.rewardMultiplier, 0.85);
+  assert.equal(p4.rewardMultiplier, 0.55);
+  assert.ok(p0.rewardMultiplier > p2.rewardMultiplier && p2.rewardMultiplier > p4.rewardMultiplier);
+  assert.equal(p2.rewardMultiplier, p6.rewardMultiplier);
+  assert.equal(p0.failFineMultiplier, 1.15);
+  assert.equal(p4.failFineMultiplier, 1.75);
+  assert.ok(p0.failFineMultiplier < p2.failFineMultiplier && p2.failFineMultiplier < p4.failFineMultiplier);
+  assert.equal(p2.failFineMultiplier, p6.failFineMultiplier);
+
+  // 激进车闪避与夜间成功率互为独立乘区，且夜间失败罚款严格高于白天
+  const dayEarly = economy.enforcementQuote({
+    ...balanced, parkedMs: 240 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: economy.nightReportProfile(atHour(12))
+  }).report;
+  const night0Early = economy.enforcementQuote({
+    ...balanced, parkedMs: 240 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: p0
+  }).report;
+  const night4Early = economy.enforcementQuote({
+    ...balanced, parkedMs: 240 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: p4
+  }).report;
+  assert.ok(night4Early.failureFine > night0Early.failureFine);
+  assert.ok(night0Early.failureFine > dayEarly.failureFine);
+  assert.ok(night4Early.fine < night0Early.fine && night0Early.fine < dayEarly.fine);
+
+  const aggNight4 = economy.enforcementQuote({
+    ...aggressive, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: p4
+  }).report;
+  assert.equal(aggNight4.driftRate, 0.25);
+  assert.ok(Math.abs(aggNight4.successRate - 0.75 * 0.40) < 1e-9);
+  assert.ok(Math.abs(aggNight4.successRate + aggNight4.failureRate + aggNight4.driftRate - 1) < 1e-9);
 });

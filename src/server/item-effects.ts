@@ -1,4 +1,4 @@
-import { INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
+import { INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, enforcementQuote, nightReportProfile, reportQuote } from '../shared/economy';
 import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import { isStinkActive, specialModsForCar } from '../shared/special-cars';
@@ -356,7 +356,7 @@ export function createItemEffects(services: Pick<GameServices,
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
         const { bountyFine: amount, insured, report: { isBigFish }, bounty } = enforcementQuote({
-          ...modelOf(car), parkedMs, bountyPrice: paidRef, lightMinutes: daylightMinutes(time), isPrime, boostBps: car.factor, income,
+          ...modelOf(car), parkedMs, bountyPrice: paidRef, nightProfile: nightReportProfile(time), isPrime, boostBps: car.factor, income,
           insured: isInsured, mods: carMods,
           escortDiscount: hasActiveEscort(car.playerId, time)
         });

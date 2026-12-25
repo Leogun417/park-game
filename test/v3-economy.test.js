@@ -675,6 +675,7 @@ test('迟到的取车请求先按体验车到期时刻结算，拒绝请求也�
 });
 
 test('A 车主动拜访在雷达曝光前开放早报，旺位与低调位分别到 7 和 7.5 小时转大肥鱼', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t, { fixedRoll: 0 });
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 500000 });
   await request('cars/buy', a.token, { modelId: 'm05' });
@@ -880,26 +881,45 @@ test('午夜首个首页请求结算分红后返回到账的钱包', async t => 
   assert.equal((await request('me', reporter.token)).player.coins, 1500);
 });
 
-test('夜班入夜和清晨逐分钟仅影响路人，旺位 A 车 08:29 至 08:30 成功率平滑升至 75%', async t => {
-  const { request, car, target, players: [, host] } = await parkedAggressiveCar(t, '00:30', 0);
-  t.mock.timers.tick(420 * 60000);
-  const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-9, value + ' vs ' + expected);
-  for (const morning of [true, false]) {
-    for (let i = 0; i <= 60; i++) {
-      const { report: q, hostFine, bountyFine } = (await car()).ticketPenalty;
-      const a = (morning ? i : 60 - i) / 60;
-      near(q.successRate + q.failureRate + q.driftRate, 1);
-      near(q.successRate, 0.55 + 0.20 * a);
-      near(q.nightMultiplier, 0.75 + 0.25 * a);
-      if (morning && i === 59) assert.equal((q.successRate * 100).toFixed(2), '74.67');
-      if (!morning) {
-        assert.equal(bountyFine, Math.round(hostFine * q.nightMultiplier));
-        if (i === 60) assert.equal((await request('ticket', host.token, target)).fine, hostFine);
-      }
-      if (i !== 60) t.mock.timers.tick(60000);
+test('夜间（00:00–08:00）二次函数曲线仅影响路人，与激进车闪避独立相乘，04:00 最深且 08:00 恢复白天', async t => {
+  // 20:00 停入，+4h 到次日 00:00（刚入夜，已停 4h），再推进到 08:00；使用大肥鱼（停满 7h）测试 00:00–08:00
+  const { request, car, target, players: [, host] } = await parkedAggressiveCar(t, '17:00', 0);
+  t.mock.timers.tick(420 * 60000); // 来到次日 00:00，已停 7h（旺位 A 车大肥鱼）
+  const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-6, value + ' vs ' + expected);
+  const snapshots = {};
+  for (let h = 0; h <= 8; h++) {
+    const { report: q, hostFine, bountyFine } = (await car()).ticketPenalty;
+    snapshots[h] = { q, hostFine, bountyFine };
+    near(q.successRate + q.failureRate + q.driftRate, 1);
+    assert.equal(q.driftRate, 0.25);
+    if (h < 8) {
+      const u = (h - 4) / 4;
+      const u2 = u * u;
+      const d = 1 - u2;
+      const expectedCap = 0.40 + 0.35 * u2;
+      const expectedReward = 0.55 + 0.30 * u2;
+      const expectedFailMult = 1.15 + 0.60 * d;
+      near(q.nightSuccessCap, expectedCap);
+      near(q.successRate, 0.75 * expectedCap);
+      near(q.nightMultiplier, expectedReward);
+      near(q.nightFailFineMultiplier, expectedFailMult);
+      assert.ok(q.successRate <= 0.75);
+      assert.equal(bountyFine, Math.round(hostFine * q.nightMultiplier));
+    } else {
+      assert.equal(q.isNight, false);
+      near(q.successRate, 0.75);
+      near(q.nightMultiplier, 1);
+      near(q.nightFailFineMultiplier, 1);
     }
-    if (morning) t.mock.timers.tick(870 * 60000);
+    if (h < 8) t.mock.timers.tick(60 * 60000);
   }
+  // 验证对称性与单调性：04:00 谷底成功率/收益、峰值失败罚款
+  assert.ok(snapshots[0].q.successRate > snapshots[2].q.successRate && snapshots[2].q.successRate > snapshots[4].q.successRate);
+  near(snapshots[2].q.successRate, snapshots[6].q.successRate);
+  assert.ok(snapshots[4].q.failureFine > snapshots[2].q.failureFine && snapshots[2].q.failureFine > snapshots[0].q.failureFine);
+  // 车位主贴条不受夜间影响
+  const latest = (await car()).ticketPenalty;
+  assert.equal((await request('ticket', host.token, target)).fine, latest.hostFine);
 });
 
 test('甩尾只发生一次，重启保留 60 分钟免疫和 15 分钟冷却，零余额无扣款或安慰金', async t => {
@@ -935,17 +955,19 @@ test('甩尾只发生一次，重启保留 60 分钟免疫和 15 分钟冷却，
 });
 
 test('夜班大肥鱼抽中普通失败仍保留甩尾，不影响车位主贴条', async t => {
-  const { request, car, target, players: [, b, c, d], adminToken, setRoll } = await parkedAggressiveCar(t, '15:30', 0.70);
+  // 19:00 停入 + 8h = 次日 03:00（夜间深段，u = -0.25, u2 = 0.0625, successCap = 0.421875）
+  const { request, car, target, players: [, b, c, d], adminToken, setRoll } = await parkedAggressiveCar(t, '19:00', 0.60);
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 100000 });
   t.mock.timers.tick(480 * 60000);
   const q = (await car()).ticketPenalty.report;
-  assert.equal(q.successRate, 0.65);
-  assert.equal(q.driftRate, 0.125);
-  assert.equal(q.failureRate, 0.225);
+  assert.equal(q.driftRate, 0.25);
+  assert.ok(Math.abs(q.successRate - 0.75 * 0.421875) < 1e-6);
+  assert.ok(Math.abs(q.failureRate - 0.75 * (1 - 0.421875)) < 1e-6);
   const failed = await request('report', c.token, target);
   assert.equal(failed.failureFine, q.failureFine);
   assert.equal((await car()).driftUntil, 0);
-  t.mock.timers.tick(8.5 * 3600000);
+  // 推进 1.5h 来到 04:30（仍在夜间，隐匿已解除，d 零余额不足以支付夜间失败罚款）
+  t.mock.timers.tick(90 * 60000);
   await request('report', d.token, target, 400);
   await request('admin/players/' + d.player.id + '/adjust', adminToken, { amount: 100000 });
   setRoll(0.95);
@@ -954,16 +976,19 @@ test('夜班大肥鱼抽中普通失败仍保留甩尾，不影响车位主贴�
   assert.equal((await request('ticket', b.token, target)).fine, fine);
 });
 
-test('夜班早报成功率封顶 55%，暗盾不改变公开报价并优先于失败余额预检和甩尾', async t => {
-  const { request, car, target, players: [,, c] } = await parkedAggressiveCar(t, '01:00', 0.95, true);
+test('夜班早报成功率受夜间二次曲线压低，暗盾不改变公开报价并优先于失败余额预检和甩尾', async t => {
+  // 21:00 停入，+389m = 次日 03:29（夜间早报），+60m = 次日 04:29（夜间大肥鱼）
+  const { request, car, target, players: [,, c] } = await parkedAggressiveCar(t, '21:00', 0.95, true);
   t.mock.timers.tick(389 * 60000);
-  assert.equal((await car()).ticketPenalty.report.successRate, 0.55);
+  const earlyNight = (await car()).ticketPenalty.report;
+  assert.equal(earlyNight.isNight, true);
+  assert.ok(earlyNight.successRate < 0.40);
   t.mock.timers.tick(60 * 60000);
   const before = await car();
   assert.equal(before.activeShield, null);
   assert.equal(before.myEffect, undefined);
-  assert.equal((before.ticketPenalty.report.driftRate * 100).toFixed(2), '24.58');
-  assert.equal((before.ticketPenalty.report.failureRate * 100).toFixed(2), '0.75');
+  assert.equal(before.ticketPenalty.report.driftRate, 0.25);
+  assert.ok(before.ticketPenalty.report.failureRate > 0.40);
   assert.ok(before.ticketPenalty.report.failureFine > 0);
   assert.equal((await request('me', c.token)).player.coins, 0);
   const shield = await request('report', c.token, target);
@@ -974,13 +999,14 @@ test('夜班早报成功率封顶 55%，暗盾不改变公开报价并优先于�
 });
 
 test('夜班随手拍绕过甩尾免疫和举报冷却，按夜间报价实扣', async t => {
-  const { request, car, target, players: [,, c], adminToken } = await parkedAggressiveCar(t, '15:30', 0.95);
+  // 18:00 停入 + 8h = 次日 02:00（夜间 u = -0.5, u2 = 0.25, rewardMultiplier = 0.625）
+  const { request, car, target, players: [,, c], adminToken } = await parkedAggressiveCar(t, '18:00', 0.95);
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 100000 });
   await request('shop/buy', c.token, { itemId: 'bounty' });
   t.mock.timers.tick(480 * 60000);
   assert.ok((await request('report', c.token, target)).drifted);
   const penalty = (await car()).ticketPenalty;
-  assert.equal(penalty.report.nightMultiplier, 0.875);
+  assert.equal(penalty.report.nightMultiplier, 0.625);
   assert.equal(penalty.report.reportable, false);
   const result = await request('items/use', c.token, { itemId: 'bounty', targetId: target.slotId });
   assert.equal(result.fine, penalty.bountyFine);
@@ -1059,7 +1085,10 @@ test('早举报 4 档梯度惩罚：罚款与冷却递增、溢价入市政金�
   assert.ok(totalMunicipalPenalty > 0);
 
   // 夜间大肥鱼失败（isBigFish = true）：固定按 1 档处理、不叠层、不扣分红贡献
-  t.mock.timers.tick(570 * 60000); // 来到北京时间 23:30（夜间，lightMinutes = 30）
+  // 推进到次日 02:00（夜间）后重置早报计数为 4 以验证同日大肥鱼夜间失败不叠层
+  t.mock.timers.tick(720 * 60000); // 来到次日北京时间 02:00（夜间）
+  const nightDayKey = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  db.run('UPDATE players SET reportFailDay = ?, reportFailCount = 4 WHERE id = ?', nightDayKey, c.player.id);
   db.run('DELETE FROM lot_cooldowns');
   db.run('DELETE FROM report_hides');
   db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");

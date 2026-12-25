@@ -547,7 +547,7 @@ test('旧随手拍升级，重启补购后先消耗旧单，暗盾仍扣单', as
   assert.equal((await bag()).nextPaidPrice, 1300);
 });
 
-test('低调位稳健车停 373 分钟仍为早报，晨间实扣 11532，线人费按 1.2× 购价封顶，无分红', async t => {
+test('低调位稳健车停 373 分钟仍为早报，08:25 白天实扣 11777，线人费按 1.2× 购价封顶，无分红', async t => {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-11T08:25:00+08:00'));
   const { request, players: [a, b, c], db, adminToken } = await game(t);
   db.run("UPDATE cars SET modelId='m04' WHERE playerId=?", c.player.id);
@@ -561,13 +561,13 @@ test('低调位稳健车停 373 分钟仍为早报，晨间实扣 11532，线人
   const start = Date.now() - 373 * 60000;
   db.run('UPDATE cars SET parkedAt=?, lastSettleAt=?, factor=10000 WHERE id=?', start, start, car.id);
   const result = await request('items/use', c.token, { itemId: 'bounty', targetId: slot.id });
-  assert.equal(result.fine, 11532);
+  assert.equal(result.fine, 11777);
   assert.equal(result.informantFee, 3480);
   assert.equal(result.isBigFish, false);
   assert.equal(result.poolCredit, 0);
   assert.equal((await request('me', c.token)).player.coins, buy.coins + 3480);
   const rank = await request('leaderboard', c.token);
-  assert.equal(rank.todayPoolSummary.added, 4592);
+  assert.equal(rank.todayPoolSummary.added, 4762);
   assert.equal(rank.todayReports[0].reward, 0);
 });
 
