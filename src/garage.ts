@@ -437,9 +437,12 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
               : rem <= 0
                 ? '今日总次数已用完'
                 : '';
+    const tierBadge = m.maxTier === m.minTier
+      ? '仅限 T' + m.minTier
+      : m.maxTier != null ? 'T' + m.minTier + '–T' + m.maxTier : 'T' + m.minTier + '+';
     return '<div class="dispatch-mission' + (canGo ? '' : ' is-locked') + '">' +
       '<div class="dispatch-mission-head"><strong>' + esc(m.icon) + ' ' + esc(m.name) + '</strong>' +
-      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · T' + m.minTier + '+' + quotaTag + '</span></div>' +
+      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · ' + tierBadge + quotaTag + '</span></div>' +
       '<p class="dispatch-flavor">' + esc(m.flavor) + '</p>' +
       '<div class="dispatch-reward-line"><span>保底酬劳 <b>+' + q.rewardCoins.toLocaleString('zh-CN') + '</b> 金币</span>' +
       '<span>' + esc(bonusText) + '</span></div>' +
@@ -528,7 +531,13 @@ export function renderDispatchGuideModal(dispatch?: DispatchState | null, cars: 
   }).join('');
 
   const missionCards = list.map(m => {
-    const eligibleCars = permCars.filter(c => (c.model.tier || 1) >= m.minTier);
+    const eligibleCars = permCars.filter(c => {
+      const t = c.model.tier || 1;
+      return t >= m.minTier && (m.maxTier == null || t <= m.maxTier);
+    });
+    const tierBadge = m.maxTier === m.minTier
+      ? '仅限 T' + m.minTier
+      : m.maxTier != null ? 'T' + m.minTier + '–T' + m.maxTier : 'T' + m.minTier + '+';
     let coinRangeText = '基准 8h 收益 × ' + Math.round(m.goldRatio * 100) + '%';
     if (eligibleCars.length) {
       const quotes = eligibleCars.map(c => dispatchQuote(m.id, c.model.price, c.model.tier || 1, list)!.rewardCoins);
@@ -545,7 +554,7 @@ export function renderDispatchGuideModal(dispatch?: DispatchState | null, cars: 
       : m.bonusLabel;
     return '<div class="dispatch-mission">' +
       '<div class="dispatch-mission-head"><strong>' + esc(m.icon) + ' ' + esc(m.name) + '</strong>' +
-      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · T' + m.minTier + '+</span></div>' +
+      '<span class="badge">' + (m.durationMinutes / 60) + ' 小时 · ' + tierBadge + '</span></div>' +
       '<p class="dispatch-flavor">' + esc(m.flavor) + '</p>' +
       '<div class="dispatch-reward-line">' +
       '<span>💰 <b>保底酬劳</b>：' + esc(coinRangeText) + '</span>' +

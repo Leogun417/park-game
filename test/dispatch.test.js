@@ -229,6 +229,36 @@ test('高阶车辆派遣（T6 大佬接机）：按快照保底发薪，且掉�
   assert.deepEqual(unlockedAfter, unlockedBefore);
 });
 
+test('专属 T3 车派遣（智驾评测）：仅限 T3 车型承接，T2/T4 均被拦截，每日限 1 单且正常结算', async t => {
+  let now = Date.parse('2026-12-19T09:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, players: [a], batch } = await game(t);
+
+  // 分别赠送 T2(哈弗 H6)、T3(小米 SU7、比亚迪汉 EV)、T4(奔驰 C 级)
+  await batch('gift', [a], { modelId: 'm16', quantity: 1 });
+  await batch('gift', [a], { modelId: 'm05', quantity: 1 });
+  await batch('gift', [a], { modelId: 'm06', quantity: 1 });
+  await batch('gift', [a], { modelId: 'm12', quantity: 1 });
+  const cars = (await request('cars', a.token)).cars;
+  const cT2 = cars.find(c => c.modelId === 'm16');
+  const cT3a = cars.find(c => c.modelId === 'm05');
+  const cT3b = cars.find(c => c.modelId === 'm06');
+  const cT4 = cars.find(c => c.modelId === 'm12');
+
+  // T2 档位不足、T4 超过 T3 专属上限，均被 400 拒绝
+  await request('dispatch/start', a.token, { carId: cT2.id, missionId: 'tech_tour' }, 400);
+  await request('dispatch/start', a.token, { carId: cT4.id, missionId: 'tech_tour' }, 400);
+
+  // T3 正常接单（5 小时），且同日第二辆 T3 受每日限 1 单拦截
+  const started = await request('dispatch/start', a.token, { carId: cT3a.id, missionId: 'tech_tour' });
+  assert.equal(started.dispatch.missionId, 'tech_tour');
+  await request('dispatch/start', a.token, { carId: cT3b.id, missionId: 'tech_tour' }, 429);
+
+  now += 5 * 3600_000;
+  const claimed = await request('dispatch/claim', a.token, { dispatchId: started.dispatch.id });
+  assert.ok(claimed.rewardCoins >= started.dispatch.expectedCoins);
+});
+
 test('经济平衡不变量：全目录 36 款车所有派遣项目时薪均严格低于停车基准时薪的 60%', () => {
   const { MODELS, baseIncomeForPrice } = require('../runtime/server/catalog');
   const { DISPATCH_MISSIONS, dispatchQuote } = require('../runtime/shared/dispatch');

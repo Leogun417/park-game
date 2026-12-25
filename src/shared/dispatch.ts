@@ -67,7 +67,7 @@ const BASE_PRICE_ANCHOR = 32800;
 const BASE_INC8H_ANCHOR = 16000;
 const INCOME_ALPHA = 0.40;
 
-export type DispatchMissionId = 'freight' | 'night_ride' | 'wedding' | 'movie_stunt' | 'vip_escort' | 'xmas_delivery';
+export type DispatchMissionId = 'freight' | 'night_ride' | 'tech_tour' | 'wedding' | 'movie_stunt' | 'vip_escort' | 'xmas_delivery';
 
 export interface DispatchMission {
   readonly id: DispatchMissionId;
@@ -76,6 +76,8 @@ export interface DispatchMission {
   readonly tagline: string;
   readonly flavor: string;
   readonly minTier: number;
+  /** 可选最高档位限制（如 minTier=3, maxTier=3 表示仅限 T3 专属）。 */
+  readonly maxTier?: number;
   readonly durationMinutes: number;
   readonly goldRatio: number;
   readonly bonusBaseChance: number;
@@ -120,6 +122,23 @@ export const DISPATCH_MISSIONS: readonly DispatchMission[] = [
     bonusLabel: '5% 掉 8h 特殊限定车 · 15%～22% 掉随机道具（含限定「执法免责券」）',
     dailyLimit: 2,
     maxConcurrent: 2
+  },
+  {
+    id: 'tech_tour',
+    icon: '🔋',
+    name: '智驾评测 · 新能源打卡专车',
+    tagline: '仅限 T3 专属 · 5 小时 · 6.5% 特殊车 + 实用道具 · 每日限 1 单',
+    flavor: '数码博主包车连测 5 小时高架 NOA，顺手把副驾的冰美式和代驾券全留给你！',
+    minTier: 3,
+    maxTier: 3,
+    durationMinutes: 300,
+    goldRatio: 0.225,
+    bonusBaseChance: 0.245,
+    bonusPerExtraTier: 0,
+    bonusMaxChance: 0.245,
+    bonusLabel: '6.5% 掉 8h 特殊限定车 · 18% 掉实用道具（提神冰美式 / 违停险 / 随手拍 / 金牌代驾券）',
+    dailyLimit: 1,
+    maxConcurrent: 1
   },
   {
     id: 'wedding',
@@ -193,17 +212,24 @@ export function dispatchQuote(
 ): DispatchQuote | null {
   const mission = dispatchMissionById(missionId, extraMissions);
   if (!mission) return null;
-  const eligible = modelTier >= mission.minTier;
+  const eligible = modelTier >= mission.minTier && (mission.maxTier == null || modelTier <= mission.maxTier);
   const baseInc = dispatchBaseIncome(modelPrice);
   const rewardCoins = Math.max(500, Math.round((baseInc * mission.goldRatio) / 100) * 100);
   const extraTiers = Math.max(0, modelTier - mission.minTier);
   const bonusChance = mission.bonusBaseChance <= 0
     ? 0
     : Math.min(mission.bonusMaxChance, Number((mission.bonusBaseChance + extraTiers * mission.bonusPerExtraTier).toFixed(3)));
+  const reason = eligible
+    ? ''
+    : mission.maxTier === mission.minTier
+      ? '仅限 T' + mission.minTier + ' 专属车型'
+      : mission.maxTier != null
+        ? '仅限 T' + mission.minTier + '–T' + mission.maxTier + ' 车型'
+        : '需要 T' + mission.minTier + '+ 车型';
   return {
     mission,
     eligible,
-    reason: eligible ? '' : '需要 T' + mission.minTier + '+ 车型',
+    reason,
     rewardCoins,
     bonusChance,
     durationMs: mission.durationMinutes * 60_000

@@ -452,6 +452,35 @@ export function createDispatch(services: Pick<GameServices,
               : `🚕 ${player.username} 派 ${model.name} 跑顺风接单，${resItem.note}！`, time);
           feedPushed = true;
         }
+      } else if (mission.id === 'tech_tour') {
+        // T3 专属：6.5%(+5%幸运) 掉 8h 随机特殊限定车 + 18% 掉实用日常道具（冰美式 / 违停险 / 随手拍 / 金牌代驾券）
+        const specialEnd = 650 + luckBps;
+        const itemEnd = specialEnd + 1800;
+        if (roll < specialEnd) {
+          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time);
+          totalCoins += resCar.extraCoins;
+          notes.push(resCar.note);
+          bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';
+          bonusName = resCar.tempModel?.name || '';
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resCar.tempModel
+              ? `🔋 ${player.username} 派 T3 专属车 ${model.name} 跑智驾评测爆火，主办方顺手借出 8 小时特殊车「${resCar.tempModel.name}」！`
+              : `🔋 ${player.username} 派 ${model.name} 跑智驾评测触发特殊车掉落，${resCar.note}！`, time);
+          feedPushed = true;
+        } else if (roll < itemEnd) {
+          const itemRoll = crypto.randomInt(0, 100);
+          const itemId = itemRoll < 35 ? 'report_coffee' : itemRoll < 65 ? 'insure' : itemRoll < 85 ? 'bounty' : 'valet_vip';
+          const resItem = grantItemOrCash(player.id, itemId, itemPriceBasis);
+          totalCoins += resItem.extraCoins;
+          notes.push(resItem.note);
+          bonusType = resItem.grantedItem ? 'item' : 'cash_convert';
+          bonusName = resItem.grantedItem?.name || '';
+          pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+            resItem.grantedItem
+              ? `🔋 ${player.username} 派 ${model.name} 跑智驾评测专车，博主临别塞来 ${resItem.grantedItem.icon}「${resItem.grantedItem.name}」×1！`
+              : `🔋 ${player.username} 派 ${model.name} 跑智驾评测专车，${resItem.note}！`, time);
+          feedPushed = true;
+        }
       } else if (mission.id === 'wedding') {
         // 8%(+5%幸运) 掉 8h 特殊限定车 + 2.5% 稀有护盾 + 20% 违停险（互斥）
         const specialEnd = 800 + luckBps;
