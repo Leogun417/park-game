@@ -192,57 +192,87 @@ export function createUiShell(
     lastCoins = state.me.coins;
   }
 
-  // ---- 移动端游戏弹窗面板（sheet）----
+  // ---- 移动端游戏弹窗面板（sheet）：直接搬迁真实 DOM 节点，避免 innerHTML 克隆导致重复 ID / 状态丢失 ----
   let sheetSource: string | null = null;
+  let activeSheetMount: { el: HTMLElement; parent: Node; nextSibling: Node | null; wasHidden: boolean } | null = null;
+  let enhancingHints = false;
 
-  function renderSheetBody() {
-    if (!sheetSource) return;
-    const body = $('#sheet-body');
-    const keep = body.scrollTop;
-    // 带固定区的面板（流水/排行等）：真正的滚动区是内层 .sheet-scroll，重渲染时保留它的位置
-    const inner = body.querySelector('.sheet-scroll');
-    const keepInner = inner ? inner.scrollTop : 0;
-    body.innerHTML = $(sheetSource).innerHTML;
+  function restoreSheetMount() {
+    if (!activeSheetMount) return;
+    const { el, parent, nextSibling, wasHidden } = activeSheetMount;
+    activeSheetMount = null;
+    if (wasHidden) el.classList.add('hidden');
+    if (nextSibling && nextSibling.parentNode === parent) parent.insertBefore(el, nextSibling);
+    else parent.appendChild(el);
+  }
+
+  function syncSheetTitle() {
     if (sheetSource === '#lot-cars-card') {
       const title = document.getElementById('home-cars-title')?.textContent;
       if (title) $('#sheet-title').textContent = title;
     }
-    body.scrollTop = keep;
-    const inner2 = body.querySelector('.sheet-scroll');
-    if (inner2) inner2.scrollTop = keepInner;
   }
 
   function openSheet(source: string, title: string) {
     const switching = source !== sheetSource;
+    const body = $('#sheet-body');
+    const sourceEl = document.querySelector<HTMLElement>(source);
+    if (!sourceEl) return;
+    if (switching) {
+      restoreSheetMount();
+      const parent = sourceEl.parentNode;
+      if (parent) {
+        activeSheetMount = {
+          el: sourceEl,
+          parent,
+          nextSibling: sourceEl.nextSibling,
+          wasHidden: sourceEl.classList.contains('hidden')
+        };
+      }
+      sourceEl.classList.remove('hidden');
+      body.replaceChildren(sourceEl);
+      body.scrollTop = 0;
+    }
     sheetSource = source;
     const sheet = $<HTMLDialogElement>('#sheet-box');
     $('#sheet-title').textContent = title;
-    if (switching) $('#sheet-body').scrollTop = 0;
-    renderSheetBody();
+    syncSheetTitle();
+    enhanceHints(sourceEl);
     if (!sheet.open) sheet.showModal();
     mountToastArea();
   }
 
   function closeSheet() {
     sheetSource = null;
+    restoreSheetMount();
     const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
     if (sheet?.open) sheet.close();
     // 关掉面板后回到主场景
     applyTab('home');
   }
 
-  // 面板内容再渲染（刷新/结算/他人操作）时，同步到打开中的弹窗。
-  // subtree: 数据大多写入面板的子节点（#friends-list、#market-cars-pane 等）
+  // 面板内容再渲染时，仅对新节点做长提示折叠与标题同步，不再重写 #sheet-body.innerHTML
   function watchSheetSources() {
     const observer = new MutationObserver(() => {
-      SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
-      renderSheetBody();
+      if (enhancingHints) return;
+      enhancingHints = true;
+      try {
+        SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
+        syncSheetTitle();
+      } finally {
+        enhancingHints = false;
+      }
     });
     for (const selector of SHEET_SOURCES) {
       const el = document.querySelector(selector);
       if (el) observer.observe(el, { childList: true, subtree: true });
     }
-    SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
+    enhancingHints = true;
+    try {
+      SHEET_SOURCES.forEach(sel => enhanceHints(document.querySelector(sel) ?? document));
+    } finally {
+      enhancingHints = false;
+    }
   }
 
   // 长提示折叠：.hint / .sub 超过一定长度就收进一个「?」圆钮，点击弹出说明。
@@ -357,7 +387,10 @@ function applyTab(name: string) {
   }
 
   function openModal(title: string, content: string, opts?: { wide?: boolean }) {
+    closeDetails();
+    const prevHook = state.modalCloseHook;
     state.modalCloseHook = null;
+    if (prevHook) prevHook();
     const modal = $<HTMLDialogElement>('#modal-box');
     // 宽幅变体（PC）：车型图鉴等大列表用；移动端宽度由移动层收窄，不受此 class 影响（样式见 style.css #modal-box.modal-wide）
     modal.classList.toggle('modal-wide', !!opts?.wide);
@@ -367,7 +400,7 @@ function applyTab(name: string) {
       '<div class="modal-scroll">' + content + '</div>';
     enhanceHints($('#modal-content'));
     $('#modal-cancel').onclick = closeModal;
-    modal.showModal();
+    if (!modal.open) modal.showModal();
     mountToastArea();
   }
 
@@ -375,8 +408,9 @@ function applyTab(name: string) {
     closeDetails();
     const hook = state.modalCloseHook;
     state.modalCloseHook = null;
-    $<HTMLDialogElement>('#modal-box').close();
-    $<HTMLDialogElement>('#modal-box').classList.remove('modal-wide');
+    const modal = $<HTMLDialogElement>('#modal-box');
+    if (modal.open) modal.close();
+    modal.classList.remove('modal-wide');
     $('#modal-content').replaceChildren();
     if (hook) hook();
     // 弹窗关闭常伴随已读状态变化（公告/简报已看），顺手刷新顶栏提醒点
@@ -503,12 +537,19 @@ function applyTab(name: string) {
       if (target?.closest?.('[data-friend-id], [data-visit-player]')) closeSheet();
     });
 
+    let lastResumeAt = 0;
+    const throttledResume = () => {
+      const now = Date.now();
+      if (now - lastResumeAt < 400) return;
+      lastResumeAt = now;
+      handleForegroundResume();
+    };
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) handleForegroundResume();
+      if (!document.hidden) throttledResume();
     });
-    window.addEventListener('focus', handleForegroundResume);
-    window.addEventListener('pageshow', event => { if (event.persisted) handleForegroundResume(); });
-    window.addEventListener('online', handleForegroundResume);
+    window.addEventListener('focus', throttledResume);
+    window.addEventListener('pageshow', event => { if (event.persisted) throttledResume(); });
+    window.addEventListener('online', throttledResume);
 
     const modal = $<HTMLDialogElement>('#modal-box');
     modal.addEventListener('cancel', event => {
@@ -520,5 +561,10 @@ function applyTab(name: string) {
     };
   }
 
-  return { syncMuteUi, toggleMute, updateHeader, updateFeedDot, switchTab, openModal, closeModal, bindControls };
+  function resetShell() {
+    lastCoins = null;
+    closeSheet();
+  }
+
+  return { syncMuteUi, toggleMute, updateHeader, updateFeedDot, switchTab, openModal, closeModal, resetShell, bindControls };
 }

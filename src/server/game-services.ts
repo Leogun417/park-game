@@ -55,7 +55,9 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   base.pushFeed = (type: string, actorId: string | null, actorName: string, targetId: string | null,
     targetName: string | null, text: string, time: number) => {
     recordsPushFeed(type, actorId, actorName, targetId, targetName, text, time);
-    wechat.onFeedEvent({ type, actorId, targetId, text, time });
+    const dispatchWechat = () => wechat.onFeedEvent({ type, actorId, targetId, text, time });
+    if (db.onAfterCommit) db.onAfterCommit(dispatchWechat);
+    else dispatchWechat();
   };
 
   let viewsRef: ReturnType<typeof createParkingViews> | null = null;
@@ -64,6 +66,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const vehicles = createVehicleSettlement({
     ...base, ...shop,
     isHotspotHost: (playerId, time) => Boolean(viewsRef?.getDailyHotspots(time).some(host => host.id === playerId)),
+    getHotspotIds: (time) => new Set((viewsRef?.getDailyHotspots(time) || []).map(host => host.id)),
     syncPublicLots: publicLots.syncPublicLots
   });
   let dispatchRef: ReturnType<typeof createDispatch> | null = null;
@@ -111,10 +114,16 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     );
     const activeInvite = db.get('SELECT 1 FROM invites WHERE usedBy IS NULL AND expiresAt > ? LIMIT 1', time);
     const codes = empty && !activeInvite ? seedInvites(8, time) : [];
+    const previousPinHash = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'adminPinHash'")?.value;
     const previousPin = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'adminPin'")?.value;
-    const generatedPin = !adminPin && !previousPin ? String(crypto.randomInt(100000, 1000000)) : null;
-    if (generatedPin) db.run("INSERT INTO meta VALUES ('adminPin', ?)", generatedPin);
-    return { codes, generatedPin, pin: adminPin || previousPin || generatedPin! };
+    const generatedPin = !adminPin && !previousPinHash && !previousPin ? crypto.randomBytes(9).toString('base64url') : null;
+    let storedPin = previousPinHash || previousPin || '';
+    if (generatedPin) {
+      const pinSalt = crypto.randomBytes(16).toString('hex');
+      storedPin = 'scrypt:' + pinSalt + ':' + crypto.scryptSync(generatedPin, pinSalt, 32).toString('hex');
+      db.run("INSERT INTO meta VALUES ('adminPinHash', ?)", storedPin);
+    }
+    return { codes, generatedPin, pin: adminPin || storedPin };
   });
 
   const parking = createParkingActions({

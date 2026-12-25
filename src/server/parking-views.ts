@@ -174,6 +174,9 @@ export function createParkingViews(services: Pick<GameServices,
     for (const row of db.all("SELECT targetId, expiresAt FROM active_effects WHERE scopeType = 'car' AND effectType = 'SHIELD_ACTIVE' AND expiresAt > ?", time)) {
       activeShields.set(row.targetId, { expiresAt: row.expiresAt });
     }
+    const escortActiveSet = new Set(
+      db.all<{ id: string }>('SELECT id FROM players WHERE escortDiscountLeft > 0 AND escortExpiresAt > ?', time).map(r => r.id)
+    );
     const insuredCars = new Set(db.all("SELECT targetId FROM active_effects WHERE scopeType = 'car' AND effectType = 'INSURE' AND expiresAt > ?", time).map(row => row.targetId));
     const myCarEffects = new Map();
     if (viewerId) {
@@ -210,7 +213,7 @@ export function createParkingViews(services: Pick<GameServices,
             bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
             ...modelOf(car), reporterIndex, dailyEarlyFailCount, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
             lightMinutes: daylightMinutes(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
-            insured: isInsured, escortDiscount: services.hasActiveEscort(car.playerId, time),
+            insured: isInsured, escortDiscount: escortActiveSet.has(car.playerId),
             isPrime: isPublic || slot.index === PRIME_SLOT_INDEX
           });
         }
@@ -248,11 +251,7 @@ export function createParkingViews(services: Pick<GameServices,
       });
   }
 
-  function slots(req: Request, res: Response, url: URL) {
-    const player = requireUser(req, url, res);
-    if (!player) return;
-    const time = Date.now();
-    purgeExpiredCars(time);
+  function slotsData(player: { id: string; reportCdClearedAt?: number }, time = Date.now()) {
     const hotspots = getDailyHotspots(time);
     const hotspotSet = new Set(hotspots.map(h => h.id));
     const slots = allSlots(player.id, hotspotSet).sort((a, b) =>
@@ -329,7 +328,7 @@ export function createParkingViews(services: Pick<GameServices,
     }
     const reportedMeIds = [...reportedMeSet];
 
-    return ok(res, {
+    return {
       slots, ownerCars, ticketedMeIds, reportedMeIds, hotspots, hotspotMultiplier: HOTSPOT_MULTIPLIER,
       primeSlotMultiplier: PRIME_SLOT_MULTIPLIER, publicSlotMultiplier: PUBLIC_SLOT_MULTIPLIER,
       publicLotSummary: services.getPublicLotSummary ? services.getPublicLotSummary(time) : null,
@@ -351,7 +350,15 @@ export function createParkingViews(services: Pick<GameServices,
         bountyMinMinutes: Math.round(BOUNTY_MIN_PARKED_MS / 60000),
         bountyEarlyRate: BOUNTY_EARLY_RATE, bountyInformantRate: BOUNTY_INFORMANT_SHARE
       }
-    });
+    };
+  }
+
+  function slots(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const time = Date.now();
+    purgeExpiredCars(time);
+    return ok(res, slotsData(player, time));
   }
 
   function parkingHistory(req: Request, res: Response, url: URL) {
@@ -364,5 +371,5 @@ export function createParkingViews(services: Pick<GameServices,
     return ok(res, { list });
   }
 
-  return { hotspotDayKey, getDailyHotspots, getTopRival, allSlots, slots, parkingHistory };
+  return { hotspotDayKey, getDailyHotspots, getTopRival, allSlots, slotsData, slots, parkingHistory };
 }

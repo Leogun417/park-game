@@ -183,6 +183,27 @@ export function createPublicLots(services: Pick<GameServices, 'db' | 'pushFeed' 
     const drainedClosedIds: string[] = [];
     const directClosedIds: string[] = [];
 
+    // 快速只读预检：绝大多数时刻供需无变化且无空置 draining 车场，避免空转 BEGIN IMMEDIATE 独占写锁
+    const preDrainingEmpty = db.get<{ c: number }>(
+      `SELECT count(*) AS c FROM players p
+       WHERE p.status = ?
+         AND NOT EXISTS (
+           SELECT 1 FROM slots s JOIN cars c ON c.parkedSlotId = s.id WHERE s.playerId = p.id
+         )`,
+      PUBLIC_LOT_STATUS_DRAINING
+    )?.c ?? 0;
+    const preMetrics = collectMetrics(now);
+    const prePlan = planPublicLotCount(preMetrics);
+    if (preDrainingEmpty === 0 && prePlan.targetOpenLots === preMetrics.currentOpenLots) {
+      return {
+        changed: false,
+        openedIds,
+        drainingIds,
+        closedIds,
+        summary: buildSummary(now, prePlan, preMetrics)
+      };
+    }
+
     const summary = db.transaction(() => {
       // 1) 清理已完全清空的 draining 公共车场 -> closed
       const drainingRows = db.all<{ id: string; parkedCount: number }>(

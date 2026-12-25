@@ -132,7 +132,6 @@ export function createAdminUi({
       '<div class="sub" style="margin:10px 0 2px">关注二维码（玩家绑定弹窗直接展示，扫码即关注）</div>' +
       '<div class="actions" style="align-items:center">' +
       '<img id="adm-wx-qr-img" src="/api/wx-qr?t=' + Date.now() + '" alt="关注二维码" ' +
-      'onerror="this.replaceWith(document.createTextNode(\'尚未生成，点右侧按钮生成\'))" ' +
       'style="width:120px;height:120px;border:1px solid #dcc793">' +
       '<button class="btn" id="adm-wx-qr-gen" type="button">生成/刷新二维码</button>' +
       '</div>' +
@@ -141,6 +140,12 @@ export function createAdminUi({
         '<label style="display:flex;align-items:center;gap:10px;margin:6px 0">' +
         '<span style="min-width:120px">' + esc(WX_TPL_LABELS[t] || t) + '</span>' +
         '<input class="inline-input" style="flex:1;min-width:0" data-wx-tpl="' + esc(t) + '" value="' + esc(st.templates[t] || '') + '" placeholder="留空回退环境变量"></label>').join('');
+    const qrImg = box.querySelector<HTMLImageElement>('#adm-wx-qr-img');
+    if (qrImg) {
+      qrImg.addEventListener('error', () => {
+        qrImg.replaceWith(document.createTextNode('尚未生成，点右侧按钮生成'));
+      }, { once: true });
+    }
   }
 
   function wxTplStateSafe(): { types: string[]; templates: Record<string, string>;

@@ -30,7 +30,9 @@ function collect(absPath) {
   modules.set(id, null);
 
   for (const imp of pre.importedFiles) {
-    if (!imp.fileName.startsWith('.')) continue;
+    if (!imp.fileName.startsWith('.')) {
+      throw new Error(`前端模块禁止非相对路径导入：${id} -> ${imp.fileName}`);
+    }
     const depPath = path.resolve(path.dirname(normalized), imp.fileName);
     collect(depPath);
   }

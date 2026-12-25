@@ -1,6 +1,7 @@
-import { MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
+import { INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, daylightMinutes, enforcementQuote, reportQuote } from '../shared/economy';
 import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
+import { isStinkActive, specialModsForCar } from '../shared/special-cars';
 import {
   DRIFT_CHARM_MAX_AGE_MS, PARTY_GIFT_DAILY_RECV_LIMIT, PARTY_GIFT_MIN_COINS,
   PARTY_GIFT_MIN_PARK_MINUTES, PARTY_GIFT_RATE, REPORT_COFFEE_TTL_MS
@@ -32,6 +33,19 @@ export function createItemEffects(services: Pick<GameServices,
       'SELECT escortDiscountLeft, escortExpiresAt FROM players WHERE id = ?', playerId
     );
     return Boolean(row && (row.escortDiscountLeft || 0) > 0 && (row.escortExpiresAt || 0) > time);
+  }
+
+  function lotHasActiveStink(hostId: string, time: number): boolean {
+    const rows = db.all<{ parkedAt: number }>(
+      "SELECT c.parkedAt FROM cars c JOIN slots s ON s.id = c.parkedSlotId WHERE s.playerId = ? AND c.modelId = 'sp06' AND c.playerId != s.playerId",
+      hostId
+    );
+    return rows.some(r => isStinkActive(r.parkedAt, time));
+  }
+
+  function consumeItemOrConflict(playerId: string, itemId: string) {
+    const res = db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', playerId, itemId);
+    if (Number(res.changes) !== 1) throw Object.assign(new Error('道具库存已变化，请刷新'), { status: 409 });
   }
 
   function maybeTriggerEscort(carOwnerId: string, time: number): boolean {
@@ -113,9 +127,9 @@ export function createItemEffects(services: Pick<GameServices,
   }
 
   async function itemsUse(req: Request, res: Response, url: URL) {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    const b = await readBody(req);
     const itemId = String(b.itemId || '');
     const item = ITEM_MAP[itemId];
     if (!item) return fail(res, 400, '道具不存在');
@@ -160,7 +174,7 @@ export function createItemEffects(services: Pick<GameServices,
       const effectType = itemId === 'insure' ? 'INSURE' : itemId === 'shield' ? 'SHIELD' : 'DRIFT_CHARM';
       const expiresAt = itemId === 'insure' ? (car.parkedAt + 24 * 3600 * 1000) : (car.parkedAt + CAP_MINUTES * 60000);
       db.transaction(() => {
-        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
+        consumeItemOrConflict(player.id, itemId);
         db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
           VALUES (?, 'car', ?, ?, ?, ?, ?, ?)`,
         uid('ef'), car.id, player.id, effectType, JSON.stringify({ lastPaidPrice: inv.lastPaidPrice }), expiresAt, time);
@@ -179,7 +193,7 @@ export function createItemEffects(services: Pick<GameServices,
       }
       const expiresAt = time + REPORT_COFFEE_TTL_MS;
       db.transaction(() => {
-        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
+        consumeItemOrConflict(player.id, itemId);
         db.run('UPDATE players SET reportCdClearedAt = ? WHERE id = ?', time, player.id);
         db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_FAIL_CD'", 'report_fail:' + player.id);
         db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE'", coffeeKey);
@@ -229,9 +243,7 @@ export function createItemEffects(services: Pick<GameServices,
       const actorE = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
       const dayKey = localDayKey(time);
       const payout = db.transaction(() => {
-        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
-        let rewardedCount = 0;
-        let totalPaid = 0;
+        const eligible: { recipient: { id: string; username: string; maxActiveCars: number }; recvKey: string; used: number }[] = [];
         const details: { playerId: string; username: string; amount: number; capped: boolean }[] = [];
         for (const r of recipientMap.values()) {
           const recvKey = `partyGiftRecv:${r.id}:${dayKey}`;
@@ -240,6 +252,15 @@ export function createItemEffects(services: Pick<GameServices,
             details.push({ playerId: r.id, username: r.username, amount: 0, capped: true });
             continue;
           }
+          eligible.push({ recipient: r, recvKey, used });
+        }
+        if (!eligible.length) {
+          throw Object.assign(new Error('院内好友今日均已领满烟花彩头，换个车场放吧'), { status: 400 });
+        }
+        consumeItemOrConflict(player.id, itemId);
+        let rewardedCount = 0;
+        let totalPaid = 0;
+        for (const { recipient: r, recvKey, used } of eligible) {
           const recE = fleetEconomyIndex(r.id, r.maxActiveCars);
           const amt = Math.max(PARTY_GIFT_MIN_COINS, Math.round((Math.min(actorE, recE) * PARTY_GIFT_RATE) / 50) * 50);
           db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', recvKey, String(used + 1));
@@ -282,7 +303,7 @@ export function createItemEffects(services: Pick<GameServices,
       const rewardCoins = Math.max(500, Math.round((eIndex * CONE_HOST_REWARD_MULT) / 100) * 100);
       const expiresAt = time + CONE_DURATION_MS;
       db.transaction(() => {
-        db.run('UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = ? AND qty > 0', player.id, itemId);
+        consumeItemOrConflict(player.id, itemId);
         db.run(`INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt)
           VALUES (?, 'slot', ?, ?, 'CONE', ?, ?, ?)`,
         uid('ef'), slot.id, player.id, JSON.stringify({ mode: 'welcome', byUsername: player.username, message: msg, rewardCoins }), expiresAt, time);
@@ -318,26 +339,31 @@ export function createItemEffects(services: Pick<GameServices,
         return fail(res, 409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫举报（还剩约 ' + leftMin + ' 分钟满 8h）');
       }
       const isPrime = isPublicLotId(slot.playerId) || slot.index === PRIME_SLOT_INDEX;
-      const stage = reportQuote(0, parkedMs, { style: modelOf(car).style, isPrime }).stage;
+      const isInsured = existingEffect?.effectType === 'INSURE';
+      const hasInsureImmune = isInsured && parkedMs < INSURE_REPORT_IMMUNE_MINUTES * MINUTE_MS;
+      const stink = !hasInsureImmune && lotHasActiveStink(slot.playerId, time);
+      const carMods = specialModsForCar(car.modelId, stink);
+      const stage = reportQuote(0, parkedMs, { style: modelOf(car).style, isPrime, mods: carMods }).stage;
       if (b.reportStage !== stage) return fail(res, 409, '随手拍阶段已变化，请重新确认报价');
       const result = db.transaction(() => {
         const paidRef = db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
           WHERE playerId = ? AND itemId = 'bounty' AND qty > 0 AND json_array_length(bountyPrices) = qty`, player.id)?.price;
         if (paidRef == null || paidRef !== b.bountyPrice) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
-        db.run(`UPDATE player_items SET qty = qty - 1, bountyPrices = json_remove(bountyPrices, '$[0]')
-          WHERE playerId = ? AND itemId = 'bounty'`, player.id);
+        const consume = db.run(`UPDATE player_items SET qty = qty - 1, bountyPrices = json_remove(bountyPrices, '$[0]')
+          WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, player.id);
+        if (Number(consume.changes) !== 1) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
         const shieldRes = triggerShieldEscape(slot, car, player, time, 'report', paidRef);
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
         const { bountyFine: amount, insured, report: { isBigFish }, bounty } = enforcementQuote({
           ...modelOf(car), parkedMs, bountyPrice: paidRef, lightMinutes: daylightMinutes(time), isPrime, boostBps: car.factor, income,
-          insured: existingEffect?.effectType === 'INSURE',
+          insured: isInsured, mods: carMods,
           escortDiscount: hasActiveEscort(car.playerId, time)
         });
         const carOwner = db.get('SELECT username FROM players WHERE id = ?', car.playerId);
         if (!bounty) throw new Error('随手拍报价缺失');
         const { informantFee, poolBasis, poolCredit, escortApplied } = bounty;
-        if (escortApplied) {
+        if (escortApplied && amount > 0) {
           db.run('UPDATE players SET escortDiscountLeft = MAX(0, escortDiscountLeft - 1) WHERE id = ?', car.playerId);
         }
         if (amount > 0) {

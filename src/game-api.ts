@@ -478,10 +478,9 @@ export function createGameApi(
 
   async function readAll(): Promise<GameSnapshot> {
     const extra = getExtraTabs?.() || { rank: false, ledger: false, history: false };
-    const [boot, rank, ledger, history] = await Promise.all([
+    const [boot, rank, history] = await Promise.all([
       request('/api/bootstrap'),
       extra.rank ? request('/api/leaderboard') : Promise.resolve(undefined),
-      extra.ledger ? request('/api/ledger') : Promise.resolve(undefined),
       extra.history ? request('/api/parking-history') : Promise.resolve(undefined)
     ]);
     return {
@@ -491,7 +490,7 @@ export function createGameApi(
       feed: boot.feed || { list: [] },
       messages: boot.messages || { list: [] },
       shop: boot.shop || { economyIndex: 16000, coneUnlockFee: 800, items: [] },
-      rank, ledger, history
+      rank, ledger: undefined, history
     };
   }
 

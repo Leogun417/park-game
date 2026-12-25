@@ -14,6 +14,7 @@ async function main() {
   let server;
   try {
     execFileSync('tar', ['-xzf', path.resolve(archive), '-C', dir]);
+    execFileSync(process.execPath, ['--check', path.join(dir, 'public', 'generated', 'app.bundle.js')]);
     server = spawn(process.execPath, ['server.js'], {
       cwd: dir,
       env: { ...process.env, DATA_DIR: path.join(dir, 'scratch-data'), HOST: '127.0.0.1', PORT: '0' },
@@ -57,6 +58,9 @@ async function main() {
     assert.equal(bundle.status, 200, '/generated/app.bundle.js');
     assert.match(bundle.headers.get('content-type') || '', /javascript/, '/generated/app.bundle.js');
     assert.ok((await bundle.text()).length > 10000);
+    const style = await fetch(new URL('/style.css', base), { signal: AbortSignal.timeout(4000) });
+    assert.equal(style.status, 200, '/style.css');
+    assert.match(style.headers.get('content-type') || '', /css/, '/style.css');
     await checkModule(new URL('/app.js', base));
     const cars = await fetch(base + '/api/cars', { signal: AbortSignal.timeout(4000) });
     assert.equal(cars.status, 401);

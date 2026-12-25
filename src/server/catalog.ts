@@ -12,18 +12,22 @@ export function baseIncomeForPrice(price: number) {
   return BASE_INC8H_ANCHOR * Math.pow(price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
 }
 
+// 仅 m01..m26 有独立氛围特效版贴图；其余车型直接复用主图缓存，避免重复下载
+const HAS_FX_SHOWCASE = new Set(Array.from({ length: 26 }, (_, i) => 'm' + String(i + 1).padStart(2, '0')));
+
 // 全公式驱动 36 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T8+ 只需往后加行）
 function car(id: string, name: string, tier: number, style: keyof typeof CAR_STYLES, price: number, imgVer = '') {
   const styleInfo = CAR_STYLES[style];
   const baseInc = baseIncomeForPrice(price);
   const inc8h = Math.round((baseInc * styleInfo.inc) / 100) * 100;
+  const image = '/art/cars/' + id + '.webp?v=3';
   return {
     id, name, tier, style, styleInfo, price, inc8h, maxIncome: inc8h,
     // 缓存键固定即可：server.js 用 ETag（文件大小 + 修改时间）协商缓存，
     // 替换贴图后自动失效并拉新版，无需递增版本号或通知玩家清缓存。
-    image: '/art/cars/' + id + '.webp?v=3',
-    // 车库 / 商店 / 详情等静态展示用氛围特效版；停车场场景仍用 image 原图
-    showcaseImage: '/art/cars-fx/' + id + '.webp?v=' + (imgVer || '1'),
+    image,
+    // 车库 / 商店 / 详情等静态展示：有独立氛围特效图则用 cars-fx，否则复用主图缓存
+    showcaseImage: HAS_FX_SHOWCASE.has(id) ? ('/art/cars-fx/' + id + '.webp?v=' + (imgVer || '1')) : image,
     fine8h: Math.round((inc8h * baseFineRatioForPrice(price) * styleInfo.risk) / 10) * 10,
     multiplier: Number((inc8h / (CAP_MINUTES * BASE_RATE)).toFixed(2)),
     sellRefund: Math.floor(price * SELL_REFUND_RATE)
@@ -105,12 +109,14 @@ export function fleetLicenseAssetValue(maxActiveCars: number) {
   return total;
 }
 
+const MODEL_BY_ID = new Map(MODELS.map(m => [m.id, m]));
+
 export function modelOf(carObj: { modelId: string; effectivePrice?: number }) {
   const specialDef = specialDefById(carObj.modelId);
   if (specialDef) {
     return buildSpecialModel(specialDef, carObj.effectivePrice || 1_280_000);
   }
-  return MODELS.find(m => m.id === carObj.modelId) || MODELS[0];
+  return MODEL_BY_ID.get(carObj.modelId) || MODELS[0];
 }
 
 // 统一回库专用，保留旧目录系数、运算顺序和浮点舍入。

@@ -1,12 +1,20 @@
 import { $, $$, errorMessage, formField, isMobileUi } from './ui-dom.js';
 import { escapeMarkup as esc } from './parking-scene.js';
+import { createUiState } from './ui-state.js';
 import type { UiServices } from './ui-services.js';
 
 export function createAccountUi({
-  api, checkAnnouncementAndBriefing, closeModal, loadAll, state, switchTab, sync, syncMuteUi, updateHeader, toast, openModal, scheduleRefresh
+  api, checkAnnouncementAndBriefing, closeModal, loadAll, state, switchTab, sync, syncMuteUi, updateHeader, toast, openModal, scheduleRefresh, onReset
 }: Pick<UiServices,
   'api' | 'checkAnnouncementAndBriefing' | 'closeModal' | 'loadAll' | 'state' | 'switchTab' | 'sync' | 'syncMuteUi' | 'updateHeader' | 'toast' | 'openModal' | 'scheduleRefresh'
->) {
+> & { onReset?: () => void }) {
+  let wxBindPollTimer: ReturnType<typeof setInterval> | null = null;
+  function clearWxBindPoll() {
+    if (wxBindPollTimer !== null) {
+      clearInterval(wxBindPollTimer);
+      wxBindPollTimer = null;
+    }
+  }
   function authMsg(msg: string) {
     $('#auth-msg').textContent = msg || '';
   }
@@ -20,33 +28,15 @@ export function createAccountUi({
   }
 
   function localLogout() {
-    state.token = '';
-    state.adminToken = '';
-    state.me = null;
-    state.cars = [];
-    state.slots = [];
-    state.adminSelected.clear();
+    clearWxBindPoll();
     localStorage.removeItem('q_token');
     localStorage.removeItem('q_admin_token');
     sync.stop();
     closeModal();
-    state.activeLotOwnerId = '';
-    state.lotBackStack = [];
-    state.hotspots = [];
-    state.topRival = null;
-    state.lotCooldowns = {};
-    state.parkingHistory = [];
-    state.shopState = { economyIndex: 16000, coneUnlockFee: 800, items: [] };
-    state.marketSubTab = 'cars';
-    state.marketFilter = 'all';
-    state.friendsFilter = 'vacancy';
-    state.homeNoteTab = 'feed';
-    state.rankTab = 'asset';
-    state.ledgerTab = 'ledger';
-    state.feed = [];
-    state.briefingShown = false;
-    state.announcementState = null;
-    state.announcementChecked = false;
+    const keepMuted = state.muted;
+    Object.assign(state, createUiState());
+    state.muted = keepMuted;
+    onReset?.();
     $('#app').classList.add('hidden');
     $('#admin-page').classList.add('hidden');
     $('#auth').classList.remove('hidden');
@@ -353,27 +343,37 @@ export function createAccountUi({
     } },
     { selector: '#btn-wechat-bind', run: async () => {
         try {
+          clearWxBindPoll();
           const d = await api('/api/me/wechat-bind-code', { method: 'POST', body: {} });
           openModal('绑定微信通知',
             '<p><b>1. 微信扫码</b>关注房主的公众号测试号（已关注可跳过）：</p>' +
-            '<p style="text-align:center;margin:10px 0"><img src="/api/wx-qr?t=' + Date.now() + '" alt="关注二维码" ' +
-            'style="width:180px;height:180px" onerror="this.onerror=null;this.parentElement.innerHTML=&quot;二维码未生成，请联系房主在管理台生成，或直接搜索测试号关注&quot;"></p>' +
+            '<p style="text-align:center;margin:10px 0"><img id="wx-bind-qr-img" src="/api/wx-qr?t=' + Date.now() + '" alt="关注二维码" ' +
+            'style="width:180px;height:180px"></p>' +
             '<p><b>2. 在会话里回复绑定码</b>（<b>10 分钟内有效</b>，重复点「绑定微信」拿到的是同一个码）：</p>' +
             '<p style="text-align:center;margin:14px 0"><b style="font-size:26px;letter-spacing:3px">' + esc(d.code) + '</b></p>' +
             '<p class="vehicle-status-note">绑定成功后，被贴条、被举报、空位被锁、举报分红会私信提醒到微信；换微信号绑定会自动转移，回复「解绑」可随时取消。</p>' +
             '<footer class="parking-dialog-footer"><button type="button" class="btn" id="wx-bind-done">好的，我去回复</button></footer>');
+          const qrImg = document.getElementById('wx-bind-qr-img') as HTMLImageElement | null;
+          if (qrImg) {
+            qrImg.addEventListener('error', () => {
+              if (qrImg.parentElement) {
+                qrImg.parentElement.textContent = '二维码未生成，请联系房主在管理台生成，或直接搜索测试号关注';
+              }
+            }, { once: true });
+          }
           $('#wx-bind-done').onclick = closeModal;
+          state.modalCloseHook = clearWxBindPoll;
           // 轮询绑定状态：玩家在微信里回复绑定码后自动感知、关弹窗并刷新设置页。
           // 仅首次绑定（从未绑定→已绑定）时轮询；换号重绑场景 wxBound 恒为 true，不轮询
           const wasBound = !!state.me?.wxBound;
           if (wasBound) return;
-          const poll = setInterval(async () => {
+          wxBindPollTimer = setInterval(async () => {
             const dialog = $<HTMLDialogElement>('#modal-box');
-            if (!dialog || !dialog.open) { clearInterval(poll); return; }
+            if (!dialog || !dialog.open) { clearWxBindPoll(); return; }
             try {
               const me = await api('/api/me');
               if (me.player?.wxBound) {
-                clearInterval(poll);
+                clearWxBindPoll();
                 if (state.me) {
                   state.me.wxBound = true;
                   if (Array.isArray(me.player.wxNotifyOff)) state.me.wxNotifyOff = me.player.wxNotifyOff;
@@ -395,8 +395,9 @@ export function createAccountUi({
           toast('已解绑微信通知');
         } catch (err) { toast(errorMessage(err), true); }
     } },
-    { selector: '#btn-wechat-prefs', run: async () => {
-        const off = $$<HTMLInputElement>('.wx-type-check')
+    { selector: '#btn-wechat-prefs', run: async (btn: HTMLButtonElement) => {
+        const scope = btn.closest('#sheet-body, #tab-settings') || document;
+        const off = Array.from(scope.querySelectorAll<HTMLInputElement>('.wx-type-check'))
           .filter(c => !c.checked)
           .map(c => c.dataset.wxtype!)
           .filter(Boolean);

@@ -35,7 +35,10 @@ const sync = createGameSync({
   readCore: gameApi.readCore,
   readAll: gameApi.readAll,
   onCore: snapshot => snapshots.renderCoreSnapshot(snapshot),
-  onFull: snapshot => snapshots.renderGameSnapshot(snapshot),
+  onFull: snapshot => {
+    snapshots.renderGameSnapshot(snapshot);
+    if (state.currentTab === 'ledger') void loadLedgerView(false);
+  },
   onEvent: event => liveUi.handleGameEvent(event),
   onError: error => {
     if (error instanceof Error && error.message.includes('登录')) {
@@ -46,6 +49,14 @@ const sync = createGameSync({
 });
 const { scheduleRefresh, loadAll } = sync;
 const lazyLoadedAt = { rank: 0, ledger: 0, ledgerView: 0, history: 0 };
+let ledgerReqSeq = 0;
+function resetLazyCache() {
+  lazyLoadedAt.rank = 0;
+  lazyLoadedAt.ledger = 0;
+  lazyLoadedAt.ledgerView = 0;
+  lazyLoadedAt.history = 0;
+  ledgerReqSeq++;
+}
 // 流水页按当前时段查询：列表限量展示，summary 由服务端对全时段 SQL 聚合
 function ledgerQueryPath() {
   const params = new URLSearchParams({ period: state.ledgerPeriod });
@@ -63,8 +74,10 @@ async function loadLedgerView(force = false) {
   const now = Date.now();
   if (!force && now - lazyLoadedAt.ledgerView < 3000) return;
   lazyLoadedAt.ledgerView = now;
+  const seq = ++ledgerReqSeq;
   try {
     const d = await api(ledgerQueryPath());
+    if (seq !== ledgerReqSeq) return;
     state.ledgerView = {
       list: d.list || [],
       summary: d.summary || null,
@@ -73,6 +86,7 @@ async function loadLedgerView(force = false) {
     };
     if (state.currentTab === 'ledger') communityUi.renderLedger();
   } catch (err) {
+    if (seq !== ledgerReqSeq) return;
     lazyLoadedAt.ledgerView = 0;
     // 用户主动触发的查询失败必须可感知：服务端老进程不认 period 参数、断网、掉登录都表现为「点了没变化」
     if (force) toast(err instanceof Error ? err.message : '流水查询失败', true);
@@ -102,7 +116,6 @@ const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails(),
   snapshots.renderTab(tab);
   if (tab === 'rank') void ensureTabData('rank');
   if (tab === 'ledger') {
-    void ensureTabData('ledger');
     void loadLedgerView();
     // 「停我家记录」页签的条数角标需要访客数据，进面板就预取，不必先点过去
     void ensureTabData('history');
@@ -124,7 +137,8 @@ const communityUi = createCommunityUi({
 const fleetUi = createFleetUi({ api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast });
 const accountUi = createAccountUi({
   api, checkAnnouncementAndBriefing: () => noticesUi.checkAnnouncementAndBriefing(),
-  closeModal, loadAll, state, switchTab, sync, syncMuteUi, updateHeader, toast, openModal, scheduleRefresh
+  closeModal, loadAll, state, switchTab, sync, syncMuteUi, updateHeader, toast, openModal, scheduleRefresh,
+  onReset: () => { resetLazyCache(); shell.resetShell(); }
 });
 const adminUi = createAdminUi({
   api, closeModal, loadAll, openModal, setAuthTab: accountUi.setAuthTab, state, toast, authMsg: accountUi.authMsg

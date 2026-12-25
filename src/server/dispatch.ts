@@ -3,7 +3,7 @@ import {
   evaluateDispatchTier, type DispatchMission
 } from '../shared/dispatch';
 import { computeSpecialEffectivePrice, SPECIAL_MODEL_DEFS, specialDefById } from '../shared/special-cars';
-import type { SeasonalEvent } from '../shared/events';
+import { SEASONAL_EVENTS, type SeasonalEvent } from '../shared/events';
 import { modelOf as catalogModelOf } from './catalog';
 import { DISPATCH_LUCK_BONUS_BPS } from './rules';
 import type { CarModel, GameDatabase, GameServices, Request, Response, ShopItem } from './service-types';
@@ -35,13 +35,22 @@ export function createDispatch(services: Pick<GameServices,
     pushFeed, pushLedger, readBody, requireUser, sendSse, trimHistory, uid
   } = services;
 
+  const ALL_EVENT_MISSIONS: readonly DispatchMission[] = SEASONAL_EVENTS.flatMap(e => e.extraMissions);
+
+  function eventIdForMission(missionId: string): string | null {
+    for (const ev of SEASONAL_EVENTS) {
+      if (ev.extraMissions.some(m => m.id === missionId)) return ev.id;
+    }
+    return null;
+  }
+
   function currentExtraMissions(time: number): readonly DispatchMission[] {
     return services.activeEvent ? (services.activeEvent(time)?.extraMissions || []) : [];
   }
 
-  function pickWeightedSpecialId(time: number, includeEventCars = false): string {
-    const ev = includeEventCars && services.activeEvent ? services.activeEvent(time) : null;
-    const candidates = SPECIAL_MODEL_DEFS.filter(d => !d.eventOnly || (includeEventCars && d.eventOnly === ev?.id));
+  function pickWeightedSpecialId(time: number, includeEventCars = false, forcedEventId: string | null = null): string {
+    const evId = forcedEventId || (includeEventCars && services.activeEvent ? services.activeEvent(time)?.id || null : null);
+    const candidates = SPECIAL_MODEL_DEFS.filter(d => !d.eventOnly || (includeEventCars && d.eventOnly === evId));
     const total = candidates.reduce((s, d) => s + d.weight, 0);
     let r = crypto.randomInt(0, total);
     for (const d of candidates) {
@@ -51,7 +60,7 @@ export function createDispatch(services: Pick<GameServices,
     return candidates[0].id;
   }
 
-  function grantSpecialCarOrCash(playerId: string, hours: number, baseInc: number, time: number, includeEventCars = false): {
+  function grantSpecialCarOrCash(playerId: string, hours: number, baseInc: number, time: number, includeEventCars = false, forcedEventId: string | null = null): {
     tempModel?: CarModel;
     extraCoins: number;
     note: string;
@@ -67,7 +76,7 @@ export function createDispatch(services: Pick<GameServices,
         note: `限定体验券（当前已有体验车，自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
       };
     }
-    const specialId = pickWeightedSpecialId(time, includeEventCars);
+    const specialId = pickWeightedSpecialId(time, includeEventCars, forcedEventId);
     createCar(playerId, specialId, time, time + hours * 3600_000, 'dispatch');
     const def = specialDefById(specialId)!;
     const model = modelOf({ modelId: specialId });
@@ -78,12 +87,13 @@ export function createDispatch(services: Pick<GameServices,
     };
   }
 
-  function viewDispatchRow(row: DispatchRow, time: number) {
-    const extra = currentExtraMissions(time);
-    const mission = dispatchMissionById(row.missionId, extra);
-    const car = db.get<{ id: string; modelId: string; effectivePrice?: number }>('SELECT id, modelId, effectivePrice FROM cars WHERE id = ?', row.carId);
+  function viewDispatchRow(row: DispatchRow, time: number, carRow?: { id: string; modelId: string; effectivePrice?: number } | null) {
+    const mission = dispatchMissionById(row.missionId, ALL_EVENT_MISSIONS);
+    const car = carRow !== undefined
+      ? carRow
+      : db.get<{ id: string; modelId: string; effectivePrice?: number }>('SELECT id, modelId, effectivePrice FROM cars WHERE id = ?', row.carId);
     const model = car ? modelOf(car) : null;
-    const quote = model && mission ? dispatchQuote(mission.id, model.price, model.tier, extra) : null;
+    const quote = model && mission ? dispatchQuote(mission.id, model.price, model.tier, ALL_EVENT_MISSIONS) : null;
     return {
       id: row.id,
       carId: row.carId,
@@ -141,7 +151,12 @@ export function createDispatch(services: Pick<GameServices,
       "SELECT * FROM car_dispatches WHERE playerId = ? AND status = 'CLAIMED' ORDER BY claimedAt DESC LIMIT 5",
       playerId
     );
-    const active = activeRows.map(r => viewDispatchRow(r, time));
+    const carMap = new Map(
+      db.all<{ id: string; modelId: string; effectivePrice?: number }>(
+        'SELECT id, modelId, effectivePrice FROM cars WHERE playerId = ?', playerId
+      ).map(c => [c.id, c])
+    );
+    const active = activeRows.map(r => viewDispatchRow(r, time, carMap.get(r.carId) || null));
     return {
       dailyLimit: tier.dailyLimit,
       usedToday,
@@ -154,7 +169,7 @@ export function createDispatch(services: Pick<GameServices,
       usedTodayByMission,
       activeByMission,
       active,
-      history: historyRows.map(r => viewDispatchRow(r, time)),
+      history: historyRows.map(r => viewDispatchRow(r, time, carMap.get(r.carId) || null)),
       missions: [...currentExtraMissions(time), ...DISPATCH_MISSIONS]
     };
   }
@@ -351,9 +366,9 @@ export function createDispatch(services: Pick<GameServices,
 
       const car = db.get<{ id: string; modelId: string; effectivePrice?: number }>('SELECT id, modelId, effectivePrice FROM cars WHERE id = ?', row.carId);
       const model = car ? modelOf(car) : MODELS[0];
-      const extra = currentExtraMissions(time);
-      const mission = dispatchMissionById(row.missionId, extra) || DISPATCH_MISSIONS[0];
-      const quote = dispatchQuote(mission.id, model.price, model.tier, extra)!;
+      const mission = dispatchMissionById(row.missionId, ALL_EVENT_MISSIONS) || DISPATCH_MISSIONS[0];
+      const missionEventId = eventIdForMission(mission.id);
+      const quote = dispatchQuote(mission.id, model.price, model.tier, ALL_EVENT_MISSIONS)!;
       const baseInc = dispatchBaseIncome(model.price);
       // 定价基准取 min(车队 E, 派出车 baseInc)，避免低价门槛车塞满背包蹭顶配车队 E 折现。
       const itemPriceBasis = Math.min(eValue, baseInc);
@@ -384,7 +399,7 @@ export function createDispatch(services: Pick<GameServices,
       } else if (mission.id === 'xmas_delivery') {
         // 18% 掉 8h 随机特殊限定车 + 16% 掉道具（含限定发糖烟花 / 执法免责券）
         if (roll < 1800) {
-          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time, true);
+          const resCar = grantSpecialCarOrCash(player.id, 8, baseInc, time, true, missionEventId);
           totalCoins += resCar.extraCoins;
           notes.push(resCar.note);
           bonusType = resCar.tempModel ? 'temp_car' : 'cash_convert';

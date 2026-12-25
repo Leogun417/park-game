@@ -38,25 +38,30 @@ export function createCommunity(services: Pick<GameServices,
         claimable: existing.rewardCoins > 0 && existing.claimedAt === 0
       };
     }
-    const p = db.get<{ maxActiveCars: number; lastSeenAt: number; lastLoginAt: number }>(
-      'SELECT maxActiveCars, lastSeenAt, lastLoginAt FROM players WHERE id = ?', playerId
+    const p = db.get<{ maxActiveCars: number; lastSeenAt: number; lastLoginAt: number; lastActionAt?: number }>(
+      'SELECT maxActiveCars, lastSeenAt, lastLoginAt, lastActionAt FROM players WHERE id = ?', playerId
     );
     if (!p) return null;
-    // 校验昨日是否本人活跃（防僵尸号躺赚）
+    // 校验昨日是否本人活跃（防僵尸号躺赚）：仅接受昨日窗口内的动作/流水/登录记录
     const hadLedger = Boolean(db.get(
       'SELECT 1 FROM ledger WHERE playerId = ? AND createdAt >= ? AND createdAt < ? LIMIT 1',
       playerId, yStart, todayStart
     ));
-    const wasActive = hadLedger || (p.lastSeenAt >= yStart) || (p.lastLoginAt >= yStart);
+    const inYesterday = (ts: number | undefined) => Number(ts || 0) >= yStart && Number(ts || 0) < todayStart;
+    const wasActive = hadLedger || inYesterday(p.lastSeenAt) || inYesterday(p.lastLoginAt) || inYesterday(p.lastActionAt);
     if (!wasActive) {
       return { dayKey: yKey, eligibleCount: 0, rewardCoins: 0, claimed: false, claimable: false };
     }
-    // 校验昨日 0 贴条（仅统计自己贴别人的正向 TICKET_FINE）
+    // 校验昨日 0 贴条（同时查流水正向贴条与停车记录中的 ticket 离场，防止 0 元贴条绕过）
     const ticketsGiven = db.get<{ c: number }>(
       "SELECT count(*) AS c FROM ledger WHERE playerId = ? AND type = 'TICKET_FINE' AND amount > 0 AND createdAt >= ? AND createdAt < ?",
       playerId, yStart, todayStart
     )?.c ?? 0;
-    if (ticketsGiven > 0) {
+    const ticketHistories = db.get<{ c: number }>(
+      "SELECT count(*) AS c FROM parking_history WHERE hostId = ? AND exitReason = 'ticket' AND leftAt >= ? AND leftAt < ?",
+      playerId, yStart, todayStart
+    )?.c ?? 0;
+    if (ticketsGiven > 0 || ticketHistories > 0) {
       return { dayKey: yKey, eligibleCount: 0, rewardCoins: 0, claimed: false, claimable: false };
     }
     // 统计昨日 >= 60m 且正常/代驾离场（不含被举报）的不同活跃好友数
@@ -354,9 +359,17 @@ export function createCommunity(services: Pick<GameServices,
     purgeExpiredCars(nowMs);
     settleReportRewards(nowMs);
     const players = db.all("SELECT id, username, parkName, coins, maxActiveCars, createdAt FROM players WHERE status = 'active'");
+    const carsByPlayer = new Map<string, { modelId: string }[]>();
+    for (const c of db.all<{ playerId: string; modelId: string }>(
+      "SELECT c.playerId, c.modelId FROM cars c JOIN players p ON p.id = c.playerId WHERE p.status = 'active' AND c.expiresAt = 0"
+    )) {
+      let arr = carsByPlayer.get(c.playerId);
+      if (!arr) { arr = []; carsByPlayer.set(c.playerId, arr); }
+      arr.push(c);
+    }
     const withAsset = players.map(p => {
       const fleetAsset = fleetLicenseAssetValue(p.maxActiveCars);
-      const permCars = db.all('SELECT modelId FROM cars WHERE playerId = ? AND expiresAt = 0', p.id);
+      const permCars = carsByPlayer.get(p.id) || [];
       const asset = p.coins + fleetAsset + permCars.reduce((sum, c) => sum + modelOf(c).price, 0);
       const models = permCars.map(modelOf);
       const best = models.sort((x, y) => y.price - x.price)[0] || MODELS[0];
@@ -398,13 +411,21 @@ export function createCommunity(services: Pick<GameServices,
     // 累计举报榜：次数/贡献从 reports 全量聚合（排序口径与今日榜一致：按贡献），累计分红取 player_stats 实发总额。
     const rewards = new Map(db.all<{ playerId: string; total: number }>(
       'SELECT playerId, reportRewards AS total FROM player_stats').map(row => [row.playerId, row.total]));
+    const creditPenalties = new Map(db.all<{ playerId: string; total: number }>(
+      'SELECT playerId, coalesce(sum(amount), 0) AS total FROM report_credit_penalties GROUP BY playerId'
+    ).map(row => [row.playerId, row.total]));
     const reportsAll = db.all<{ id: string; username: string; reports: number; totalFine: number; totalCredit: number }>(
       `SELECT p.id, p.username, count(*) AS reports, sum(r.fineAmount) AS totalFine,
         sum(CASE WHEN r.poolCredit > 0 THEN r.poolCredit WHEN r.createdAt < ? THEN r.fineAmount ELSE 0 END) AS totalCredit
       FROM reports r JOIN players p ON p.id = r.reporterId
-      WHERE p.status = 'active' GROUP BY p.id
-      ORDER BY totalCredit DESC, totalFine DESC, reports DESC, p.id`, cutoverAt)
-      .map(row => ({ ...row, nickname: row.username, reward: rewards.get(row.id) ?? 0 }))
+      WHERE p.status = 'active' GROUP BY p.id`, cutoverAt)
+      .map(row => ({
+        ...row,
+        totalCredit: Math.max(0, row.totalCredit - (creditPenalties.get(row.id) ?? 0)),
+        nickname: row.username,
+        reward: rewards.get(row.id) ?? 0
+      }))
+      .sort((a, b) => b.totalCredit - a.totalCredit || b.totalFine - a.totalFine || b.reports - a.reports || a.id.localeCompare(b.id))
       .slice(0, 20).map((row, i) => ({ ...row, rank: i + 1 }));
     const todayStart = beijingDayStartMs(nowMs);
     const { awards: todayReports, distributable: todayPool, summary: todayPoolSummary } = previewPool(todayStart);
@@ -416,15 +437,12 @@ export function createCommunity(services: Pick<GameServices,
     });
   }
 
-  function feed(req: Request, res: Response, url: URL) {
-    const viewer = requireUser(req, url, res);
-    if (!viewer) return;
-    const now = Date.now();
+  function feedData(viewer: { id: string }, now = Date.now()) {
     const pinnedRow = db.get(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
-      FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS);
+      FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY createdAt DESC, rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS);
     // CAR_TICKET / CAR_REPORT 是小额监测事件，只用于微信提醒，不上公开动态（否则刷掉 30 条榜位）
     const rows = db.all(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
-      FROM feed WHERE type NOT IN ('CAR_TICKET', 'CAR_REPORT') ORDER BY rowid DESC LIMIT 30`);
+      FROM feed WHERE type NOT IN ('CAR_TICKET', 'CAR_REPORT') ORDER BY createdAt DESC, rowid DESC LIMIT 30`);
     const list = [];
     if (pinnedRow) list.push({ ...pinnedRow, pinned: true });
     for (const r of rows) {
@@ -460,7 +478,13 @@ export function createCommunity(services: Pick<GameServices,
       reactionTargetId: resolveReactionTarget(item),
       reactions: reactionMap.get(item.id) || { counts: {}, total: 0, myReaction: null, recentActors: [] }
     }));
-    return ok(res, { list: enriched });
+    return { list: enriched };
+  }
+
+  function feed(req: Request, res: Response, url: URL) {
+    const viewer = requireUser(req, url, res);
+    if (!viewer) return;
+    return ok(res, feedData(viewer, Date.now()));
   }
 
   // 流水页按时间窗查询：period=today/yesterday/week/month/year/all 或 custom(start,end 毫秒)。
@@ -505,7 +529,7 @@ export function createCommunity(services: Pick<GameServices,
     // 无 period 的旧调用（bootstrap 快照只要最新列表）跳过聚合，保持原有成本
     if (!windowed) {
       const list = db.all(`SELECT id, type, amount, createdAt, counterpartyNickname FROM ledger
-        WHERE ${where} ORDER BY rowid DESC LIMIT 100`, player.id);
+        WHERE ${where} ORDER BY createdAt DESC, rowid DESC LIMIT 100`, player.id);
       return ok(res, { list, total: list.length, truncated: false, summary: null });
     }
 
@@ -529,7 +553,7 @@ export function createCommunity(services: Pick<GameServices,
       .map(r => ({ type: r.type, total: r.outTotal, count: r.outCount }));
 
     const list = db.all(`SELECT id, type, amount, createdAt, counterpartyNickname FROM ledger
-      WHERE ${where} ORDER BY rowid DESC LIMIT ${LEDGER_PAGE_SIZE}`, ...args);
+      WHERE ${where} ORDER BY createdAt DESC, rowid DESC LIMIT ${LEDGER_PAGE_SIZE}`, ...args);
     const total = db.get<{ c: number }>(`SELECT count(*) AS c FROM ledger WHERE ${where}`, ...args)?.c ?? 0;
 
     return ok(res, {
@@ -545,13 +569,31 @@ export function createCommunity(services: Pick<GameServices,
     });
   }
 
+  function messagesData(player: { id: string }) {
+    const list = db.all(`SELECT m.id, m."from" AS fromId, p.username AS "from", m.text, m.createdAt
+      FROM messages m JOIN players p ON p.id = m."from" WHERE m."to" = ? ORDER BY m.createdAt DESC, m.rowid DESC LIMIT 20`, player.id);
+    return { list };
+  }
+
   function messages(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
-    const list = db.all(`SELECT m.id, m."from" AS fromId, p.username AS "from", m.text, m.createdAt
-      FROM messages m JOIN players p ON p.id = m."from" WHERE m."to" = ? ORDER BY m.rowid DESC LIMIT 20`, player.id);
-    return ok(res, { list });
+    return ok(res, messagesData(player));
   }
 
-  return { dividendEstimate, settleReportRewards, settleWeeklyReport, friendlyLotStatus, claimFriendlyReward, reactFeed, leaderboard, feed, ledger, messages };
+  function cleanupExpiredData(now = Date.now()) {
+    const dayKey = localDayKey(now);
+    const lastCleanup = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'lastCleanupDay'")?.value;
+    if (lastCleanup === dayKey) return;
+    const cutoffDay = localDayKey(now - 7 * 86400000);
+    db.transaction(() => {
+      db.run('DELETE FROM active_effects WHERE expiresAt <= ?', now - 3600000);
+      db.run('DELETE FROM lot_cooldowns WHERE untilAt <= ?', now - 3600000);
+      db.run('DELETE FROM feed_reactions WHERE feedId NOT IN (SELECT id FROM feed)');
+      db.run("DELETE FROM meta WHERE (key LIKE 'sp02Valet:%' OR key LIKE 'xmasAirdrop:%' OR key LIKE 'partyGiftRecv:%') AND substr(key, -10) < ?", cutoffDay);
+      db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('lastCleanupDay', ?)", dayKey);
+    });
+  }
+
+  return { dividendEstimate, settleReportRewards, settleWeeklyReport, friendlyLotStatus, claimFriendlyReward, reactFeed, leaderboard, feedData, feed, ledger, messagesData, messages, cleanupExpiredData };
 }

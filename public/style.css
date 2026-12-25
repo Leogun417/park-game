@@ -2833,7 +2833,7 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
 @media (display-mode: standalone) {
   .topbar { padding-top: calc(8px + min(env(safe-area-inset-top, 0px), 44px)); }
   .update-banner { top: calc(10px + min(env(safe-area-inset-top, 0px), 44px)); }
-  .toast-stack { top: calc(64px + min(env(safe-area-inset-top, 0px), 44px)); }
+  #toast-area { top: calc(64px + min(env(safe-area-inset-top, 0px), 44px)); }
 }
 /* 左侧品牌木牌：深胡桃木药丸 + 金牌车标 + 奶油主名（高辨识度品牌锁定） */
 .brand {
@@ -6497,7 +6497,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 .dispatch-hist { font-size: 12px; color: var(--muted, #6b7280); line-height: 1.5; }
 .badge.dispatched { background: rgba(139, 92, 246, 0.16); color: #7c3aed; border: 1px solid rgba(139, 92, 246, 0.3); }
 .dispatch-mission-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-height: 55vh; overflow-y: auto; }
-.dispatch-mission { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border, rgba(0, 0, 0, 0.1)); background: var(--card-bg, #fff); display: flex; flex-direction: column; gap: 6px; }
+.dispatch-mission { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line, rgba(0, 0, 0, 0.1)); background: var(--card, #fff); display: flex; flex-direction: column; gap: 6px; }
 .dispatch-mission.is-locked { opacity: 0.65; }
 .dispatch-mission-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .dispatch-flavor { margin: 0; font-size: 12px; color: var(--muted, #6b7280); }
@@ -6552,7 +6552,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 .lot-effect-chip.is-prank { background: rgba(254, 226, 226, 0.92); border-color: rgba(220, 38, 38, 0.38); color: #7f1d1d; }
 .lot-effect-chip.is-pending { background: rgba(243, 244, 246, 0.92); border-color: rgba(107, 114, 128, 0.35); color: #374151; }
 .lot-effect-chip.is-social { background: rgba(220, 252, 231, 0.92); border-color: rgba(22, 163, 74, 0.35); color: #14532d; }
-@media (max-width: 900px) {
+@media (max-width: 700px) {
   .lot-effects-banner { position: absolute; top: 48px; left: 10px; right: auto; z-index: 8; margin: 0; max-width: calc(100vw - 74px); }
   #hotspot-banner:has(details[open]), .lot-effects-banner:has(details[open]) { z-index: 12; }
   .lot-effects-fold { position: relative; }

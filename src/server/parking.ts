@@ -81,7 +81,7 @@ interface ParkingDependencies {
   db: {
     get<T>(sql: string, ...params: SqlValue[]): T | undefined;
     all<T>(sql: string, ...params: SqlValue[]): T[];
-    run(sql: string, ...params: SqlValue[]): unknown;
+    run(sql: string, ...params: SqlValue[]): { changes: number | bigint };
     transaction<T>(work: () => T): T;
   };
   limits: {
@@ -334,7 +334,8 @@ export function createParkingActions({
       }
       if (valetAt) {
         if (useValetVip) {
-          db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'valet_vip' AND qty > 0", player.id);
+          const consumed = db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'valet_vip' AND qty > 0", player.id);
+          if (Number(consumed.changes) !== 1) reject(409, '金牌代驾券库存已变化，请刷新');
         } else if (useFreeSp02Valet) {
           const cur = Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', sp02ValetKey)?.value || 0);
           db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', sp02ValetKey, String(cur + 1));
@@ -418,10 +419,12 @@ export function createParkingActions({
       const leftMin = Math.max(1, Math.ceil((activeEffect.expiresAt - time) / MINUTE_MS));
       reject(409, '该车【你知道我爸是谁吗】金牌护盾生效中，免疫贴条与举报（还剩约 ' + leftMin + ' 分钟满 8h）');
     }
-    const carMods = specialModsForCar(car.modelId, lotHasActiveStink(slot.playerId, time));
+    const parkedMs = Math.max(0, time - car.parkedAt);
+    const hasInsureImmune = activeEffect?.effectType === 'INSURE' && parkedMs < INSURE_REPORT_IMMUNE_MINUTES * MINUTE_MS;
+    const carMods = specialModsForCar(car.modelId, !hasInsureImmune && lotHasActiveStink(slot.playerId, time));
     const safeMin = carMods.safeMinutesOverride ?? safeParkMinutes(modelOf(car).style);
-    if (time - car.parkedAt < safeMin * MINUTE_MS) {
-      const left = Math.ceil((safeMin * MINUTE_MS - (time - car.parkedAt)) / MINUTE_MS);
+    if (parkedMs < safeMin * MINUTE_MS) {
+      const left = Math.ceil((safeMin * MINUTE_MS - parkedMs) / MINUTE_MS);
       reject(400, '落位保护期内（' + safeMin + ' 分钟）不可贴条，还差 ' + left + ' 分钟');
     }
     const noiseCd = db.get<{ expiresAt: number }>(
@@ -505,8 +508,10 @@ export function createParkingActions({
         db.run('UPDATE players SET coins = coins + ? WHERE id = ?', hostReward, player.id);
         pushLedger(player.id, 'TICKET_FINE', hostReward, car.id, time, carOwner?.username ?? null);
       }
-      db.run('UPDATE players SET dailyTicketCount = ?, dailyTicketDay = ? WHERE id = ?',
-        prevTicketCount + 1, todayKey, player.id);
+      if (amount > 0) {
+        db.run('UPDATE players SET dailyTicketCount = ?, dailyTicketDay = ? WHERE id = ?',
+          prevTicketCount + 1, todayKey, player.id);
+      }
       if (msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
         trimHistory('messages', limits.messagesMaxRows);
@@ -580,9 +585,9 @@ export function createParkingActions({
     const isPrime = isPublic || slot.index === PRIME_SLOT_INDEX;
     const carModel = modelOf(car);
     const activeEffect = getActiveCarEffect(car.id, time);
-    const hasShieldEffect = activeEffect?.effectType === 'SHIELD' || activeEffect?.effectType === 'SHIELD_ACTIVE';
+    const hasPublicShield = activeEffect?.effectType === 'SHIELD_ACTIVE';
     const hasInsureImmune = activeEffect?.effectType === 'INSURE' && parkedMs < INSURE_REPORT_IMMUNE_MINUTES * MINUTE_MS;
-    const carMods = specialModsForCar(car.modelId, !hasShieldEffect && !hasInsureImmune && lotHasActiveStink(slot.playerId, time));
+    const carMods = specialModsForCar(car.modelId, !hasPublicShield && !hasInsureImmune && lotHasActiveStink(slot.playerId, time));
     const thresholds = reportThresholds(carModel.style, isPrime, carMods);
     const minParkedMs = thresholds.minMinutes * MINUTE_MS;
     if (parkedMs < minParkedMs) {
@@ -678,7 +683,7 @@ export function createParkingActions({
       const reportCooldownUntil = time + 15 * MINUTE_MS;
       db.transaction(() => {
         db.run("DELETE FROM active_effects WHERE scopeType = 'car' AND targetId = ? AND effectType = 'DRIFT_CHARM'", car.id);
-        db.run('UPDATE cars SET driftUntil = ?, driftCount = driftCount + 1 WHERE id = ?', driftUntil, car.id);
+        db.run('UPDATE cars SET driftUntil = ? WHERE id = ?', driftUntil, car.id);
         setAttemptCooldown(reportCooldownUntil);
         pushFeed('REPORT_DRIFT', player.id, player.username, car.playerId, ownerName,
           `🛞 ${ownerName} 的 ${carModel.name} 触发「排水渠甩尾符」，一把神龙摆尾甩掉了 ${player.username} 的举报，免疫免费举报 ${immuneMin} 分钟！`, time);
@@ -732,7 +737,8 @@ export function createParkingActions({
           db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE'", coffeeKey);
         }
         if (useWaiver) {
-          db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'report_waiver' AND qty > 0", player.id);
+          const consumed = db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'report_waiver' AND qty > 0", player.id);
+          if (Number(consumed.changes) !== 1) reject(409, '执法免责券库存已变化，请刷新');
         }
         const used = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM report_hides WHERE parkingId = ?', parkingId);
         const paired = db.get('SELECT 1 FROM report_hides WHERE reporterId = ? AND ownerId = ? AND createdAt > ? LIMIT 1',
@@ -758,9 +764,15 @@ export function createParkingActions({
             `早举报第 ${previewQuote.failTier} 档溢价罚没（${previewQuote.failMultiplier}×）`);
         }
         let creditPenalty = 0;
+        let nextFailCount = prevEarlyFailCount;
         if (!isBigFish && !useWaiver) {
+          const latestFail = db.get<{ reportFailDay: string; reportFailCount: number }>(
+            'SELECT reportFailDay, reportFailCount FROM players WHERE id = ?', player.id
+          );
+          const baseFailCount = latestFail && latestFail.reportFailDay === todayKey ? (latestFail.reportFailCount || 0) : 0;
+          nextFailCount = baseFailCount + 1;
           db.run('UPDATE players SET reportFailDay = ?, reportFailCount = ? WHERE id = ?',
-            todayKey, prevEarlyFailCount + 1, player.id);
+            todayKey, nextFailCount, player.id);
           if (previewQuote.failCreditPenaltyRate > 0) {
             const rawCredit = db.get<{ n: number }>(
               'SELECT coalesce(sum(poolCredit), 0) AS n FROM reports WHERE reporterId = ? AND createdAt >= ? AND createdAt < ?',
@@ -790,9 +802,9 @@ export function createParkingActions({
         trimHistory('ledger', limits.ledgerMaxRows);
         setAttemptCooldown(failUntil);
         pushFeed('REPORT_FAIL', player.id, player.username, car.playerId, ownerName, feedText + (until ? '车辆隐匿 60 分钟。' : '未触发隐匿。'), time);
-        return { until, creditPenalty };
+        return { until, creditPenalty, nextFailCount };
       });
-      const { until: hiddenUntil, creditPenalty } = failTx;
+      const { until: hiddenUntil, creditPenalty, nextFailCount } = failTx;
       sendSse({ type: 'feed' });
       sendSse({ type: 'refresh' });
       return {
@@ -800,7 +812,7 @@ export function createParkingActions({
         isBigFish, successRate: effectiveSuccessRate, baseFailureFine, failureFine: actualFailureFine, compensation, poolDeposit,
         failTier: previewQuote.failTier, failMultiplier: previewQuote.failMultiplier,
         failCooldownMinutes: effectiveFailCdMin, creditPenalty,
-        dailyEarlyFailCount: (isBigFish || useWaiver) ? prevEarlyFailCount : prevEarlyFailCount + 1,
+        dailyEarlyFailCount: (isBigFish || useWaiver) ? prevEarlyFailCount : nextFailCount,
         todayCount: usedToday, creditsLeft: null, poolCredit: 0,
         reportCooldownUntil: failUntil,
         message: useWaiver
@@ -816,7 +828,8 @@ export function createParkingActions({
         db.run("DELETE FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE'", coffeeKey);
       }
       if (useWaiver) {
-        db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'report_waiver' AND qty > 0", player.id);
+        const consumed = db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'report_waiver' AND qty > 0", player.id);
+        if (Number(consumed.changes) !== 1) reject(409, '执法免责券库存已变化，请刷新');
       }
       const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
       if (shieldRes) {
@@ -828,7 +841,7 @@ export function createParkingActions({
       const instantReward = quote.instantReward;
       const { poolBasis, poolCredit, escortApplied } = quote;
       const carOwner = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId);
-      if (escortApplied) {
+      if (escortApplied && amount > 0) {
         db.run('UPDATE players SET escortDiscountLeft = MAX(0, escortDiscountLeft - 1) WHERE id = ?', car.playerId);
       }
       if (amount > 0) {

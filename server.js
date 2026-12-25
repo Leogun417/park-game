@@ -38,27 +38,33 @@ function uid(prefix) {
 
 // ---------------- 工具 ----------------
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'no-referrer'
+};
+
 function json(res, status, obj) {
   const raw = Buffer.from(JSON.stringify(obj), 'utf8');
   if (raw.length >= 1024 && res._acceptGzip) {
     const gz = zlib.gzipSync(raw, { level: 4 });
-    res.writeHead(status, {
+    res.writeHead(status, Object.assign({
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Encoding': 'gzip',
       'Content-Length': gz.length,
       'Cache-Control': 'no-store',
       'X-App-Build': CLIENT_BUILD_HASH,
       Vary: 'Accept-Encoding'
-    });
+    }, SECURITY_HEADERS));
     res.end(gz);
     return;
   }
-  res.writeHead(status, {
+  res.writeHead(status, Object.assign({
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': raw.length,
     'Cache-Control': 'no-store',
     'X-App-Build': CLIENT_BUILD_HASH
-  });
+  }, SECURITY_HEADERS));
   res.end(raw);
 }
 
@@ -70,16 +76,31 @@ function fail(res, status, msg) {
   json(res, status, { ok: false, error: msg });
 }
 
-async function readBody(req) {
+const MAX_BODY_BYTES = 16384;
+
+async function readBodyChunks(req) {
+  const declaredLen = Number(req.headers && req.headers['content-length']);
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_BODY_BYTES) {
+    if (typeof req.destroy === 'function') req.destroy();
+    throw Object.assign(new Error('请求体过大'), { status: 413 });
+  }
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size <= 16384) chunks.push(chunk);
+    if (size > MAX_BODY_BYTES) {
+      if (typeof req.destroy === 'function') req.destroy();
+      throw Object.assign(new Error('请求体过大'), { status: 413 });
+    }
+    chunks.push(chunk);
   }
-  if (size > 16384) throw Object.assign(new Error('请求体过大'), { status: 413 });
+  return { size, buffer: Buffer.concat(chunks) };
+}
+
+async function readBody(req) {
+  const { size, buffer } = await readBodyChunks(req);
   try {
-    const value = size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+    const value = size ? JSON.parse(buffer.toString('utf8')) : {};
     if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error();
     return value;
   } catch {
@@ -88,14 +109,8 @@ async function readBody(req) {
 }
 
 async function readRawBody(req) {
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size <= 16384) chunks.push(chunk);
-  }
-  if (size > 16384) throw Object.assign(new Error('请求体过大'), { status: 413 });
-  return Buffer.concat(chunks).toString('utf8');
+  const { buffer } = await readBodyChunks(req);
+  return buffer.toString('utf8');
 }
 
 function getToken(req, url) {
@@ -116,8 +131,10 @@ function requireUser(req, url, res) {
     if (player) {
       if (req.method === 'POST' && url.pathname !== '/api/me/seen') {
         const now = Date.now();
-        db.run('UPDATE players SET lastActionAt = ? WHERE id = ?', now, player.id);
-        player.lastActionAt = now;
+        if (now - Number(player.lastActionAt || 0) >= 60000) {
+          db.run('UPDATE players SET lastActionAt = ? WHERE id = ?', now, player.id);
+          player.lastActionAt = now;
+        }
       }
       return player;
     }
@@ -206,7 +223,7 @@ const { vehicles, fleet, dispatch, events, shop, items, views, community, accoun
   },
   wxGameUrl: process.env.WXP_GAME_URL
 }, process.env.ADMIN_PIN);
-const { settleReportRewards, settleWeeklyReport } = community;
+const { settleReportRewards, settleWeeklyReport, cleanupExpiredData } = community;
 const { scanInactivePlayers } = inactiveArchive;
 const { syncPublicLots } = publicLots;
 const { purgeExpiredCars, settle } = vehicles;
@@ -230,11 +247,12 @@ try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账
 try { syncPublicLots(Date.now(), { broadcast: false }); } catch (e) { console.error('公共车场初始化失败', e); }
 
 setInterval(() => {
-  try { settle(); } catch (error) { console.error('[settle]', error); return; }
+  try { settle(); } catch (error) { console.error('[settle]', error); }
   try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
   try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
   try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账号扫描失败', e); }
   try { syncPublicLots(Date.now()); } catch (e) { console.error('公共车场调度失败', e); }
+  try { cleanupExpiredData(Date.now()); } catch (e) { console.error('过期数据清理失败', e); }
 }, 60 * 1000).unref();
 
 setInterval(() => {
@@ -321,6 +339,7 @@ async function handleApi(req, res, url) {
       return;
     }
     if (method === 'POST') {
+      if (!wechat.verifySignature(url.searchParams)) return fail(res, 403, '校验失败');
       const reply = wechat.handleMessage(await readRawBody(req));
       res.writeHead(200, { 'Content-Type': 'text/xml; charset=utf-8' });
       res.end(reply || 'success');
@@ -361,9 +380,9 @@ async function handleApi(req, res, url) {
   }
 
   if (pathname === '/api/report' && method === 'POST') {
+    const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
-    const b = await readBody(req);
     return ok(res, parking.report(player, b));
   }
 
@@ -371,13 +390,22 @@ async function handleApi(req, res, url) {
     if (!requireUser(req, url, res)) return;
     const session = findSession(req, url);
     closeStream(session.token);
+    const playerStreams = [];
+    for (const [sRes, client] of streams) {
+      if (client.playerId === session.playerId) playerStreams.push(sRes);
+    }
+    while (playerStreams.length >= 3) {
+      const oldest = playerStreams.shift();
+      streams.delete(oldest);
+      try { oldest.end(); } catch { /* ignore */ }
+    }
     if (streams.size >= 49) return fail(res, 429, '实时连接数已满');
-    res.writeHead(200, {
+    res.writeHead(200, Object.assign({
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no'
-    });
+    }, SECURITY_HEADERS));
     res.write('event: ping\ndata: connected\n\n');
     streams.set(res, session);
     res.on('close', () => streams.delete(res));
@@ -392,32 +420,23 @@ async function handleApi(req, res, url) {
   return fail(res, 404, '接口不存在');
 }
 
-// 聚合首屏核心数据：1 次请求替代原先 6–9 次并发排队，大幅提速移动端首屏加载
-function captureHandler(handler, req, url) {
-  let payload = null;
-  const mockRes = {
-    writeHead() {},
-    end(raw) {
-      payload = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw));
-    }
-  };
-  handler(req, mockRes, url);
-  return payload;
-}
-
+// 聚合首屏核心数据：1 次鉴权、1 次过期清理、直接组装纯数据并一次性序列化
 function bootstrap(req, res, url) {
   const player = requireUser(req, url, res);
   if (!player) return;
+  const now = Date.now();
   const scope = url.searchParams.get('scope') || 'home';
-  const fleetData = captureHandler(fleet.cars, req, url);
-  const lots = captureHandler(views.slots, req, url);
-  const account = captureHandler(accounts.me, req, url);
+  const fleetData = Object.assign({ ok: true }, fleet.carsData(player, now));
+  const lots = Object.assign({ ok: true }, views.slotsData(player, now));
+  // views.slotsData 内的 dividendEstimate 可能刚结算了午夜分红，重读一次玩家余额确保首屏实时到账
+  const freshPlayer = db.get("SELECT * FROM players WHERE id = ? AND status = 'active'", player.id) || player;
+  const account = Object.assign({ ok: true }, accounts.meData(freshPlayer, now));
   if (scope === 'core') {
     return ok(res, { account, fleet: fleetData, lots });
   }
-  const feedData = captureHandler(community.feed, req, url);
-  const messagesData = captureHandler(community.messages, req, url);
-  const shopData = captureHandler(shop.shop, req, url);
+  const feedData = Object.assign({ ok: true }, community.feedData(player, now));
+  const messagesData = Object.assign({ ok: true }, community.messagesData(player));
+  const shopData = Object.assign({ ok: true }, shop.shopData(player, now));
   return ok(res, {
     account, fleet: fleetData, lots,
     feed: feedData, messages: messagesData, shop: shopData
@@ -463,12 +482,12 @@ function serveStatic(req, res, pathname) {
     const sendEntry = (entry) => {
       const useGzip = Boolean(entry.gzip && res._acceptGzip);
       const body = useGzip ? entry.gzip : entry.raw;
-      const headers = {
+      const headers = Object.assign({
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Content-Length': body.length,
         'Cache-Control': cacheControl,
         ETag: entry.etag
-      };
+      }, SECURITY_HEADERS);
       if (useGzip) {
         headers['Content-Encoding'] = 'gzip';
         headers.Vary = 'Accept-Encoding';
@@ -511,6 +530,35 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+if (server) {
+  server.headersTimeout = 15000;
+  server.requestTimeout = 30000;
+}
+
 server.listen(PORT, HOST, () => {
   console.log('抢车位·朋友局 已启动，端口 ' + server.address().port);
 });
+
+if (typeof process !== 'undefined' && typeof process.on === 'function') {
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    for (const [sRes] of streams) {
+      streams.delete(sRes);
+      try { sRes.end(); } catch { /* ignore */ }
+    }
+    const finish = () => {
+      try { db.close(); } catch { /* ignore */ }
+      if (typeof process.exit === 'function') process.exit(0);
+    };
+    if (server && typeof server.close === 'function') {
+      server.close(finish);
+      setTimeout(finish, 3000).unref?.();
+    } else {
+      finish();
+    }
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}

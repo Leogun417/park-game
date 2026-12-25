@@ -186,9 +186,47 @@ export function createAccounts(services: Pick<GameServices,
 
   async function adminLogin(req: Request, res: Response, url: URL) {
     const b = await readBody(req);
-    if (String(b.pin || '') !== getAdminPin()) return fail(res, 403, '管理员口令不正确');
-    const token = db.transaction(() => newSession('admin', null, Date.now()));
-    return ok(res, { token });
+    const time = Date.now();
+    const inputPin = String(b.pin || '');
+    const expected = getAdminPin();
+    const constantTimeEqual = (a: string, c: string) => {
+      if (a.length !== c.length) return false;
+      let diff = 0;
+      for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ c.charCodeAt(i);
+      return diff === 0;
+    };
+    const verifySecret = (candidate: string, target: string) => {
+      if (target.startsWith('scrypt:')) {
+        const parts = target.split(':');
+        if (parts.length !== 3) return false;
+        const derivedHex = crypto.scryptSync(candidate, parts[1], 32).toString('hex');
+        return constantTimeEqual(derivedHex, parts[2]);
+      }
+      return constantTimeEqual(candidate, target);
+    };
+    const outcome = db.transaction(() => {
+      const lockUntil = Number(db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'adminPinLockUntil'")?.value || 0);
+      if (lockUntil > time) {
+        return { locked: true as const, minutes: Math.ceil((lockUntil - time) / 60000) };
+      }
+      if (!verifySecret(inputPin, expected)) {
+        const prevFails = Number(db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'adminPinFailCount'")?.value || 0);
+        const fails = prevFails + 1;
+        const nextLock = fails >= 5 ? time + 15 * 60 * 1000 : 0;
+        db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('adminPinFailCount', ?)", String(nextLock ? 0 : fails));
+        db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('adminPinLockUntil', ?)", String(nextLock));
+        return { ok: false as const, fails, lockedNow: Boolean(nextLock) };
+      }
+      db.run("DELETE FROM meta WHERE key IN ('adminPinFailCount', 'adminPinLockUntil')");
+      return { ok: true as const, token: newSession('admin', null, time) };
+    });
+    if ('locked' in outcome && outcome.locked) {
+      return fail(res, 429, '管理员口令错误次数过多，请 ' + outcome.minutes + ' 分钟后再试');
+    }
+    if (!outcome.ok) {
+      return fail(res, 403, outcome.lockedNow ? '管理员口令连续错误 5 次，已锁定 15 分钟' : '管理员口令不正确（' + outcome.fails + '/5）');
+    }
+    return ok(res, { token: outcome.token });
   }
 
   function authLogout(req: Request, res: Response, url: URL) {
@@ -201,17 +239,18 @@ export function createAccounts(services: Pick<GameServices,
     return ok(res);
   }
 
+  function meData(player: PlayerRow, now = Date.now()) {
+    return {
+      player: publicPlayer(player),
+      topRival: getTopRival(player.id),
+      activeEvent: services.eventPayloadForPlayer ? services.eventPayloadForPlayer(player.id, now) : null,
+      friendlyLot: services.friendlyLotStatus ? services.friendlyLotStatus(player.id, now) : null
+    };
+  }
+
   function me(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
-    if (player) {
-      const now = Date.now();
-      return ok(res, {
-        player: publicPlayer(player),
-        topRival: getTopRival(player.id),
-        activeEvent: services.eventPayloadForPlayer ? services.eventPayloadForPlayer(player.id, now) : null,
-        friendlyLot: services.friendlyLotStatus ? services.friendlyLotStatus(player.id, now) : null
-      });
-    }
+    if (player) return ok(res, meData(player, Date.now()));
     return;
   }
 
@@ -259,31 +298,43 @@ export function createAccounts(services: Pick<GameServices,
   }
 
   async function mePin(req: Request, res: Response, url: URL) {
-    const player = requireUser(req, url, res);
-    if (!player) return;
     const b = await readBody(req);
-    const time = Date.now();
-    if (player.pinLockUntil > time) {
-      return fail(res, 429, 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试');
-    }
-    if (!player.pinHash) return fail(res, 400, '请先通过登录页设置初始 PIN');
+    const authed = requireUser(req, url, res);
+    if (!authed) return;
+    const currentToken = getToken(req, url);
     const oldPin = String(b.oldPin || '').trim();
     const newPin = String(b.newPin || '').trim();
     if (!/^\d{4}$/.test(newPin)) return fail(res, 400, '新 PIN 需为 4 位数字');
     if (oldPin === newPin) return fail(res, 400, '新 PIN 不能与当前 PIN 相同');
-    const salt = playerPinSalt(player);
-    if (hashPin(salt, oldPin) !== player.pinHash) {
-      const fails = player.pinFailCount + 1;
-      const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
-      db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
-      return fail(res, 403, lock ? '当前 PIN 连续错误 5 次，已锁定 10 分钟' : '当前 PIN 不正确（' + fails + '/5）');
-    }
-    db.transaction(() => {
+    const time = Date.now();
+    const outcome = db.transaction(() => {
+      const player = db.get<PlayerRow>("SELECT * FROM players WHERE id = ? AND status = 'active'", authed.id);
+      if (!player) return { status: 401, error: '请先登录' };
+      if (player.pinLockUntil > time) {
+        return { status: 429, error: 'PIN 错误次数过多，请 ' + Math.ceil((player.pinLockUntil - time) / 60000) + ' 分钟后再试' };
+      }
+      if (!player.pinHash) return { status: 400, error: '请先通过登录页设置初始 PIN' };
+      const salt = playerPinSalt(player);
+      if (hashPin(salt, oldPin) !== player.pinHash) {
+        const fails = Number(player.pinFailCount || 0) + 1;
+        const lock = fails >= 5 ? time + 10 * 60 * 1000 : 0;
+        db.run('UPDATE players SET pinFailCount = ?, pinLockUntil = ? WHERE id = ?', fails, lock, player.id);
+        return { status: 403, error: lock ? '当前 PIN 连续错误 5 次，已锁定 10 分钟' : '当前 PIN 不正确（' + fails + '/5）' };
+      }
+      const otherTokens = currentToken
+        ? db.all<{ token: string }>('SELECT token FROM sessions WHERE playerId = ? AND token != ?', player.id, currentToken).map(r => r.token)
+        : [];
       db.run('UPDATE players SET pinHash = ?, pinSalt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?',
         hashPin(salt, newPin), salt, player.id);
+      if (currentToken) {
+        db.run('DELETE FROM sessions WHERE playerId = ? AND token != ?', player.id, currentToken);
+      }
+      return { status: 200, otherTokens };
     });
+    if (outcome.status !== 200) return fail(res, outcome.status, outcome.error!);
+    for (const tok of outcome.otherTokens || []) closeStream(tok);
     return ok(res);
   }
 
-  return { seedInvites, hashPin, newSession, playerPinSalt, renamePlayerAccount, publicPlayer, authRegister, authLogin, authSetupPin, adminLogin, authLogout, me, meNickname, meUsername, meParkName, mePin };
+  return { seedInvites, hashPin, newSession, playerPinSalt, renamePlayerAccount, publicPlayer, authRegister, authLogin, authSetupPin, adminLogin, authLogout, meData, me, meNickname, meUsername, meParkName, mePin };
 }

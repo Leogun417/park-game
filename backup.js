@@ -8,7 +8,7 @@ async function main() {
   const destination = process.argv[2];
   if (!destination) throw new Error('用法：node backup.js <新备份路径>');
   const source = path.join(process.env.DATA_DIR || path.join(__dirname, 'data'), 'park.sqlite');
-  const db = new DatabaseSync(source, { readOnly: true });
+  const db = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
   try {
     fs.closeSync(fs.openSync(destination, 'wx', 0o600));
     try {

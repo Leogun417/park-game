@@ -129,10 +129,7 @@ export function createShop(services: Pick<GameServices,
     return Math.max(500, Math.round((eValue * mult) / 100) * 100);
   }
 
-  function shop(req: Request, res: Response, url: URL) {
-    const player = requireUser(req, url, res);
-    if (!player) return;
-    const time = Date.now();
+  function shopData(player: { id: string; maxActiveCars?: number }, time = Date.now()) {
     const eValue = fleetEconomyIndex(player.id, player.maxActiveCars || 2);
     const invRows = db.all(`SELECT itemId, qty, lastPaidPrice,
       json_extract(bountyPrices, '$[0]') AS nextPaidPrice FROM player_items WHERE playerId = ?`, player.id);
@@ -142,13 +139,21 @@ export function createShop(services: Pick<GameServices,
       "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
       'report_coffee:' + player.id, time
     ));
+    const dayPeriodKey = 'd:' + localDayKey(time);
+    const weekPeriodKey = 'w:' + localWeekKey(time);
+    const purchaseRows = db.all<{ itemId: string; periodKey: string; c: number }>(
+      `SELECT itemId, periodKey, coalesce(sum(qty), 0) AS c
+       FROM shop_purchases
+       WHERE playerId = ? AND periodKey IN (?, ?)
+       GROUP BY itemId, periodKey`,
+      player.id, dayPeriodKey, weekPeriodKey
+    );
+    const boughtMap = new Map<string, number>();
+    for (const r of purchaseRows) boughtMap.set(r.itemId + '|' + r.periodKey, r.c);
     const items = SHOP_ITEMS.map(item => {
       const purchasable = item.purchasable !== false;
       const periodKey = itemPeriodKey(item, time);
-      const bought = purchasable
-        ? db.get('SELECT coalesce(sum(qty), 0) AS c FROM shop_purchases WHERE playerId = ? AND itemId = ? AND periodKey = ?',
-          player.id, item.id, periodKey).c
-        : 0;
+      const bought = purchasable ? (boughtMap.get(item.id + '|' + periodKey) || 0) : 0;
       const inv = invMap[item.id] || { qty: 0, lastPaidPrice: 0 };
       const price = purchasable ? itemPriceForPlayer(item, eValue) : 0;
       return {
@@ -157,12 +162,18 @@ export function createShop(services: Pick<GameServices,
         boughtInPeriod: bought, remainingLimit: purchasable ? Math.max(0, item.limit - bought) : 0
       };
     });
-    return ok(res, {
+    return {
       economyIndex: eValue,
       coneUnlockFee: Math.max(500, Math.round((eValue * 0.05) / 100) * 100),
       reportCoffeeActive: coffeeActive,
       items
-    });
+    };
+  }
+
+  function shop(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    return ok(res, shopData(player, Date.now()));
   }
 
   async function shopClaim(req: Request, res: Response, url: URL) {
@@ -214,5 +225,5 @@ export function createShop(services: Pick<GameServices,
     return ok(res, result);
   }
 
-  return { itemPeriodKey, fleetEconomyIndex, itemPriceForPlayer, shop, shopBuy, shopClaim };
+  return { itemPeriodKey, fleetEconomyIndex, itemPriceForPlayer, shopData, shop, shopBuy, shopClaim };
 }
