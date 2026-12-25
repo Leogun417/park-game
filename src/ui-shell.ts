@@ -201,6 +201,7 @@ export function createUiShell(
     if (!activeSheetMount) return;
     const { el, parent, nextSibling, wasHidden } = activeSheetMount;
     activeSheetMount = null;
+    el.classList.remove('sheet-mounted');
     if (wasHidden) el.classList.add('hidden');
     if (nextSibling && nextSibling.parentNode === parent) parent.insertBefore(el, nextSibling);
     else parent.appendChild(el);
@@ -230,6 +231,7 @@ export function createUiShell(
         };
       }
       sourceEl.classList.remove('hidden');
+      sourceEl.classList.add('sheet-mounted');
       body.replaceChildren(sourceEl);
       body.scrollTop = 0;
     }

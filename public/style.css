@@ -4509,7 +4509,11 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   scrollbar-width: thin;
   scrollbar-color: #cdb98a transparent;
 }
-#sheet-body > :first-child { margin-top: 12px; }
+/* 抽屉打开时将真实面板节点搬入 #sheet-body：用高特异性 display:contents 覆盖 #app .tab-panel / .hidden 的 display:none，
+   并让子元素直接参与 #sheet-body 的 flex 布局与滚动 */
+#app #sheet-body > .sheet-mounted { display: contents !important; }
+#sheet-body > :first-child,
+#sheet-body > .sheet-mounted > :first-child { margin-top: 12px; }
 #sheet-body h2:first-child { margin-top: 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 #sheet-body h2:first-child .garage-h2-title { display: none; }
 #sheet-body h2:first-child .hint { margin-left: 0; font-size: var(--fs-xs); }
