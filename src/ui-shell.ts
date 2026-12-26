@@ -117,6 +117,7 @@ export function createUiShell(
   function feedSeenKey(playerId: string) { return 'q_feed_seen_' + playerId; }
 
   function feedFingerprint() {
+    if (state.feedLatestFingerprint) return state.feedLatestFingerprint;
     const pinned = state.feed.find(f => f.pinned)?.id || '';
     const newestEvent = state.feed.find(f => !f.pinned)?.id || '';
     return pinned + '|' + newestEvent;
@@ -126,12 +127,26 @@ export function createUiShell(
     const buttons = document.querySelectorAll('[data-sheet-source="#lot-feed-card"]');
     if (!buttons.length) return;
     const seen = state.me ? localStorage.getItem(feedSeenKey(state.me.id)) : null;
-    const show = Boolean(state.me && state.feed.length && feedFingerprint() !== seen);
+    const fp = feedFingerprint();
+    const show = Boolean(state.me && fp !== '|' && fp !== seen);
     buttons.forEach(button => button.classList.toggle('has-dot', show));
   }
 
   function markFeedSeen() {
-    if (state.me && state.feed.length) localStorage.setItem(feedSeenKey(state.me.id), feedFingerprint());
+    if (state.me) {
+      const fp = feedFingerprint();
+      if (fp !== '|') {
+        const prev = localStorage.getItem(feedSeenKey(state.me.id)) || '';
+        const prevEventId = prev.split('|')[1] || '';
+        const currEventId = fp.split('|')[1] || '';
+        if (prevEventId && prevEventId !== currEventId) {
+          state.feedLastSeenId = prevEventId;
+        } else if (!prevEventId) {
+          state.feedLastSeenId = '';
+        }
+        localStorage.setItem(feedSeenKey(state.me.id), fp);
+      }
+    }
     updateFeedDot();
   }
 
@@ -496,8 +511,9 @@ function applyTab(name: string) {
     // 场景悬浮按钮（我的车 / 留言 / 动态）→ 弹窗面板
     $$('[data-sheet-source]').forEach(button => button.onclick = () => {
       const source = button.dataset.sheetSource;
-      if (source) openSheet(source, button.dataset.sheetTitle || '');
       if (source === '#lot-feed-card') markFeedSeen();
+      if (source) openSheet(source, button.dataset.sheetTitle || '');
+      if (source === '#lot-feed-card') onTabChange?.('feed-open');
     });
     const sheet = document.querySelector<HTMLDialogElement>('#sheet-box');
     if (sheet) {

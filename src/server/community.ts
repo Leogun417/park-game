@@ -437,12 +437,64 @@ export function createCommunity(services: Pick<GameServices,
     });
   }
 
-  function feedData(viewer: { id: string }, now = Date.now()) {
-    const pinnedRow = db.get(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
-      FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY createdAt DESC, rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS);
-    // CAR_TICKET / CAR_REPORT 是小额监测事件，只用于微信提醒，不上公开动态（否则刷掉 30 条榜位）
-    const rows = db.all(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
-      FROM feed WHERE type NOT IN ('CAR_TICKET', 'CAR_REPORT') ORDER BY createdAt DESC, rowid DESC LIMIT 30`);
+  const FEED_CATEGORIES: Record<string, readonly string[]> = {
+    enforce: ['BIG_TICKET', 'REVENGE_TICKET', 'BIG_REPORT', 'REPORT_DRIFT', 'REPORT_FAIL', 'REPORT_STREAK', 'SHIELD_BLOCK'],
+    fun: ['CONE_LOCK', 'PARTY_GIFT', 'SPECIAL_SKILL', 'DISPATCH_BONUS', 'EVENT_GIFT', 'VALET_RETURN'],
+    fleet: ['BUY_CAR', 'SELL_CAR', 'EXPAND_FLEET', 'POKEDEX_MILESTONE', 'REPORT_REWARD', 'WEEKLY_REPORT', 'PUBLIC_LOT_EXPAND', 'PUBLIC_LOT_SHRINK', 'AUTO_ARCHIVE', 'RENAME']
+  };
+
+  function feedData(
+    viewer: { id: string },
+    now = Date.now(),
+    opts?: { limit?: number; before?: number; beforeId?: string; category?: string }
+  ) {
+    const rawLimit = Number(opts?.limit);
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(50, Math.floor(rawLimit)) : 20;
+    const before = Number(opts?.before);
+    const hasBefore = Number.isFinite(before) && before > 0;
+    const beforeId = String(opts?.beforeId || '').trim();
+    const rawCat = String(opts?.category || 'all').trim();
+    const category = rawCat === 'mine' || rawCat in FEED_CATEGORIES ? rawCat : 'all';
+
+    const includePinned = !hasBefore && (category === 'all' || category === 'fleet' || category === 'mine');
+    const pinnedCandidate = includePinned
+      ? db.get(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
+          FROM feed WHERE type = 'WEEKLY_REPORT' AND createdAt >= ? ORDER BY createdAt DESC, rowid DESC LIMIT 1`, now - WEEKLY_REPORT_PIN_MS)
+      : null;
+    const pinnedRow = pinnedCandidate && (category !== 'mine' || pinnedCandidate.actorId === viewer.id || pinnedCandidate.targetId === viewer.id)
+      ? pinnedCandidate
+      : null;
+
+    // CAR_TICKET / CAR_REPORT 是小额监测事件，只用于微信提醒，不上公开动态（否则刷掉榜位）
+    const conds: string[] = ["type NOT IN ('CAR_TICKET', 'CAR_REPORT')"];
+    const args: (string | number)[] = [];
+    if (category === 'mine') {
+      conds.push('(actorId = ? OR targetId = ?)');
+      args.push(viewer.id, viewer.id);
+    } else if (category in FEED_CATEGORIES) {
+      const types = FEED_CATEGORIES[category];
+      conds.push(`type IN (${types.map(() => '?').join(',')})`);
+      args.push(...types);
+    }
+    if (hasBefore) {
+      const anchor = beforeId ? db.get<{ rowid: number }>('SELECT rowid FROM feed WHERE id = ?', beforeId) : null;
+      if (anchor) {
+        conds.push('(createdAt < ? OR (createdAt = ? AND rowid < ?))');
+        args.push(before, before, anchor.rowid);
+      } else {
+        conds.push('createdAt < ?');
+        args.push(before);
+      }
+    }
+    const where = conds.join(' AND ');
+    const fetched = db.all(`SELECT id, type, actorId, actorNickname, targetId, targetNickname, text, createdAt
+      FROM feed WHERE ${where} ORDER BY createdAt DESC, rowid DESC LIMIT ?`, ...args, limit + 1);
+    const hasMore = fetched.length > limit;
+    const rows = hasMore ? fetched.slice(0, limit) : fetched;
+    const lastRow = rows[rows.length - 1];
+    const nextBefore = hasMore && lastRow ? lastRow.createdAt : 0;
+    const nextBeforeId = hasMore && lastRow ? lastRow.id : '';
+
     const list = [];
     if (pinnedRow) list.push({ ...pinnedRow, pinned: true });
     for (const r of rows) {
@@ -478,13 +530,19 @@ export function createCommunity(services: Pick<GameServices,
       reactionTargetId: resolveReactionTarget(item),
       reactions: reactionMap.get(item.id) || { counts: {}, total: 0, myReaction: null, recentActors: [] }
     }));
-    return { list: enriched };
+    return { list: enriched, hasMore, nextBefore, nextBeforeId };
   }
 
   function feed(req: Request, res: Response, url: URL) {
     const viewer = requireUser(req, url, res);
     if (!viewer) return;
-    return ok(res, feedData(viewer, Date.now()));
+    const limitParam = url.searchParams.get('limit');
+    const beforeParam = url.searchParams.get('before');
+    const beforeId = url.searchParams.get('beforeId') || '';
+    const category = url.searchParams.get('category') || 'all';
+    const limit = limitParam ? Number(limitParam) : 30;
+    const before = beforeParam ? Number(beforeParam) : undefined;
+    return ok(res, feedData(viewer, Date.now(), { limit, before, beforeId, category }));
   }
 
   // 流水页按时间窗查询：period=today/yesterday/week/month/year/all 或 custom(start,end 毫秒)。

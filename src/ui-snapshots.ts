@@ -107,7 +107,36 @@ export function createSnapshotRenderer(state: UiState, {
     if (snapshot.rank) state.rank = snapshot.rank;
     if (snapshot.ledger) state.ledger = snapshot.ledger.list;
     if (snapshot.messages) state.messages = snapshot.messages.list;
-    if (snapshot.feed) state.feed = snapshot.feed.list || [];
+    if (snapshot.feed) {
+      const freshList = snapshot.feed.list || [];
+      const pinnedId = freshList.find(f => f.pinned)?.id || '';
+      const newestId = freshList.find(f => !f.pinned)?.id || '';
+      state.feedLatestFingerprint = pinnedId + '|' + newestId;
+      if (state.feedCategory === 'all') {
+        const isFirstPageOnly = state.feed.length <= 21;
+        if (isFirstPageOnly) {
+          state.feed = freshList;
+          state.feedHasMore = Boolean(snapshot.feed.hasMore);
+          state.feedNextBefore = snapshot.feed.nextBefore || 0;
+          state.feedNextBeforeId = snapshot.feed.nextBeforeId || '';
+        } else {
+          // 保留用户已翻阅的更早分页，仅在顶部合并新动态并刷新已有条目的互动状态
+          const freshById = new Map(freshList.map(item => [item.id, item]));
+          const existingIds = new Set(state.feed.map(item => item.id));
+          const added = freshList.filter(item => !existingIds.has(item.id));
+          const updatedOld = state.feed.map(item => freshById.get(item.id) || item);
+          const merged = [...added, ...updatedOld];
+          // 确保置顶周报唯一且在最前
+          const pinned = merged.find(item => item.pinned);
+          const rest = merged.filter(item => !item.pinned && (!pinned || item.id !== pinned.id));
+          state.feed = pinned ? [pinned, ...rest] : rest;
+        }
+      } else {
+        // 当前处于分类筛选时，仅同步已在列表中的条目互动计数，避免覆盖筛选结果
+        const freshById = new Map(freshList.map(item => [item.id, item]));
+        state.feed = state.feed.map(item => freshById.get(item.id) || item);
+      }
+    }
     if (snapshot.history) state.parkingHistory = snapshot.history.list || [];
     if (snapshot.shop) {
       state.shopState = snapshot.shop;

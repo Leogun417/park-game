@@ -326,7 +326,11 @@ export interface ApiResponses {
     targetId: string | null; targetNickname: string | null; text: string; createdAt: number; pinned: boolean;
     reactionTargetId?: string | null;
     reactions?: { counts: Record<string, number>; total: number; myReaction: string | null; recentActors: string[] };
-  }>;
+  }> & {
+    hasMore?: boolean;
+    nextBefore?: number;
+    nextBeforeId?: string;
+  };
   '/api/feed/react': { reaction: string; actorReward: number; targetReward: number; coins: number };
   '/api/friendly/claim': { dayKey: string; eligibleCount: number; rewardCoins: number; friendlyBadgeUntil: number; coins: number };
   '/api/parking-history': List<ParkingHistoryEntry>;

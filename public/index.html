@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>抢车位 · 朋友局</title>
-<link rel="stylesheet" href="/style.css?v=m-refit-18">
+<link rel="stylesheet" href="/style.css?v=m-refit-19">
 </head>
 <body>
 
@@ -274,10 +274,15 @@
             <!-- 朋友圈动态并入本卡第三页签：本元素同时是移动端 HUD「动态」钮的弹层数据源
                  （renderSheetBody 克隆 innerHTML，嵌套不影响）；样式上不产生卡片盒（display:contents） -->
             <div class="lot-side-card" id="lot-feed-card">
-              <div id="rival-banner" class="rival-banner hidden"></div>
-              <!-- feed-card-title：弹窗面板里与面板标题重复，由样式在弹层内隐藏；PC 合并卡里页签已标名，同样隐藏 -->
-              <h2 class="feed-card-title">朋友圈动态</h2>
-              <div id="home-feed"></div>
+              <div class="sheet-fixed">
+                <div id="rival-banner" class="rival-banner hidden"></div>
+                <!-- feed-card-title：弹窗面板里与面板标题重复，由样式在弹层内隐藏；PC 合并卡里页签已标名，同样隐藏 -->
+                <h2 class="feed-card-title">朋友圈动态</h2>
+                <div id="feed-filters" class="feed-filters" role="group" aria-label="动态分类"></div>
+              </div>
+              <div class="sheet-scroll">
+                <div id="home-feed"></div>
+              </div>
             </div>
           </div>
         </aside>

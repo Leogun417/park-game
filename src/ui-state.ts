@@ -32,6 +32,13 @@ export interface UiState {
   parkingHistory: ApiResponses['/api/parking-history']['list'];
   shopState: ApiResponses['/api/shop'];
   feed: ApiResponses['/api/feed']['list'];
+  feedCategory: string;
+  feedHasMore: boolean;
+  feedNextBefore: number;
+  feedNextBeforeId: string;
+  feedLoading: boolean;
+  feedLatestFingerprint: string;
+  feedLastSeenId: string;
   overview: ApiResponses['/api/admin/overview'] | null;
   adminSelected: Set<string>;
   currentTab: string;
@@ -87,6 +94,13 @@ export function createUiState(): UiState {
     parkingHistory: [],
     shopState: { economyIndex: 16000, coneUnlockFee: 800, items: [] },
     feed: [],
+    feedCategory: 'all',
+    feedHasMore: false,
+    feedNextBefore: 0,
+    feedNextBeforeId: '',
+    feedLoading: false,
+    feedLatestFingerprint: '',
+    feedLastSeenId: '',
     overview: null,
     adminSelected: new Set(),
     currentTab: 'home',

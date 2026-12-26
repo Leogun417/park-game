@@ -22,7 +22,7 @@ export const PARK_NAME_COOLDOWN = 5 * 1000;
 export const TICKET_COOLDOWN = 2 * 60 * 1000;
 export const LEDGER_MAX_ROWS = 5000;
 export const MESSAGES_MAX_ROWS = 500;
-export const FEED_MAX_ROWS = 200;
+export const FEED_MAX_ROWS = 1000;
 export const HISTORY_MAX_ROWS = 2000;
 // 举报门槛以「均衡车 · 旺位」为基准，稳健 +1h、低调位 +1h、激进大肥鱼 +1h，见 economy.ts reportThresholds()。
 export const REPORT_MIN_PARKED = REPORT_MIN_MINUTES * MINUTE_MS;           // 基准 3 小时可被举报

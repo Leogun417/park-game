@@ -7,11 +7,29 @@ import type { ApiResponses } from './game-api.js';
 import type { UiServices } from './ui-services.js';
 
 export function createCommunityUi({
-  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory, reloadLedger
+  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory, reloadLedger, reloadFeed
 }: Pick<UiServices,
   'api' | 'fmt' | 'isActiveOther' | 'nickAction' | 'state' | 'toast' | 'updateHeader' | 'loadAll'
-> & { onOpenHistory?: () => void; reloadLedger?: (force?: boolean) => void }) {
+> & { onOpenHistory?: () => void; reloadLedger?: (force?: boolean) => void; reloadFeed?: (append?: boolean) => void }) {
   const refreshLedger = reloadLedger || (() => {});
+  const refreshFeed = reloadFeed || (() => {});
+  const FEED_CATEGORIES: readonly { id: string; label: string }[] = [
+    { id: 'all', label: '全部' },
+    { id: 'mine', label: '与我相关' },
+    { id: 'enforce', label: '执法战报' },
+    { id: 'fun', label: '整活奇遇' },
+    { id: 'fleet', label: '车场动态' }
+  ];
+  function feedDayKey(ts: number) {
+    const d = new Date(ts + 8 * 3600e3);
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+  }
+  function feedDayLabel(dayKey: string, todayKey: string, yesterdayKey: string) {
+    if (dayKey === todayKey) return '今天';
+    if (dayKey === yesterdayKey) return '昨天';
+    const [, m, d] = dayKey.split('-');
+    return Number(m) + '月' + Number(d) + '日';
+  }
   const REACTION_CHOICES: Record<string, { id: string; label: string }[]> = {
     penalty: [
       { id: 'mercy', label: '🙏 安慰一下' },
@@ -72,20 +90,49 @@ export function createCommunityUi({
         rivalEl.classList.add('hidden');
       }
     }
+    const filterEl = $('#feed-filters');
+    if (filterEl) {
+      filterEl.innerHTML = FEED_CATEGORIES.map(c =>
+        '<button type="button" class="lot-link" data-feed-cat="' + c.id + '" aria-pressed="' +
+        String((state.feedCategory || 'all') === c.id) + '">' + c.label + '</button>'
+      ).join('');
+    }
     const box = $('#home-feed');
     if (!box) return;
     if (!state.feed.length) {
-      box.innerHTML = '<p class="lot-empty">暂无社区动态</p>';
+      box.innerHTML = state.feedLoading
+        ? '<p class="lot-empty">正在加载动态…</p>'
+        : '<p class="lot-empty">' + (state.feedCategory === 'all' ? '暂无社区动态' : '该分类下暂无动态') + '</p>';
       return;
     }
     const FEED_ICON: Record<string, string> = {
       WEEKLY_REPORT: '📰', REVENGE_TICKET: '⚔️', BIG_TICKET: '🎫', BIG_REPORT: '📸',
-      REPORT_DRIFT: '🌀', REPORT_FAIL: '😅', REPORT_STREAK: '🏅', VALET_RETURN: '🛵',
-      CONE_LOCK: '🏮', BUY_CAR: '🚗', SELL_CAR: '🏷️', EXPAND_FLEET: '📈', POKEDEX_MILESTONE: '📖',
+      REPORT_DRIFT: '🌀', REPORT_FAIL: '😅', REPORT_STREAK: '🏅', REPORT_REWARD: '💰',
+      SHIELD_BLOCK: '🛡️', VALET_RETURN: '🛵', CONE_LOCK: '🏮', PARTY_GIFT: '🧧',
+      BUY_CAR: '🚗', SELL_CAR: '🏷️', EXPAND_FLEET: '📈', POKEDEX_MILESTONE: '📖',
       DISPATCH_BONUS: '💼', EVENT_GIFT: '🎅', SPECIAL_SKILL: '✨', AUTO_ARCHIVE: '📦',
-      PUBLIC_LOT_EXPAND: '🅿️', PUBLIC_LOT_SHRINK: '🚧'
+      PUBLIC_LOT_EXPAND: '🅿️', PUBLIC_LOT_SHRINK: '🚧', RENAME: '✏️'
     };
-    box.innerHTML = state.feed.slice(0, 8).map(item => {
+    const nowMs = Date.now();
+    const todayKey = feedDayKey(nowMs);
+    const yesterdayKey = feedDayKey(nowMs - 86400e3);
+    const firstNormalId = state.feed.find(f => !f.pinned)?.id || '';
+    const showUnreadId = state.feedCategory === 'all' && state.feedLastSeenId && state.feedLastSeenId !== firstNormalId
+      ? state.feedLastSeenId
+      : '';
+    let lastDay = '';
+    const parts: string[] = [];
+    for (const item of state.feed) {
+      if (!item.pinned) {
+        const dk = feedDayKey(item.createdAt);
+        if (dk !== lastDay) {
+          lastDay = dk;
+          parts.push('<div class="feed-day-sep"><span>' + esc(feedDayLabel(dk, todayKey, yesterdayKey)) + '</span></div>');
+        }
+        if (showUnreadId && item.id === showUnreadId) {
+          parts.push('<div class="feed-unread-sep"><span>以上为新动态</span></div>');
+        }
+      }
       const links = [];
       if (isActiveOther(item.actorId)) {
         links.push('<button type="button" class="nick-link" data-visit-player="' + esc(item.actorId) + '">拜访 ' +
@@ -112,15 +159,23 @@ export function createCommunityUi({
       const actorSummary = rx.recentActors.length
         ? '<small class="feed-react-who">' + esc(rx.recentActors.join('、')) + (rx.total > rx.recentActors.length ? ' 等 ' + rx.total + ' 人' : '') + '已互动</small>'
         : '';
-      return '<div class="' + cls + '">' +
+      parts.push('<div class="' + cls + '">' +
         '<span class="feed-icon" aria-hidden="true">' + (FEED_ICON[item.type] || '💬') + '</span>' +
         '<div class="feed-main"><p>' + pinBadge + esc(item.text) + '</p>' +
         '<div class="feed-meta"><small>' + fmt(item.createdAt) + '</small>' +
         (links.length ? '<span class="feed-links">' + links.join(' · ') + '</span>' : '') +
         '</div>' +
         '<div class="feed-reactions">' + chips + actorSummary + '</div>' +
-        '</div></div>';
-    }).join('');
+        '</div></div>');
+    }
+    if (state.feedHasMore) {
+      parts.push('<div class="feed-more-wrap"><button type="button" class="lot-link feed-more-btn" data-feed-more="1"' +
+        (state.feedLoading ? ' disabled' : '') + '>' +
+        (state.feedLoading ? '加载中…' : '加载更早动态') + '</button></div>');
+    } else {
+      parts.push('<div class="feed-end-hint">已显示全部留存动态（共 ' + state.feed.length + ' 条）</div>');
+    }
+    box.innerHTML = parts.join('');
   }
 
   // 排行榜二级页签：第一级三组（财富/举报/受罚），第二级每组两个口径；state.rankTab 始终存二级口径 id
@@ -299,6 +354,22 @@ export function createCommunityUi({
         renderLedger();
         refreshLedger(true);
 
+    } },
+    { selector: '[data-feed-cat]', run: (catBtn: HTMLButtonElement) => {
+        const cat = catBtn.dataset.feedCat || 'all';
+        if (cat === state.feedCategory && !state.feedLoading) return;
+        state.feedCategory = cat;
+        state.feedHasMore = false;
+        state.feedNextBefore = 0;
+        state.feedNextBeforeId = '';
+        state.feed = [];
+        const scrollEl = catBtn.closest('#lot-feed-card')?.querySelector<HTMLElement>('.sheet-scroll');
+        if (scrollEl) scrollEl.scrollTop = 0;
+        renderFeed();
+        refreshFeed(false);
+    } },
+    { selector: '[data-feed-more]', run: () => {
+        refreshFeed(true);
     } },
     { selector: '[data-feed-react]', run: async (btn: HTMLButtonElement) => {
         const feedId = btn.dataset.feedId || '';

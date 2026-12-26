@@ -50,12 +50,58 @@ const sync = createGameSync({
 const { scheduleRefresh, loadAll } = sync;
 const lazyLoadedAt = { rank: 0, ledger: 0, ledgerView: 0, history: 0 };
 let ledgerReqSeq = 0;
+let feedReqSeq = 0;
 function resetLazyCache() {
   lazyLoadedAt.rank = 0;
   lazyLoadedAt.ledger = 0;
   lazyLoadedAt.ledgerView = 0;
   lazyLoadedAt.history = 0;
   ledgerReqSeq++;
+  feedReqSeq++;
+  state.feedCategory = 'all';
+  state.feedHasMore = false;
+  state.feedNextBefore = 0;
+  state.feedNextBeforeId = '';
+  state.feedLoading = false;
+  state.feedLatestFingerprint = '';
+  state.feedLastSeenId = '';
+}
+async function loadFeedView(append = false) {
+  if (!state.token) return;
+  if (append && (!state.feedHasMore || !state.feedNextBefore || state.feedLoading)) return;
+  const seq = ++feedReqSeq;
+  state.feedLoading = true;
+  communityUi.renderFeed();
+  try {
+    const params = new URLSearchParams({
+      limit: '30',
+      category: state.feedCategory || 'all'
+    });
+    if (append && state.feedNextBefore > 0) {
+      params.set('before', String(state.feedNextBefore));
+      if (state.feedNextBeforeId) params.set('beforeId', state.feedNextBeforeId);
+    }
+    const d = await api('/api/feed?' + params.toString());
+    if (seq !== feedReqSeq) return;
+    const incoming = d.list || [];
+    if (append) {
+      const seen = new Set(state.feed.map(item => item.id));
+      state.feed = [...state.feed, ...incoming.filter(item => !seen.has(item.id))];
+    } else {
+      state.feed = incoming;
+    }
+    state.feedHasMore = Boolean(d.hasMore);
+    state.feedNextBefore = d.nextBefore || 0;
+    state.feedNextBeforeId = d.nextBeforeId || '';
+  } catch (err) {
+    if (seq !== feedReqSeq) return;
+    toast(err instanceof Error ? err.message : '加载动态失败', true);
+  } finally {
+    if (seq === feedReqSeq) {
+      state.feedLoading = false;
+      communityUi.renderFeed();
+    }
+  }
 }
 // 流水页按当前时段查询：列表限量展示，summary 由服务端对全时段 SQL 聚合
 function ledgerQueryPath() {
@@ -113,6 +159,10 @@ async function ensureTabData(kind) {
 }
 
 const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails(), tab => {
+  if (tab === 'feed-open') {
+    communityUi.renderFeed();
+    return;
+  }
   snapshots.renderTab(tab);
   if (tab === 'rank') void ensureTabData('rank');
   if (tab === 'ledger') {
@@ -132,7 +182,8 @@ const { nickAction, isActiveOther, revengeNicknames } = lotsUi;
 const communityUi = createCommunityUi({
   api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll,
   onOpenHistory: () => { void ensureTabData('history'); },
-  reloadLedger: loadLedgerView
+  reloadLedger: loadLedgerView,
+  reloadFeed: loadFeedView
 });
 const fleetUi = createFleetUi({ api, closeModal, isCarFull, loadAll, modelStyleBadge, openModal, state, toast });
 const accountUi = createAccountUi({

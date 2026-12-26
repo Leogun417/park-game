@@ -2108,6 +2108,8 @@ td .btn { padding: 4px 9px; }
    页签已标名，卡内 h2 标题不再重复显示；.hidden 切页签不受影响（!important 优先）。
    #sheet-body 一并覆盖：留言抽屉克隆里嵌着同一份 #lot-feed-card */
 #lot-messages #lot-feed-card, #sheet-body #lot-feed-card { display: contents; }
+#lot-messages #lot-feed-card > .sheet-fixed,
+#lot-messages #lot-feed-card > .sheet-scroll { display: contents; }
 #lot-messages .feed-card-title { display: none; }
 
 /* PC 宽屏（≥801px）：主页锁一屏，最外层不出现滚动条——
@@ -2158,7 +2160,7 @@ td .btn { padding: 4px 9px; }
   }
   /* 卡头/收益条/页签条固定，只有列表区参与弹性（#lot-feed-card 已 display:contents，
      其子元素在布局上直挂 #lot-messages） */
-  #lot-cars-card > *, #lot-messages > *, #lot-feed-card > * { flex: none; }
+  #lot-cars-card > *, #lot-messages > *, #lot-feed-card > *, #lot-feed-card .sheet-fixed > * { flex: none; }
   #lot-cars-card #home-cars,
   #lot-messages #home-messages,
   #lot-messages #home-history,
@@ -5893,6 +5895,13 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   min-height: 0;
   overflow: hidden;
 }
+#app #sheet-body > #lot-feed-card.sheet-mounted {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
 #sheet-body { overflow-x: hidden; }
 #sheet-body .sheet-fixed { flex: none; }
 #sheet-body .sheet-scroll {
@@ -5923,6 +5932,77 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   padding: 5px 4px;
   text-align: center;
   white-space: nowrap;
+}
+
+/* ---------- 朋友圈动态：分类筛选、日期/未读分割线与分页加载 ---------- */
+.feed-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.feed-filters .lot-link {
+  padding: 4px 10px;
+  font-size: var(--fs-xs);
+  min-height: 28px;
+}
+#sheet-body .feed-filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+  margin-bottom: 8px;
+}
+#sheet-body .feed-filters::-webkit-scrollbar { display: none; }
+#sheet-body .feed-filters .lot-link { flex: none; white-space: nowrap; }
+.feed-day-sep,
+.feed-unread-sep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+}
+.feed-day-sep::before,
+.feed-day-sep::after,
+.feed-unread-sep::before,
+.feed-unread-sep::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line-soft, rgba(182, 158, 112, .28));
+}
+.feed-day-sep span {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(205, 185, 138, .22);
+  font-weight: 600;
+}
+.feed-unread-sep {
+  color: #b45309;
+  font-weight: 700;
+}
+.feed-unread-sep::before,
+.feed-unread-sep::after {
+  background: rgba(217, 119, 6, .42);
+}
+.feed-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+}
+.feed-more-btn {
+  width: 100%;
+  justify-content: center;
+  min-height: 36px;
+  font-weight: 600;
+}
+.feed-end-hint {
+  text-align: center;
+  font-size: var(--fs-micro);
+  color: var(--muted);
+  padding: 8px 0 4px;
 }
 
 /* ---------- 朋友圈动态：图标卡片化（替代纯文本行） ---------- */
