@@ -42,13 +42,37 @@ export function createCommunity(services: Pick<GameServices,
       'SELECT maxActiveCars, lastSeenAt, lastLoginAt, lastActionAt FROM players WHERE id = ?', playerId
     );
     if (!p) return null;
-    // 校验昨日是否本人活跃（防僵尸号躺赚）：仅接受昨日窗口内的动作/流水/登录记录
-    const hadLedger = Boolean(db.get(
-      'SELECT 1 FROM ledger WHERE playerId = ? AND createdAt >= ? AND createdAt < ? LIMIT 1',
+    // 校验昨日是否本人主动活跃（防僵尸号躺赚，同时避免今日登录覆盖时间戳反伤正常玩家）：
+    // 1) meta 中记录的昨日主动活跃标记 activeDay:<playerId>:<yKey>
+    // 2) 昨日主动行为记录（停车/取车/举报/派遣/互动发起/购道具/发消息/主动类流水，排除被动收款流水）
+    // 3) 兼容历史数据与单测：若今日尚未覆盖时间戳，仍接受昨日窗口内的登录/在线/操作时间
+    const hasActiveDayMark = Boolean(db.get(
+      'SELECT 1 FROM meta WHERE key = ? LIMIT 1',
+      `activeDay:${playerId}:${yKey}`
+    ));
+    const hadActiveLedger = Boolean(db.get(
+      `SELECT 1 FROM ledger
+       WHERE playerId = ? AND createdAt >= ? AND createdAt < ?
+         AND type IN ('BUY_CAR', 'SELL_CAR', 'BUY_ITEM', 'EXPAND_FLEET', 'DISPATCH_REWARD', 'POKEDEX_REWARD', 'TEMP_ABANDON', 'CONE_UNLOCK', 'BOUNTY_REWARD', 'PARK_INCOME')
+       LIMIT 1`,
       playerId, yStart, todayStart
     ));
+    const hadActiveAction = hasActiveDayMark || hadActiveLedger
+      || Boolean(db.get('SELECT 1 FROM cars WHERE playerId = ? AND lastParkAt >= ? AND lastParkAt < ? LIMIT 1', playerId, yStart, todayStart))
+      || Boolean(db.get(
+        "SELECT 1 FROM parking_history WHERE visitorId = ? AND ((parkedAt >= ? AND parkedAt < ?) OR (leftAt >= ? AND leftAt < ? AND exitReason = 'unpark')) LIMIT 1",
+        playerId, yStart, todayStart, yStart, todayStart
+      ))
+      || Boolean(db.get('SELECT 1 FROM reports WHERE reporterId = ? AND createdAt >= ? AND createdAt < ? LIMIT 1', playerId, yStart, todayStart))
+      || Boolean(db.get(
+        'SELECT 1 FROM car_dispatches WHERE playerId = ? AND ((startedAt >= ? AND startedAt < ?) OR (claimedAt >= ? AND claimedAt < ?)) LIMIT 1',
+        playerId, yStart, todayStart, yStart, todayStart
+      ))
+      || Boolean(db.get('SELECT 1 FROM feed_reactions WHERE playerId = ? AND createdAt >= ? AND createdAt < ? LIMIT 1', playerId, yStart, todayStart))
+      || Boolean(db.get('SELECT 1 FROM shop_purchases WHERE playerId = ? AND createdAt >= ? AND createdAt < ? LIMIT 1', playerId, yStart, todayStart))
+      || Boolean(db.get('SELECT 1 FROM messages WHERE "from" = ? AND createdAt >= ? AND createdAt < ? LIMIT 1', playerId, yStart, todayStart));
     const inYesterday = (ts: number | undefined) => Number(ts || 0) >= yStart && Number(ts || 0) < todayStart;
-    const wasActive = hadLedger || inYesterday(p.lastSeenAt) || inYesterday(p.lastLoginAt) || inYesterday(p.lastActionAt);
+    const wasActive = hadActiveAction || inYesterday(p.lastSeenAt) || inYesterday(p.lastLoginAt) || inYesterday(p.lastActionAt);
     if (!wasActive) {
       return { dayKey: yKey, eligibleCount: 0, rewardCoins: 0, claimed: false, claimable: false };
     }
@@ -246,8 +270,10 @@ export function createCommunity(services: Pick<GameServices,
     const totalWeight = board.reduce((sum, row) => sum + weightOf(row), 0);
     const added = legacyOnly ? Math.floor(basis * 0.70) : poolCoins(basis) + direct;
     const released = totalWeight && !legacyOnly ? Math.min(opening, added) : 0;
+    // 保底补贴受当日入池 2 倍封顶（防极小额假举报套出 3000 保底）
+    const effectiveFloor = Math.min(REPORT_POOL_FLOOR, added * 2);
     const distributable = !totalWeight ? 0 : legacyOnly && countWeight
-      ? REPORT_POOL_FLOOR : Math.max(REPORT_POOL_FLOOR, added + released);
+      ? REPORT_POOL_FLOOR : Math.max(effectiveFloor, added + released);
     const awards = board.map(({ legacyReports, ...row }) => {
       const weight = weightOf({ totalCredit: row.totalCredit, legacyReports });
       const reward = legacyOnly && totalWeight
@@ -275,7 +301,8 @@ export function createCommunity(services: Pick<GameServices,
       const totalWeight = baseTotalWeight - myOldWeight + myNewWeight;
       if (totalWeight <= 0) return 0;
       const added = poolCoins(pool.basis + basis) + pool.direct;
-      const amount = Math.max(REPORT_POOL_FLOOR, added + Math.min(pool.summary.opening, added));
+      const effectiveFloor = Math.min(REPORT_POOL_FLOOR, added * 2);
+      const amount = Math.max(effectiveFloor, added + Math.min(pool.summary.opening, added));
       return poolConcaveShare(amount, myNewWeight, totalWeight) - (mine?.reward ?? 0);
     };
   }
@@ -648,7 +675,7 @@ export function createCommunity(services: Pick<GameServices,
       db.run('DELETE FROM active_effects WHERE expiresAt <= ?', now - 3600000);
       db.run('DELETE FROM lot_cooldowns WHERE untilAt <= ?', now - 3600000);
       db.run('DELETE FROM feed_reactions WHERE feedId NOT IN (SELECT id FROM feed)');
-      db.run("DELETE FROM meta WHERE (key LIKE 'sp02Valet:%' OR key LIKE 'xmasAirdrop:%' OR key LIKE 'partyGiftRecv:%') AND substr(key, -10) < ?", cutoffDay);
+      db.run("DELETE FROM meta WHERE (key LIKE 'sp02Valet:%' OR key LIKE 'xmasAirdrop:%' OR key LIKE 'partyGiftRecv:%' OR key LIKE 'activeDay:%') AND substr(key, -10) < ?", cutoffDay);
       db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('lastCleanupDay', ?)", dayKey);
     });
   }

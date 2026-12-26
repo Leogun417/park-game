@@ -146,8 +146,9 @@ export function createParkingViews(services: Pick<GameServices,
     const reporterIndex = viewerId ? services.fleetEconomyIndex(viewerId, viewerRow?.maxActiveCars || 2) : undefined;
     const todayKey = localDayKey(time);
     const dailyEarlyFailCount = viewerRow && viewerRow.reportFailDay === todayKey ? (viewerRow.reportFailCount || 0) : 0;
-    const bountyPrice = viewerId ? db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
+    const rawBountyEntry = viewerId ? db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
       WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, viewerId)?.price : undefined;
+    const bountyPrice = rawBountyEntry !== undefined && rawBountyEntry !== null ? Math.abs(Number(rawBountyEntry)) : undefined;
     const estimate = viewerId ? services.dividendEstimate(viewerId, time) : null;
     const hSet = hotspotSet || new Set(getDailyHotspots(time).map(h => h.id));
     const parkedRows = db.all(carsWithContext + " WHERE c.parkedSlotId IS NOT NULL AND owner.status = 'active'");

@@ -527,12 +527,12 @@ test('分红完成标记写入失败，重启回滚重试，旧权益不重发�
   failed.run('DROP TRIGGER stop_payout');
   const retried = restart();
   assert.deepEqual(retried.all('SELECT day,opening,added,subsidy,paid,closing FROM report_pool_days ORDER BY day')
-    .map(r => Object.values(r)), [[day(-2), 0, 1000, 2000, 3000, 0], [day(-1), 0, 3001, 0, 3000, 1]]);
+    .map(r => Object.values(r)), [[day(-2), 0, 1000, 1000, 2000, 0], [day(-1), 0, 3001, 0, 3000, 1]]);
   restart();
   for (const p of [a, b]) {
-    assert.equal((await request('me', p.token)).player.coins, before + 3000);
+    assert.equal((await request('me', p.token)).player.coins, before + 2500);
     const ledger = (await request('ledger', p.token)).list;
-    assert.deepEqual(ledger.filter(r => r.type === 'REPORT_REWARD').map(r => r.amount), [1500, 1500]);
+    assert.deepEqual(ledger.filter(r => r.type === 'REPORT_REWARD').map(r => r.amount), [1500, 1000]);
     const rank = await request('leaderboard', p.token);
     assert.equal(rank.todayPoolSummary.opening, 1);
     assert.equal(rank.todayPoolSummary.closing, 1);
@@ -877,8 +877,8 @@ test('午夜首个首页请求结算分红后返回到账的钱包', async t => 
   db.run("INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit) VALUES ('paid-at-midnight',?,'o','h',NULL,?,1000,1000)", reporter.player.id, Date.now());
   t.mock.timers.tick(60000);
   const boot = await request('bootstrap?scope=core', reporter.token);
-  assert.equal(boot.account.player.coins, 1500);
-  assert.equal((await request('me', reporter.token)).player.coins, 1500);
+  assert.equal(boot.account.player.coins, 700);
+  assert.equal((await request('me', reporter.token)).player.coins, 700);
 });
 
 test('夜间（00:00–08:00）二次函数曲线仅影响路人，与激进车闪避独立相乘，04:00 最深且 08:00 恢复白天', async t => {

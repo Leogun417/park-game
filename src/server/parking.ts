@@ -272,7 +272,7 @@ export function createParkingActions({
         ? Number(db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', sp02ValetKey)?.value || 0)
         : 999;
       const hasSp02Free = car.modelId === 'sp02' && valetMode === 'return' && sp02Used < SPECIAL_MODEL_MAP.sp02.skill.params.freeValetDaily;
-      const hasEscortVoucher = (player.valetVoucherExpiresAt || 0) > time;
+      const hasEscortVoucher = valetMode === 'return' && (player.valetVoucherExpiresAt || 0) > time;
       if (useValetVip) {
         if (valetMode !== 'return') reject(400, '金牌代驾券仅限「直接回库」模式使用');
         if (hasSp02Free || (left > 0 && hasEscortVoucher)) {
@@ -722,9 +722,11 @@ export function createParkingActions({
       const ownerName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', car.playerId)?.username || '好友';
       const baseFailureFine = useWaiver ? 0 : previewQuote.baseFailureFine;
       const actualFailureFine = useWaiver ? 0 : failureFine;
-      const compensation = useWaiver ? 0 : Math.floor(baseFailureFine / 2);
-      const poolDeposit = useWaiver ? 0 : (baseFailureFine - compensation);
-      const municipalFine = useWaiver ? 0 : Math.max(0, actualFailureFine - baseFailureFine);
+      // 夜间大肥鱼失败按 40% 赔车主 + 40% 入池 + 20% 市政留存，阻断零税互转与 1:1 撬动历史结转池；
+      // 普通早举报维持 50% 赔车主 + 50% 入池 + 梯度溢价入市政。
+      const compensation = useWaiver ? 0 : isBigFish ? Math.floor(baseFailureFine * 0.40) : Math.floor(baseFailureFine / 2);
+      const poolDeposit = useWaiver ? 0 : isBigFish ? Math.floor(baseFailureFine * 0.40) : (baseFailureFine - compensation);
+      const municipalFine = useWaiver ? 0 : Math.max(0, actualFailureFine - compensation - poolDeposit);
       const sp05CdMin = SPECIAL_MODEL_MAP.sp05.skill.params.failCooldownMinutes;
       const rawFailCdMin = car.modelId === 'sp05'
         ? Math.max(previewQuote.failCooldownMinutes, sp05CdMin)
@@ -741,13 +743,17 @@ export function createParkingActions({
           const consumed = db.run("UPDATE player_items SET qty = qty - 1 WHERE playerId = ? AND itemId = 'report_waiver' AND qty > 0", player.id);
           if (Number(consumed.changes) !== 1) reject(409, '执法免责券库存已变化，请刷新');
         }
-        const used = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM report_hides WHERE parkingId = ?', parkingId);
-        const paired = db.get('SELECT 1 FROM report_hides WHERE reporterId = ? AND ownerId = ? AND createdAt > ? LIMIT 1',
-          player.id, car.playerId, time - 24 * 3600000);
-        const until = (used?.count ?? 0) < 2 && !paired ? time + 60 * MINUTE_MS : 0;
-        if (until) {
-          db.run('INSERT INTO report_hides (parkingId, reporterId, ownerId, createdAt, hiddenUntil) VALUES (?, ?, ?, ?, ?)',
-            parkingId, player.id, car.playerId, time, until);
+        // 执法免责券失败不送目标车 60 分钟隐匿护盾，防止好友零成本护送激进车吃满尾段
+        let until = 0;
+        if (!useWaiver) {
+          const used = db.get<{ count: number }>('SELECT COUNT(*) AS count FROM report_hides WHERE parkingId = ?', parkingId);
+          const paired = db.get('SELECT 1 FROM report_hides WHERE reporterId = ? AND ownerId = ? AND createdAt > ? LIMIT 1',
+            player.id, car.playerId, time - 24 * 3600000);
+          until = (used?.count ?? 0) < 2 && !paired ? time + 60 * MINUTE_MS : 0;
+          if (until) {
+            db.run('INSERT INTO report_hides (parkingId, reporterId, ownerId, createdAt, hiddenUntil) VALUES (?, ?, ?, ?, ?)',
+              parkingId, player.id, car.playerId, time, until);
+          }
         }
         if (actualFailureFine > 0) {
           db.run('UPDATE players SET coins = coins - ? WHERE id = ?', actualFailureFine, player.id);
@@ -762,7 +768,7 @@ export function createParkingActions({
         }
         if (municipalFine > 0) {
           recordMunicipalIncome('REPORT_FAIL_PENALTY', municipalFine, player.id, car.id, time,
-            `早举报第 ${previewQuote.failTier} 档溢价罚没（${previewQuote.failMultiplier}×）`);
+            isBigFish ? '夜间大肥鱼失败市政留存（20%）' : `早举报第 ${previewQuote.failTier} 档溢价罚没（${previewQuote.failMultiplier}×）`);
         }
         let creditPenalty = 0;
         let nextFailCount = prevEarlyFailCount;
@@ -802,7 +808,8 @@ export function createParkingActions({
             : `${player.username} 举报 ${ownerName} 的${carModel.name}失败${tierTag}，罚款 ${actualFailureFine}，车主获补偿 ${compensation}，奖池增加 ${poolDeposit}${creditTag}。`;
         trimHistory('ledger', limits.ledgerMaxRows);
         setAttemptCooldown(failUntil);
-        pushFeed('REPORT_FAIL', player.id, player.username, car.playerId, ownerName, feedText + (until ? '车辆隐匿 60 分钟。' : '未触发隐匿。'), time);
+        const hideSuffix = useWaiver ? '' : (until ? '车辆隐匿 60 分钟。' : '未触发隐匿。');
+        pushFeed('REPORT_FAIL', player.id, player.username, car.playerId, ownerName, feedText + hideSuffix, time);
         return { until, creditPenalty, nextFailCount };
       });
       const { until: hiddenUntil, creditPenalty, nextFailCount } = failTx;

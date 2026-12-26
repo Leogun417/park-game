@@ -133,6 +133,8 @@ function requireUser(req, url, res) {
         const now = Date.now();
         if (now - Number(player.lastActionAt || 0) >= 60000) {
           db.run('UPDATE players SET lastActionAt = ? WHERE id = ?', now, player.id);
+          db.run('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)',
+            'activeDay:' + player.id + ':' + new Date(now + 28800000).toISOString().slice(0, 10), '1');
           player.lastActionAt = now;
         }
       }

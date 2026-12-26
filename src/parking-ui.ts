@@ -620,12 +620,13 @@ export function createParkingUi({
       const minutes = Number(valet.value) * 60;
       const gross = parkingIncomeAt(car.model.inc8h || car.model.maxIncome, boost, minutes, car.model.style);
       const isSp02FreeUse = hasSp02Free && modeVal === 'return';
-      const fee = (isSp02FreeUse || (!useValetVip && me.hasValetVoucher)) ? 0 : valetFee(gross, modeVal, useValetVip ? 50 : 0);
+      const isVoucherFreeUse = !useValetVip && Boolean(me.hasValetVoucher) && modeVal === 'return';
+      const fee = (isSp02FreeUse || isVoucherFreeUse) ? 0 : valetFee(gross, modeVal, useValetVip ? 50 : 0);
       $('#valet-preview').textContent = minutes
         ? '预计北京时间 ' + valetTime(now + minutes * MINUTE_MS) + (modeVal === 'relocate' ? ' 结算并挪车续停' : ' 结算回库') +
           (useValetVip ? '，🎩 金牌券半价（4%，不扣常规次数），费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币'
             : isSp02FreeUse ? '，🛡️ 装甲车免费回库（不扣常规次数），到手 ' + gross + ' 金币'
-              : me.hasValetVoucher ? '，免单券抵扣代驾费，到手 ' + gross + ' 金币'
+              : isVoucherFreeUse ? '，免单券抵扣回库代驾费，到手 ' + gross + ' 金币'
                 : '，费用 ' + fee + '，到手 ' + (gross - fee) + ' 金币')
         : '';
       const rates = incomeCurveRates(car.model.inc8h || car.model.maxIncome, boost, car.model.style);

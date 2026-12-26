@@ -118,6 +118,7 @@ export function createAccounts(services: Pick<GameServices,
       db.run(`INSERT INTO players (id, username, parkName, coins, status, createdAt, lastLoginAt, nicknameChangedAt, pinHash, pinSalt, lastSeenAt, lastActionAt, unlockedModels)
         VALUES (?, ?, '', 0, 'active', ?, ?, 0, ?, ?, ?, ?, ?)`,
       id, username, time, time, hashPin(username, pin), username, time, time, MODELS[0].id);
+      db.run('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)', `activeDay:${id}:${localDayKey(time)}`, '1');
       createStarter(id, time);
       db.run('UPDATE invites SET usedBy = ? WHERE code = ?', id, code);
       return newSession('user', id, time);
@@ -149,6 +150,7 @@ export function createAccounts(services: Pick<GameServices,
     const wasArchived = player.status === 'archived';
     const token = db.transaction(() => {
       db.run("UPDATE players SET status = 'active', lastLoginAt = ?, lastActionAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?", time, time, player.id);
+      db.run('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)', `activeDay:${player.id}:${localDayKey(time)}`, '1');
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
@@ -174,6 +176,7 @@ export function createAccounts(services: Pick<GameServices,
     const token = db.transaction(() => {
       db.run("UPDATE players SET status = 'active', pinHash = ?, pinSalt = ?, lastLoginAt = ?, lastActionAt = ?, pinFailCount = 0, pinLockUntil = 0 WHERE id = ?",
         hashPin(salt, pin), salt, time, time, player.id);
+      db.run('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)', `activeDay:${player.id}:${localDayKey(time)}`, '1');
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);

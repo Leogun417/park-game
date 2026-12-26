@@ -54,6 +54,7 @@ export const CONE_HOST_REWARD_MULT = 0.06;
 export const ESCORT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const ESCORT_MIN_REPORTS = 3;
 export const ESCORT_MIN_DISTINCT_REPORTERS = 2;
+export const ESCORT_MIN_FINE_MULT = 0.40;
 export const ESCORT_DURATION_MS = 24 * 60 * 60 * 1000;
 export const ESCORT_COOLDOWN_MS = 48 * 60 * 60 * 1000;
 export const VALET_VOUCHER_TTL_MS = 48 * 60 * 60 * 1000;

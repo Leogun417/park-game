@@ -11,6 +11,7 @@ export function createFleet(services: Pick<GameServices,
 > & {
   getDispatchState?: (playerId: string, time?: number) => unknown;
   syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
+  bumpEconomyIndexUp?: (playerId: string, maxActiveCars: number, time?: number) => number;
 }) {
   const {
     BASE_RATE, FLEET_EXPANSIONS, LEDGER_MAX_ROWS, MAX_ACTIVE_CARS_LIMIT, MAX_PER_MODEL, MODELS,
@@ -91,6 +92,7 @@ export function createFleet(services: Pick<GameServices,
     const coins = player.coins - exp.price;
     db.transaction(() => {
       db.run('UPDATE players SET coins = ?, maxActiveCars = ? WHERE id = ?', coins, exp.next, player.id);
+      services.bumpEconomyIndexUp?.(player.id, exp.next, time);
       pushLedger(player.id, 'EXPAND_FLEET', -exp.price, 'active-' + exp.next, time);
       trimHistory('ledger', LEDGER_MAX_ROWS);
       pushFeed('EXPAND_FLEET', player.id, player.username, null, null,
@@ -150,6 +152,7 @@ export function createFleet(services: Pick<GameServices,
     db.transaction(() => {
       db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
       createCar(player.id, model.id, time);
+      services.bumpEconomyIndexUp?.(player.id, player.maxActiveCars || 2, time);
       pushLedger(player.id, 'BUY_CAR', -model.price, model.id, time);
       trimHistory('ledger', LEDGER_MAX_ROWS);
       pushFeed('BUY_CAR', player.id, player.username, null, null,

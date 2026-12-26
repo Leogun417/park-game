@@ -254,7 +254,7 @@ test('v10 已发分红不追溯，未发贡献和切换后同日贡献共享一�
   now += 24 * hour;
   restart();
   restart();
-  for (const [user, expected] of [[owner, 1500], [other, 950]]) {
+  for (const [user, expected] of [[owner, 140], [other, 88]]) {
     const { list } = await request('ledger', user.token);
     assert.deepEqual(list.filter(l => l.type === 'REPORT_REWARD').map(l => l.amount), [expected]);
   }

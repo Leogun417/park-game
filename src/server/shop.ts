@@ -87,11 +87,15 @@ export function createShop(services: Pick<GameServices,
     if (!cars.length) return BASE_INC8H_ANCHOR;
     const incList = cars.map(c => baseIncomeForPrice(modelOf(c).price)).sort((a, b) => b - a);
     const take = Math.min(incList.length, cap);
+    const maxInc = incList[0];
     const avg = incList.slice(0, take).reduce((s, v) => s + v, 0) / take;
-    return Math.max(BASE_INC8H_ANCHOR, Math.round(avg / 100) * 100);
+    // 偏重头部车型（60% 最高车 + 40% 前 cap 辆均值），封死「一神带三五菱」压低 E 基准的套利空间
+    const blended = 0.60 * maxInc + 0.40 * avg;
+    return Math.max(BASE_INC8H_ANCHOR, Math.round(blended / 100) * 100);
   }
 
   // 商店经济基准按北京时间每日 00:00 锁定当日值；跨日首次读取或重启初始化时重算并写库。
+  // 当日购入更高档新车或扩充车位时立即向上抬高（只升不降），防止卡 00:01 锁低价买车套利。
   function fleetEconomyIndex(playerId: string, maxActiveCars: number, time = Date.now()) {
     const day = localDayKey(time);
     const cached = db.get('SELECT economyIndex, economyIndexDay FROM players WHERE id = ?', playerId);
@@ -103,6 +107,20 @@ export function createShop(services: Pick<GameServices,
       db.run('UPDATE players SET economyIndex = ?, economyIndexDay = ? WHERE id = ?', value, day, playerId);
     }
     return value;
+  }
+
+  function bumpEconomyIndexUp(playerId: string, maxActiveCars: number, time = Date.now()) {
+    const day = localDayKey(time);
+    const next = computeEconomyIndex(playerId, maxActiveCars);
+    const cached = db.get<{ economyIndex: number; economyIndexDay: string }>(
+      'SELECT economyIndex, economyIndexDay FROM players WHERE id = ?', playerId
+    );
+    if (!cached) return next;
+    if (cached.economyIndexDay !== day || next > cached.economyIndex) {
+      db.run('UPDATE players SET economyIndex = ?, economyIndexDay = ? WHERE id = ?', next, day, playerId);
+      return next;
+    }
+    return cached.economyIndex;
   }
 
   function refreshAllEconomyIndexes(time = Date.now(), force = false) {
@@ -139,8 +157,8 @@ export function createShop(services: Pick<GameServices,
       "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
       'report_coffee:' + player.id, time
     ));
-    const dayPeriodKey = 'd:' + localDayKey(time);
-    const weekPeriodKey = 'w:' + localWeekKey(time);
+    const dayPeriodKey = 'D:' + localDayKey(time);
+    const weekPeriodKey = 'W:' + localWeekKey(time);
     const purchaseRows = db.all<{ itemId: string; periodKey: string; c: number }>(
       `SELECT itemId, periodKey, coalesce(sum(qty), 0) AS c
        FROM shop_purchases
@@ -158,7 +176,8 @@ export function createShop(services: Pick<GameServices,
       const price = purchasable ? itemPriceForPlayer(item, eValue) : 0;
       return {
         pendingReturns: returns.filter(r => r.itemId === item.id).map(r => r.id),
-        ...item, purchasable, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice, nextPaidPrice: inv.nextPaidPrice ?? 0,
+        ...item, purchasable, price, qty: inv.qty, lastPaidPrice: inv.lastPaidPrice,
+        nextPaidPrice: Math.abs(Number(inv.nextPaidPrice ?? 0)),
         boughtInPeriod: bought, remainingLimit: purchasable ? Math.max(0, item.limit - bought) : 0
       };
     });
@@ -225,5 +244,5 @@ export function createShop(services: Pick<GameServices,
     return ok(res, result);
   }
 
-  return { itemPeriodKey, fleetEconomyIndex, itemPriceForPlayer, shopData, shop, shopBuy, shopClaim };
+  return { itemPeriodKey, fleetEconomyIndex, bumpEconomyIndexUp, itemPriceForPlayer, shopData, shop, shopBuy, shopClaim };
 }

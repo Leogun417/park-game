@@ -3,7 +3,7 @@ import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import { isStinkActive, specialModsForCar } from '../shared/special-cars';
 import {
-  DRIFT_CHARM_MAX_AGE_MS, PARTY_GIFT_DAILY_RECV_LIMIT, PARTY_GIFT_MIN_COINS,
+  DRIFT_CHARM_MAX_AGE_MS, ESCORT_MIN_FINE_MULT, PARTY_GIFT_DAILY_RECV_LIMIT, PARTY_GIFT_MIN_COINS,
   PARTY_GIFT_MIN_PARK_MINUTES, PARTY_GIFT_RATE, REPORT_COFFEE_TTL_MS
 } from './rules';
 import type { CarRow, GameServices, PlayerRow, Request, Response, SlotRow } from './service-types';
@@ -49,16 +49,20 @@ export function createItemEffects(services: Pick<GameServices,
   }
 
   function maybeTriggerEscort(carOwnerId: string, time: number): boolean {
-    const owner = db.get<{ id: string; escortCooldownUntil: number }>(
-      'SELECT id, escortCooldownUntil FROM players WHERE id = ?', carOwnerId
+    const owner = db.get<{ id: string; maxActiveCars: number; escortCooldownUntil: number }>(
+      'SELECT id, maxActiveCars, escortCooldownUntil FROM players WHERE id = ?', carOwnerId
     );
     if (!owner || (owner.escortCooldownUntil || 0) > time) return false;
-    const stats = db.get<{ total: number; distinctReporters: number }>(
-      `SELECT count(*) AS total, count(DISTINCT reporterId) AS distinctReporters
+    const stats = db.get<{ total: number; distinctReporters: number; totalFine: number }>(
+      `SELECT count(*) AS total, count(DISTINCT reporterId) AS distinctReporters, coalesce(sum(actualFine), 0) AS totalFine
        FROM reports WHERE carOwnerId = ? AND createdAt > ? AND actualFine > 0`,
       carOwnerId, time - ESCORT_WINDOW_MS
     );
     if (!stats || stats.total < ESCORT_MIN_REPORTS || stats.distinctReporters < ESCORT_MIN_DISTINCT_REPORTERS) {
+      return false;
+    }
+    const ownerE = fleetEconomyIndex(carOwnerId, owner.maxActiveCars || 2);
+    if (stats.totalFine < Math.round(ownerE * ESCORT_MIN_FINE_MULT)) {
       return false;
     }
     db.run(
@@ -346,13 +350,16 @@ export function createItemEffects(services: Pick<GameServices,
       const stage = reportQuote(0, parkedMs, { style: modelOf(car).style, isPrime, mods: carMods }).stage;
       if (b.reportStage !== stage) return fail(res, 409, '随手拍阶段已变化，请重新确认报价');
       const result = db.transaction(() => {
-        const paidRef = db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
+        const rawRef = db.get(`SELECT json_extract(bountyPrices, '$[0]') AS price FROM player_items
           WHERE playerId = ? AND itemId = 'bounty' AND qty > 0 AND json_array_length(bountyPrices) = qty`, player.id)?.price;
+        const paidRef = rawRef != null ? Math.abs(Number(rawRef)) : null;
+        // 负值表示副业免费掉落：线人费上限按 basis(paidRef) 算，但撞暗盾慰问金实付保底为 0
+        const actualPaidPrice = rawRef != null && Number(rawRef) > 0 ? Number(rawRef) : 0;
         if (paidRef == null || paidRef !== b.bountyPrice) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
         const consume = db.run(`UPDATE player_items SET qty = qty - 1, bountyPrices = json_remove(bountyPrices, '$[0]')
           WHERE playerId = ? AND itemId = 'bounty' AND qty > 0`, player.id);
         if (Number(consume.changes) !== 1) throw Object.assign(new Error('随手拍库存已变化，请刷新'), { status: 409 });
-        const shieldRes = triggerShieldEscape(slot, car, player, time, 'report', paidRef);
+        const shieldRes = triggerShieldEscape(slot, car, player, time, 'report', actualPaidPrice);
         if (shieldRes) return { shielded: true as const, ...shieldRes };
         const income = settleToWallet(car, time);
         const { bountyFine: amount, insured, report: { isBigFish }, bounty } = enforcementQuote({

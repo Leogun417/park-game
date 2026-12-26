@@ -7,6 +7,10 @@ export const CAP_MINUTES = 480;
 export const OVERTIME_CAP_MINUTES = 720;
 export const SAFE_PARK_MINUTES = 10;
 export const SAFE_PARK_BALANCED_MINUTES = 20;
+// 短停冷启动爬坡：前 30 分钟（覆盖各车型落位保护期）按 40% 速率计息，30–90 分钟线性回正至 100%，满 90 分钟后与原曲线完全一致。
+export const WARMUP_FLAT_MINUTES = 30;
+export const WARMUP_END_MINUTES = 90;
+export const WARMUP_MIN_PCT = 40;
 export const PRIME_SLOT_INDEX = 0;
 export const PRIME_SLOT_MULTIPLIER = 1.15;
 export const HOTSPOT_MULTIPLIER = 1.25;
@@ -89,7 +93,14 @@ export function parkingIncomeAt(inc8h: number, boostBps: number, minutes: number
   // 用整数百分数计算，防止临界整数下浮一枚金币。
   const linear = Math.round(incomeCurveForStyle(style).linear * 100);
   const numerator = elapsed * (linear * CAP_MINUTES + (100 - linear) * elapsed);
-  const earned = Math.floor(inc8h * numerator / (100 * CAP_MINUTES * CAP_MINUTES));
+  const warmupPct = elapsed >= WARMUP_END_MINUTES
+    ? 100
+    : elapsed <= WARMUP_FLAT_MINUTES
+      ? WARMUP_MIN_PCT
+      : WARMUP_MIN_PCT + Math.round((100 - WARMUP_MIN_PCT) * (elapsed - WARMUP_FLAT_MINUTES) / (WARMUP_END_MINUTES - WARMUP_FLAT_MINUTES));
+  const earned = warmupPct === 100
+    ? Math.floor(inc8h * numerator / (100 * CAP_MINUTES * CAP_MINUTES))
+    : Math.floor(inc8h * numerator * warmupPct / (10000 * CAP_MINUTES * CAP_MINUTES));
   return Math.floor(earned * boostBps / BOOST_BPS);
 }
 
@@ -378,9 +389,13 @@ export function enforcementQuote(params: EnforcementParams) {
   function bountyQuote(price: number) {
     const feeCap = quote.isBigFish ? price * 3 : Math.floor(price * 12 / 10);
     const feePercent = Math.round((quote.isBigFish ? BOUNTY_INFORMANT_RATE : BOUNTY_EARLY_RATE) * 100);
-    const informantFee = Math.min(feeCap, Math.floor(bountyFine * feePercent / 100));
-    const poolBasis = reportPoolBasis(bountyFine, informantFee);
-    const poolCredit = Math.round(poolBasis * Math.round(quote.creditMultiplier * denominator) / denominator);
+    const uncappedFee = Math.floor(bountyFine * feePercent / 100);
+    const informantFee = Math.min(feeCap, uncappedFee);
+    // 按未受 feeCap 压低的理论线人费计算入池基数，避免低 E 随手拍把被截留的线人费反向算作自己的分红贡献；
+    // 被 feeCap 截留的差额归入市政金库（BOUNTY_TAX），同时单次随手拍分红贡献以 12× 购价封顶。
+    const poolBasis = reportPoolBasis(bountyFine, uncappedFee);
+    const rawPoolCredit = Math.round(poolBasis * Math.round(quote.creditMultiplier * denominator) / denominator);
+    const poolCredit = price > 0 ? Math.min(rawPoolCredit, price * 12) : rawPoolCredit;
     return { paidPrice: price, feePercent, feeCap, informantFee, poolBasis, poolCredit, escortApplied, estimatedDividendDelta: 0 };
   }
   return {

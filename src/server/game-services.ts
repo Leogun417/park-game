@@ -73,7 +73,8 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   const fleet = createFleet({
     ...base, ...vehicles,
     getDispatchState: (playerId, time) => dispatchRef?.getDispatchState(playerId, time),
-    syncPublicLots: publicLots.syncPublicLots
+    syncPublicLots: publicLots.syncPublicLots,
+    bumpEconomyIndexUp: shop.bumpEconomyIndexUp
   });
   const events = createEvents({ ...base, ...fleet, ...shop });
   const dispatch = createDispatch({ ...base, ...vehicles, ...fleet, ...shop, activeEvent: events.activeEvent });

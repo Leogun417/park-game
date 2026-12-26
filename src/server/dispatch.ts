@@ -191,15 +191,16 @@ export function createDispatch(services: Pick<GameServices,
         note: `获赠「${item.name}」（背包已满自动折现 +${cash.toLocaleString('zh-CN')} 金币）`
       };
     }
-    // 免费掉落的护盾及不可购买限定道具记 lastPaidPrice = 0，避免触发退款/安慰金印钞。
-    const recordPrice = (item.id === 'shield' || item.purchasable === false) ? 0 : price;
+    // 免费掉落的护盾、随手拍及不可购买限定道具记 lastPaidPrice = 0，避免触发退款/安慰金印钞。
+    // 随手拍在 bountyPrices 中以负整数 -price 标记为免费掉落：线人费封顶仍按 |price| 计，但撞暗盾慰问金实付保底为 0。
+    const recordPrice = (item.id === 'shield' || item.id === 'bounty' || item.purchasable === false) ? 0 : price;
     db.run(`INSERT INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, ?, 1, ?)
       ON CONFLICT(playerId, itemId) DO UPDATE SET qty = qty + 1,
         lastPaidPrice = CASE WHEN qty = 0 THEN excluded.lastPaidPrice ELSE lastPaidPrice END`,
       playerId, item.id, recordPrice);
     if (item.id === 'bounty') {
       db.run(`UPDATE player_items SET bountyPrices = json_insert(bountyPrices, '$[#]', CAST(? AS INTEGER))
-        WHERE playerId = ? AND itemId = 'bounty'`, price, playerId);
+        WHERE playerId = ? AND itemId = 'bounty'`, -price, playerId);
     }
     return {
       grantedItem: item,

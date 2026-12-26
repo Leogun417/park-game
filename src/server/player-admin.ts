@@ -183,10 +183,11 @@ export function createPlayerAdmin(services: Pick<GameServices,
             db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
             db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
             db.run('DELETE FROM wx_bind_codes WHERE playerId = ?', player.id);
-            db.run('DELETE FROM meta WHERE key = ? OR key = ? OR key = ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?',
+            db.run('DELETE FROM meta WHERE key = ? OR key = ? OR key = ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?',
               'releaseSeen:' + player.id, 'featuredSeen:' + player.id, 'wxPrefs:' + player.id,
               'eventGift:%:' + player.id, 'partyGiftRecv:' + player.id + ':%',
-              'xmasAirdrop:' + player.id + ':%', 'sp02Valet:' + player.id + ':%');
+              'xmasAirdrop:' + player.id + ':%', 'sp02Valet:' + player.id + ':%',
+              'activeDay:' + player.id + ':%');
             db.run('UPDATE feed SET actorId = NULL WHERE actorId = ?', player.id);
             db.run('UPDATE feed SET targetId = NULL WHERE targetId = ?', player.id);
             db.run('UPDATE invites SET usedBy = NULL WHERE usedBy = ?', player.id);
