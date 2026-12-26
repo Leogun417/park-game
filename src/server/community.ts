@@ -270,8 +270,8 @@ export function createCommunity(services: Pick<GameServices,
     const totalWeight = board.reduce((sum, row) => sum + weightOf(row), 0);
     const added = legacyOnly ? Math.floor(basis * 0.70) : poolCoins(basis) + direct;
     const released = totalWeight && !legacyOnly ? Math.min(opening, added) : 0;
-    // 保底补贴受当日入池 2 倍封顶（防极小额假举报套出 3000 保底）
-    const effectiveFloor = Math.min(REPORT_POOL_FLOOR, added * 2);
+    // 新口径保底补贴受当日入池 2 倍封顶（防极小额假举报套出 3000 保底）；纯旧日补发沿用原保底。
+    const effectiveFloor = legacyOnly ? REPORT_POOL_FLOOR : Math.min(REPORT_POOL_FLOOR, added * 2);
     const distributable = !totalWeight ? 0 : legacyOnly && countWeight
       ? REPORT_POOL_FLOOR : Math.max(effectiveFloor, added + released);
     const awards = board.map(({ legacyReports, ...row }) => {
