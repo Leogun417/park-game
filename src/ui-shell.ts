@@ -234,6 +234,8 @@ export function createUiShell(
       sourceEl.classList.add('sheet-mounted');
       body.replaceChildren(sourceEl);
       body.scrollTop = 0;
+      const innerScroll = sourceEl.querySelector<HTMLElement>('.sheet-scroll');
+      if (innerScroll) innerScroll.scrollTop = 0;
     }
     sheetSource = source;
     const sheet = $<HTMLDialogElement>('#sheet-box');

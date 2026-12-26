@@ -4548,7 +4548,7 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
 #sheet-body .lot-car-heading { justify-content: flex-end; margin-bottom: 6px; }
 #sheet-body .lot-car-heading h2 { display: none; }
 #sheet-body .lot-car-heading:has(.hidden) { display: none; }
-#sheet-body #home-cars { max-height: none; overflow: visible; }
+#sheet-body #home-cars { max-height: none; overflow: visible; overscroll-behavior: auto; }
 
 /* 面板内吸顶工具栏：与浅亚麻底色融合，磨砂半透明吸顶 */
 #sheet-body .shop-header,
@@ -4564,7 +4564,8 @@ main { max-width: none; margin: 0; padding: 20px 16px 60px; }
   border-bottom: 1px solid rgba(182, 158, 112, .22);
   box-shadow: none;
 }
-#sheet-body > .shop-header:first-child { margin-top: 0; }
+#sheet-body > .shop-header:first-child,
+#sheet-body > .sheet-mounted > .shop-header:first-child { margin-top: 0; }
 #sheet-body .shop-header { flex-direction: column; align-items: stretch; gap: 8px; }
 #sheet-body .shop-header .sub-tabs { margin-bottom: 0; }
 #sheet-body .shop-toolbar { margin-left: 0; justify-content: space-between; }
@@ -5877,24 +5878,37 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 
 /* ---------- 页签面板滚动收敛：页签栏固定不动，只有列表区滚动（流水/排行榜等） ---------- */
 /* 仅移动端面板生效；PC 端同名容器是普通页面内容，无此结构样式 */
-#sheet-body:has(> .sheet-fixed) {
+#sheet-body:has(> .sheet-fixed),
+#sheet-body:has(> .sheet-mounted > .sheet-fixed) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  padding-bottom: 0;
+}
+/* 带固定页签区的挂载面板改为真实 flex 列容器，避免移动端 WebView 下 display:contents 与嵌套 flex 滚动冲突 */
+#app #sheet-body > .sheet-mounted:has(> .sheet-fixed) {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
 }
 #sheet-body { overflow-x: hidden; }
-.sheet-fixed { flex: none; }
-.sheet-scroll {
+#sheet-body .sheet-fixed { flex: none; }
+#sheet-body .sheet-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   scrollbar-width: thin;
   scrollbar-color: #cdb98a transparent;
 }
-.sheet-scroll::-webkit-scrollbar { width: 6px; }
-.sheet-scroll::-webkit-scrollbar-thumb { background: rgba(205, 185, 138, .8); border-radius: 999px; }
-.sheet-scroll::-webkit-scrollbar-track { background: transparent; }
+#sheet-body .sheet-scroll::-webkit-scrollbar { width: 6px; }
+#sheet-body .sheet-scroll::-webkit-scrollbar-thumb { background: rgba(205, 185, 138, .8); border-radius: 999px; }
+#sheet-body .sheet-scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* ---------- 子页签单行等分：不换行、不横滑，放得下（排行榜 5 个页签等） ---------- */
 /* 仅限移动端面板；PC 同名容器为普通页面内容不受影响 */
@@ -5917,7 +5931,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
    面板标题已由 sheet-head 承担，卡片内的同名标题在弹层里不重复显示；
    侧栏给 #home-feed 的 320px 限高（内滚）在弹层里取消——面板整体滚动，列表恢复满高 */
 #sheet-body .feed-card-title { display: none; }
-#sheet-body #home-feed { max-height: none; overflow-y: visible; }
+#sheet-body #home-feed { max-height: none; overflow-y: visible; overscroll-behavior: auto; }
 .feed-item {
   display: flex;
   gap: 10px;
@@ -5960,7 +5974,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 .msg-list { display: flex; flex-direction: column; gap: 8px; }
 /* 移动端「留言与来访」弹窗面板取消侧栏 320px 限高，由 #sheet-body 整体满高滚动 */
 #sheet-body #home-messages,
-#sheet-body #home-history { max-height: none; overflow-y: visible; }
+#sheet-body #home-history { max-height: none; overflow-y: visible; overscroll-behavior: auto; }
 .msg-item {
   display: flex;
   gap: 10px;

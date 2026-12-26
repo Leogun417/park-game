@@ -11,7 +11,7 @@ type RenderPlayer = (playerId: string, username: string) => string;
 
 const LEDGER_NAME: Record<string, string> = {
   REPORT_FAILURE: '举报失败罚款', REPORT_COMPENSATION: '举报失败补偿',
-  VALET_FEE: '预约代驾费', PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '举报罚金', REPORT_REWARD: '举报榜奖励',
+  VALET_FEE: '预约代驾费', PARK_INCOME: '停车收益', TICKET_FINE: '贴条罚金', REPORT_FINE: '被举报罚金', REPORT_REWARD: '举报赏金/分红',
   BUY_CAR: '买车', SELL_CAR: '二手卖车', ADMIN_ADJUST: '管理员调整', MIGRATION_REFUND: '版本升级原价退车',
   EXPAND_FLEET: '解锁出车名额', BUY_ITEM: '购买道具', ITEM_REFUND: '道具安抚金', BOUNTY_REWARD: '悬赏线人费',
   CONE_UNLOCK: '拆除反光锥', POKEDEX_REWARD: '图鉴阶段奖励', DISPATCH_REWARD: '副业派遣酬劳',
@@ -93,7 +93,10 @@ export function ledgerCustomWindowMs(startDay: string, endDay: string): { start:
   return { start, end: end + 86400000 };
 }
 
-function statName(type: string): string {
+function statName(type: string, amount?: number): string {
+  if (type === 'TICKET_FINE' && amount !== undefined) {
+    return amount > 0 ? '贴条收入' : '被贴条罚金';
+  }
   return LEDGER_NAME[type] || type;
 }
 
@@ -108,15 +111,16 @@ function renderLedgerSummary(summary: LedgerSummary, periodLabel: string): strin
   const netText = net > 0 ? '+' + fmt(net) : fmt(net);
   const breakRow = (stat: LedgerSummaryTypeStat) =>
     '<div class="ledger-break-row ' + (stat.total > 0 ? 'is-in' : 'is-out') + '">' +
-    '<span>' + statIcon(stat.type) + ' ' + esc(statName(stat.type)) + ' ×' + stat.count + '</span><b>' +
+    '<span>' + statIcon(stat.type) + ' ' + esc(statName(stat.type, stat.total)) + ' ×' + stat.count + '</span><b>' +
     (stat.total > 0 ? '+' : '') + fmt(stat.total) + '</b></div>';
   const breakCol = (label: string, stats: readonly LedgerSummaryTypeStat[]) =>
     '<div class="ledger-break-col"><small>' + label + '</small>' +
     (stats.length ? stats.map(breakRow).join('') : '<span class="ledger-break-empty">暂无</span>') +
     '</div>';
+  const scopeHint = periodLabel === '累计' ? '按当前留存流水统计' : '仅统计「' + periodLabel + '」内流水（北京时间）';
   return '<div class="ledger-summary">' +
     '<div class="ledger-summary-head"><b>📊 盈亏分析<span class="ledger-summary-scope"> · ' + esc(periodLabel) + '</span></b>' +
-    '<span class="hint">按该时段全部流水统计</span></div>' +
+    '<span class="hint">' + esc(scopeHint) + '</span></div>' +
     '<div class="ledger-summary-tiles">' +
     '<div class="ledger-tile is-in"><small>收入 ' + summary.incomeCount + ' 笔</small><b>+' + fmt(summary.incomeTotal) + '</b></div>' +
     '<div class="ledger-tile is-out"><small>支出 ' + summary.expenseCount + ' 笔</small><b>' + fmt(summary.expenseTotal) + '</b></div>' +
@@ -183,7 +187,7 @@ export function renderLedgerEntries(
     const source = ledgerSource(entry, renderPlayer);
     return '<div class="ledger-item ' + (positive ? 'is-in' : 'is-out') + '">' +
       '<span class="ledger-icon" aria-hidden="true">' + (LEDGER_ICON[entry.type] || '🪙') + '</span>' +
-      '<div class="ledger-main"><b>' + esc(LEDGER_NAME[entry.type] || entry.type) + '</b>' +
+      '<div class="ledger-main"><b>' + esc(statName(entry.type, entry.amount)) + '</b>' +
       '<small>' + esc(formatTime(entry.createdAt)) + (source ? ' · ' + source : '') + '</small></div>' +
       '<span class="ledger-amount ' + (positive ? 'is-in' : 'is-out') + '">' +
       (positive ? '+' : '') + entry.amount.toLocaleString('zh-CN') + '</span></div>';
