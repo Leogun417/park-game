@@ -122,7 +122,7 @@ interface ParkingDependencies {
     { income: number; consolation: number; shieldActive: boolean; shieldExpiresAt: number } | null;
   getActiveCarEffect(carId: string, time: number): CarEffect;
   modelOf(car: CarRow): CarModel;
-  getTopRival(playerId: string): { id: string } | null;
+  getTopRival(playerId: string): { id: string; totalFine: number } | null;
   pushLedger(playerId: string, type: 'TICKET_FINE' | 'REPORT_FINE' | 'REPORT_REWARD' | 'REPORT_FAILURE' | 'REPORT_COMPENSATION' | 'SKILL_BONUS', amount: number, carId: string, time: number, counterparty?: string | null): void;
   recordMunicipalIncome(sourceType: 'TICKET_TAX' | 'REPORT_TAX' | 'BOUNTY_TAX' | 'REPORT_FAIL_PENALTY', amount: number, actorId: string | null, refId: string | null, time: number, note?: string): void;
   pushFeed(type: string, actorId: string, actorName: string, targetId: string | null, targetName: string | null, text: string, time: number): void;
@@ -500,6 +500,10 @@ export function createParkingActions({
       if (netMunicipalTax > 0) {
         recordMunicipalIncome('TICKET_TAX', netMunicipalTax, player.id, car.id, time, noiseActive ? '贴条市政税（含噪音税）' : '贴条市政税');
       }
+      // 须在写入本次贴条流水前判定头号宿敌：否则反手一贴直接销账后 getTopRival 将不再返回对方
+      const topRivalBefore = getTopRival(player.id);
+      const isRevenge = Boolean(topRivalBefore && topRivalBefore.id === car.playerId && amount >= limits.bigFineFeedThreshold);
+      const revengeSettled = Boolean(isRevenge && topRivalBefore && amount >= topRivalBefore.totalFine);
       if (amount > 0) {
         db.run('UPDATE players SET coins = coins - ? WHERE id = ?', amount, car.playerId);
         pushLedger(car.playerId, 'TICKET_FINE', -amount, car.id, time, player.username);
@@ -516,11 +520,9 @@ export function createParkingActions({
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
         trimHistory('messages', limits.messagesMaxRows);
       }
-      const topRival = getTopRival(player.id);
-      const isRevenge = Boolean(topRival && topRival.id === car.playerId && amount >= limits.bigFineFeedThreshold);
       if (isRevenge) {
         pushFeed('REVENGE_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
-          `⚔️ 君子报仇！${player.username} 反手给头号宿敌 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）！`, time);
+          `⚔️ 君子报仇！${player.username} 反手给头号宿敌 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）${revengeSettled ? '，仇恨已销账！' : '！'}`, time);
       } else if (amount >= limits.bigFineFeedThreshold) {
         pushFeed('BIG_TICKET', player.id, player.username, car.playerId, carOwner?.username || null,
           `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了大条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）`, time);

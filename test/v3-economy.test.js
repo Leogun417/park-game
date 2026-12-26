@@ -1164,4 +1164,60 @@ test('头号宿敌合并统计贴条与举报罚金，选出造成总损失最�
   assert.equal(meA.topRival.ticketCount, 0);
   assert.equal(meA.topRival.reportCount, 1);
   assert.equal(meA.topRival.totalFine, rp.fine);
+  assert.equal(meA.topRival.receivedFine, rp.fine);
+  assert.equal(meA.topRival.dealtFine, 0);
+});
+
+test('头号宿敌按双方损益差计算：复仇可扣减净仇恨直至销账并反超易位', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T10:00:00+08:00') });
+  const { request, players: [a, b, c], db } = await game(t, { fixedRoll: 0.0 });
+  const carA = (await request('cars', a.token)).cars[0];
+  const carB = (await request('cars', b.token)).cars[0];
+  const slots = (await request('slots', a.token)).slots;
+  const aSlot0 = slots.find(s => s.ownerId === a.player.id && s.index === 0);
+  const bSlot0 = slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const cSlot0 = slots.find(s => s.ownerId === c.player.id && s.index === 0);
+
+  // 1) B 贴了 A 一张 6h 大条，A 对 B 产生初始净仇恨
+  await request('park', a.token, { carId: carA.id, slotId: bSlot0.id });
+  t.mock.timers.tick(360 * 60000);
+  const tkBA = await request('ticket', b.token, { carId: carA.id, slotId: bSlot0.id });
+  assert.ok(tkBA.fine > 0);
+  let meA = await request('me', a.token);
+  assert.equal(meA.topRival.id, b.player.id);
+  assert.equal(meA.topRival.totalFine, tkBA.fine);
+  assert.equal(meA.topRival.receivedFine, tkBA.fine);
+  assert.equal(meA.topRival.dealtFine, 0);
+  assert.equal((await request('me', b.token)).topRival, null);
+
+  // 2) A 反手贴了 B 一张 1h 小条（罚金小于 tkBA.fine），A 对 B 的净仇恨应扣减
+  await request('park', b.token, { carId: carB.id, slotId: aSlot0.id });
+  t.mock.timers.tick(60 * 60000);
+  const tkAB1 = await request('ticket', a.token, { carId: carB.id, slotId: aSlot0.id });
+  assert.ok(tkAB1.fine > 0 && tkAB1.fine < tkBA.fine);
+  meA = await request('me', a.token);
+  assert.equal(meA.topRival.id, b.player.id);
+  assert.equal(meA.topRival.receivedFine, tkBA.fine);
+  assert.equal(meA.topRival.dealtFine, tkAB1.fine);
+  assert.equal(meA.topRival.revengeCount, 1);
+  assert.equal(meA.topRival.totalFine, tkBA.fine - tkAB1.fine);
+  // B 视角：B 净赚，不应把 A 算作宿敌
+  assert.equal((await request('me', b.token)).topRival, null);
+
+  // 3) A 再去 C 车场举报 B 的 6h 大肥鱼，使 A 给 B 造成的累计损失反超 tkBA.fine -> B 销账退出 A 的宿敌，A 成为 B 的头号宿敌
+  db.run('DELETE FROM lot_cooldowns');
+  await request('park', b.token, { carId: carB.id, slotId: cSlot0.id });
+  t.mock.timers.tick(360 * 60000);
+  const rpAB = await request('report', a.token, { carId: carB.id, slotId: cSlot0.id });
+  assert.ok(tkAB1.fine + rpAB.fine > tkBA.fine);
+
+  meA = await request('me', a.token);
+  assert.equal(meA.topRival, null, '复仇金额超过原损失后，仇恨完全销账');
+
+  const meB = await request('me', b.token);
+  assert.ok(meB.topRival, '反超后，对方视角中自己应成为对方头号宿敌');
+  assert.equal(meB.topRival.id, a.player.id);
+  assert.equal(meB.topRival.receivedFine, tkAB1.fine + rpAB.fine);
+  assert.equal(meB.topRival.dealtFine, tkBA.fine);
+  assert.equal(meB.topRival.totalFine, tkAB1.fine + rpAB.fine - tkBA.fine);
 });

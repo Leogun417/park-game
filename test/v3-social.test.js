@@ -151,6 +151,14 @@ test('宿敌统计与复仇专属全服播报', async t => {
   assert.ok(revFeed);
   assert.ok(revFeed.text.includes('君子报仇'));
   assert.ok(revFeed.text.includes(b.player.username));
+  assert.ok(revFeed.text.includes('仇恨已销账'));
+
+  // 8h 复仇罚金大于先前 6h 损失，A 对 B 仇恨已销账，且 B 的头号宿敌反转为 A
+  const meAAfter = await request('me', a.token);
+  assert.equal(meAAfter.topRival, null);
+  const meBAfter = await request('me', b.token);
+  assert.equal(meBAfter.topRival.id, a.player.id);
+  assert.equal(meBAfter.topRival.totalFine, revengeTick.fine - firstTick.fine);
 });
 
 test('小额贴条/举报只进微信提醒，不进公开动态', async t => {

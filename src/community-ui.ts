@@ -78,8 +78,12 @@ export function createCommunityUi({
           : rc > 0
             ? '举报你 ' + rc + ' 次'
             : '贴你 ' + (tc || state.topRival.count) + ' 次';
-        strips.push('<div class="status-strip"><span>⚔️ 头号宿敌：<b>' + esc(state.topRival.username) + '</b>（' + detail + ' / -' +
-          state.topRival.totalFine.toLocaleString('zh-CN') + '）</span>' +
+        const dealt = state.topRival.dealtFine || 0;
+        const fineSummary = dealt > 0
+          ? '净仇恨 -' + state.topRival.totalFine.toLocaleString('zh-CN') + ' · 已还击 ' + dealt.toLocaleString('zh-CN')
+          : '净仇恨 -' + state.topRival.totalFine.toLocaleString('zh-CN');
+        strips.push('<div class="status-strip"><span>⚔️ 头号宿敌：<b>' + esc(state.topRival.username) + '</b>（' + detail + ' / ' +
+          fineSummary + '）</span>' +
           '<button type="button" class="nick-link" data-visit-player="' + esc(state.topRival.id) + '">去报仇 ↗</button></div>');
       }
       if (strips.length) {

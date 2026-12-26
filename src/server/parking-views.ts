@@ -113,26 +113,54 @@ export function createParkingViews(services: Pick<GameServices,
   }
 
   function getTopRival(playerId: string) {
-    const row = db.get<{ username: string; count: number; ticketCount: number; reportCount: number; totalFine: number }>(
-      `SELECT counterpartyNickname AS username,
-        count(*) AS count,
-        sum(CASE WHEN type = 'TICKET_FINE' THEN 1 ELSE 0 END) AS ticketCount,
-        sum(CASE WHEN type = 'REPORT_FINE' THEN 1 ELSE 0 END) AS reportCount,
-        sum(-amount) AS totalFine
-       FROM ledger
-       WHERE playerId = ? AND type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0 AND counterpartyNickname IS NOT NULL
-       GROUP BY counterpartyNickname
-       ORDER BY totalFine DESC, count DESC LIMIT 1`,
-      playerId
+    const self = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', playerId);
+    if (!self) return null;
+    const row = db.get<{
+      id: string; username: string; parkName: string;
+      count: number; ticketCount: number; reportCount: number;
+      receivedFine: number; dealtFine: number; revengeCount: number; netFine: number;
+    }>(
+      `WITH received AS (
+         SELECT counterpartyNickname AS username,
+           count(*) AS count,
+           sum(CASE WHEN type = 'TICKET_FINE' THEN 1 ELSE 0 END) AS ticketCount,
+           sum(CASE WHEN type = 'REPORT_FINE' THEN 1 ELSE 0 END) AS reportCount,
+           sum(-amount) AS receivedFine
+         FROM ledger
+         WHERE playerId = ? AND type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0 AND counterpartyNickname IS NOT NULL
+         GROUP BY counterpartyNickname
+       ),
+       dealt AS (
+         SELECT playerId AS targetId,
+           count(*) AS revengeCount,
+           sum(-amount) AS dealtFine
+         FROM ledger
+         WHERE counterpartyNickname = ? AND type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0
+         GROUP BY playerId
+       )
+       SELECT p.id, p.username, p.parkName,
+         r.count, r.ticketCount, r.reportCount,
+         r.receivedFine,
+         coalesce(d.dealtFine, 0) AS dealtFine,
+         coalesce(d.revengeCount, 0) AS revengeCount,
+         (r.receivedFine - coalesce(d.dealtFine, 0)) AS netFine
+       FROM received r
+       JOIN players p ON p.username = r.username AND p.status = 'active' AND p.id != ?
+       LEFT JOIN dealt d ON d.targetId = p.id
+       WHERE r.receivedFine - coalesce(d.dealtFine, 0) > 0
+       ORDER BY netFine DESC, r.receivedFine DESC, r.count DESC
+       LIMIT 1`,
+      playerId, self.username, playerId
     );
     if (!row) return null;
-    const rival = db.get("SELECT id, username, parkName FROM players WHERE username = ? AND status = 'active'", row.username);
-    if (!rival) return null;
     return {
-      id: rival.id, username: rival.username, parkName: rival.parkName || '',
-      displayParkName: displayParkName(rival.username, rival.parkName),
+      id: row.id, username: row.username, parkName: row.parkName || '',
+      displayParkName: displayParkName(row.username, row.parkName),
       count: row.count, ticketCount: row.ticketCount || 0, reportCount: row.reportCount || 0,
-      totalFine: row.totalFine
+      totalFine: row.netFine,
+      receivedFine: row.receivedFine,
+      dealtFine: row.dealtFine || 0,
+      revengeCount: row.revengeCount || 0
     };
   }
 

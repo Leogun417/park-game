@@ -271,7 +271,10 @@ export interface ApiResponses {
   '/api/admin/events/toggle': { eventId: string; enabled: boolean; disabled: string[] };
   '/api/me': {
     player: GamePlayer;
-    topRival: (ParkOwner & { count: number; ticketCount?: number; reportCount?: number; totalFine: number }) | null;
+    topRival: (ParkOwner & {
+      count: number; ticketCount?: number; reportCount?: number;
+      totalFine: number; receivedFine?: number; dealtFine?: number; revengeCount?: number;
+    }) | null;
     activeEvent?: ActiveEventPayload | null;
     friendlyLot?: { dayKey: string; eligibleCount: number; rewardCoins: number; claimed: boolean; claimable: boolean } | null;
   };

@@ -259,7 +259,10 @@ export interface GameServices {
   fleetEconomyIndex(playerId: string, cap: number): number;
   fleetLicenseAssetValue(cap: number): number;
   getToken(req: Request, url: URL): string;
-  getTopRival(playerId: string): (ParkingOwner & { count: number; ticketCount: number; reportCount: number; totalFine: number }) | null;
+  getTopRival(playerId: string): (ParkingOwner & {
+    count: number; ticketCount: number; reportCount: number;
+    totalFine: number; receivedFine: number; dealtFine: number; revengeCount: number;
+  }) | null;
   itemPriceForPlayer(item: ShopItem, value: number): number;
   localDayKey(time: number): string;
   localWeekKey(time: number): string;
