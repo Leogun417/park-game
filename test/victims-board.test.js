@@ -10,6 +10,11 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 
 async function game(t) {
+  if (!Date.now.mock) {
+    const origNow = Date.now;
+    const bjMin = ((Math.floor(origNow() / 60000) + 480) % 1440 + 1440) % 1440;
+    if (bjMin < 480) t.mock.method(Date, 'now', () => origNow() + 8 * 3600000);
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-victim-test-'));
   const entry = path.join(__dirname, '..', 'server.js');
   const serverRequire = createRequire(entry);

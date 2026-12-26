@@ -10,6 +10,11 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 
 async function game(t) {
+  if (!Date.now.mock) {
+    const origNow = Date.now;
+    const bjMin = ((Math.floor(origNow() / 60000) + 480) % 1440 + 1440) % 1440;
+    if (bjMin < 480) t.mock.method(Date, 'now', () => origNow() + 8 * 3600000);
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-v3-shop-'));
   const entry = path.join(__dirname, '..', 'server.js');
   const serverRequire = createRequire(entry);
@@ -605,4 +610,43 @@ test('商店基准每日零点锁定重算，发版首次启动强制重算一�
   now = Date.parse('2026-12-16T00:01:00+08:00');
   const day2 = (await request('shop', a.token)).economyIndex;
   assert.equal(day2, day1Before);
+});
+
+test('夜间（00:00–08:00）暂停使用随手拍加急单且不消耗库存，08:00 后恢复正常使用', async t => {
+  let now = Date.parse('2026-12-26T04:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, players: [a, b, c], db, adminToken } = await game(t);
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 50000 });
+  // 夜间仍可正常购买随手拍囤货
+  const buy = await request('shop/buy', c.token, { itemId: 'bounty' });
+  assert.ok(buy.price > 0);
+  const car = (await request('cars', a.token)).cars[0];
+  const slot = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  await request('park', a.token, { carId: car.id, slotId: slot.id });
+  const start = now - 6 * 3600000;
+  db.run('UPDATE cars SET parkedAt=?, lastSettleAt=? WHERE id=?', start, start, car.id);
+
+  // 夜间视图标记 nightBlocked = true，且接口返回 400 拒绝使用、不扣库存
+  const nightSlot = (await request('slots', c.token)).slots.find(s => s.id === slot.id);
+  assert.equal(nightSlot.car.ticketPenalty.bounty.nightBlocked, true);
+  const blocked = await request('items/use', c.token, {
+    itemId: 'bounty', targetId: slot.id, parkingId: nightSlot.car.parkingId,
+    reportStage: nightSlot.car.ticketPenalty.report.stage,
+    bountyPrice: nightSlot.car.ticketPenalty.bounty.paidPrice
+  }, 400);
+  assert.match(blocked.error, /夜间保护时段/);
+  assert.equal((await request('shop', c.token)).items.find(i => i.id === 'bounty').qty, 1);
+
+  // 跨过 08:00 进入白天：nightBlocked = false，随手拍正常生效
+  now = Date.parse('2026-12-26T08:00:00+08:00');
+  const daySlot = (await request('slots', c.token)).slots.find(s => s.id === slot.id);
+  assert.equal(daySlot.car.ticketPenalty.bounty.nightBlocked, false);
+  const used = await request('items/use', c.token, {
+    itemId: 'bounty', targetId: slot.id, parkingId: daySlot.car.parkingId,
+    reportStage: daySlot.car.ticketPenalty.report.stage,
+    bountyPrice: daySlot.car.ticketPenalty.bounty.paidPrice
+  });
+  assert.equal(used.shielded, false);
+  assert.ok(used.informantFee > 0);
+  assert.equal((await request('shop', c.token)).items.find(i => i.id === 'bounty').qty, 0);
 });

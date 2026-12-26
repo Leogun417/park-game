@@ -320,6 +320,9 @@ export function createItemEffects(services: Pick<GameServices,
     }
 
     if (itemId === 'bounty') {
+      if (nightReportProfile(time).isNight) {
+        return fail(res, 400, '🌙 夜间保护时段（00:00–08:00）暂停使用随手拍加急单，请 08:00 后再试');
+      }
       const slot = db.get(
         `SELECT s.* FROM slots s JOIN players p ON p.id = s.playerId
          WHERE s.id = ? AND p.status IN ('active', ?, ?)`,

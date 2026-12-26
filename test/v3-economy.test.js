@@ -998,18 +998,28 @@ test('夜班早报成功率受夜间二次曲线压低，暗盾不改变公开�
   assert.equal((await request('slots', c.token)).reportCooldownUntil, 0);
 });
 
-test('夜班随手拍绕过甩尾免疫和举报冷却，按夜间报价实扣', async t => {
-  // 18:00 停入 + 8h = 次日 02:00（夜间 u = -0.5, u2 = 0.25, rewardMultiplier = 0.625）
-  const { request, car, target, players: [,, c], adminToken } = await parkedAggressiveCar(t, '18:00', 0.95);
+test('夜间随手拍被拒不扣库存，08:00 进入白天后可绕过甩尾免疫和举报冷却实扣', async t => {
+  // 23:30 停入 + 8h = 次日 07:30（夜间 u = 0.875, u2 = 0.765625, rewardMultiplier = 0.779688）
+  const { request, car, target, players: [,, c], adminToken } = await parkedAggressiveCar(t, '23:30', 0.95);
   await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 100000 });
   await request('shop/buy', c.token, { itemId: 'bounty' });
   t.mock.timers.tick(480 * 60000);
   assert.ok((await request('report', c.token, target)).drifted);
-  const penalty = (await car()).ticketPenalty;
-  assert.equal(penalty.report.nightMultiplier, 0.625);
-  assert.equal(penalty.report.reportable, false);
+  const nightPenalty = (await car()).ticketPenalty;
+  assert.equal(nightPenalty.report.isNight, true);
+  assert.equal(nightPenalty.report.reportable, false);
+  assert.equal(nightPenalty.bounty.nightBlocked, true);
+  await request('items/use', c.token, { itemId: 'bounty', targetId: target.slotId }, 400);
+  assert.ok(await car());
+
+  // 推进 30 分钟到 08:00（白天），此时仍处于 60 分钟甩尾免疫期，随手拍可绕过甩尾免疫直接实扣
+  t.mock.timers.tick(30 * 60000);
+  const dayPenalty = (await car()).ticketPenalty;
+  assert.equal(dayPenalty.report.isNight, false);
+  assert.equal(dayPenalty.report.reportable, false);
+  assert.equal(dayPenalty.bounty.nightBlocked, false);
   const result = await request('items/use', c.token, { itemId: 'bounty', targetId: target.slotId });
-  assert.equal(result.fine, penalty.bountyFine);
+  assert.equal(result.fine, dayPenalty.bountyFine);
   assert.equal(await car(), null);
 });
 

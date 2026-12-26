@@ -396,7 +396,7 @@ export function enforcementQuote(params: EnforcementParams) {
     const poolBasis = reportPoolBasis(bountyFine, uncappedFee);
     const rawPoolCredit = Math.round(poolBasis * Math.round(quote.creditMultiplier * denominator) / denominator);
     const poolCredit = price > 0 ? Math.min(rawPoolCredit, price * 12) : rawPoolCredit;
-    return { paidPrice: price, feePercent, feeCap, informantFee, poolBasis, poolCredit, escortApplied, estimatedDividendDelta: 0 };
+    return { paidPrice: price, feePercent, feeCap, informantFee, poolBasis, poolCredit, escortApplied, nightBlocked: night.isNight, estimatedDividendDelta: 0 };
   }
   return {
     ...penalty, insured, report,

@@ -363,9 +363,16 @@ test('夜间（00:00–08:00）二次函数曲线：成功率开口向上 ≤75%
 
   const aggNight4 = economy.enforcementQuote({
     ...aggressive, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
-    reporterIndex: 100000, nightProfile: p4
-  }).report;
-  assert.equal(aggNight4.driftRate, 0.25);
-  assert.ok(Math.abs(aggNight4.successRate - 0.75 * 0.40) < 1e-9);
-  assert.ok(Math.abs(aggNight4.successRate + aggNight4.failureRate + aggNight4.driftRate - 1) < 1e-9);
+    reporterIndex: 100000, nightProfile: p4, bountyPrice: 2000
+  });
+  assert.equal(aggNight4.report.driftRate, 0.25);
+  assert.ok(Math.abs(aggNight4.report.successRate - 0.75 * 0.40) < 1e-9);
+  assert.ok(Math.abs(aggNight4.report.successRate + aggNight4.report.failureRate + aggNight4.report.driftRate - 1) < 1e-9);
+  assert.equal(aggNight4.bounty.nightBlocked, true);
+
+  const aggDay = economy.enforcementQuote({
+    ...aggressive, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: economy.nightReportProfile(atHour(12)), bountyPrice: 2000
+  });
+  assert.equal(aggDay.bounty.nightBlocked, false);
 });

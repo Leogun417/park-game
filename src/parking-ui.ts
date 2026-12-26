@@ -936,7 +936,7 @@ export function createParkingUi({
             '一次停放最多只扣掉这一趟的收入，不会动到你之前的存款；违停险还能把这笔罚单再打 4 折。</p>' +
           '<p><b>什么时候轮到你被举报</b>：这辆 <b>' + minHStr + ' 小时</b> 起可被举报、<b>' + fullHStr + ' 小时</b> 成大肥鱼。' +
             '早举报成功率 <b>40%→80%</b>（激进车再打 8 折），罚金只按 <b>45%→100%</b> 折算；成大肥鱼后白天必成、赏金 <b>35%→45%</b>。<br>' +
-            '报价随昼夜变化：<b>23:00–07:30</b> 路人罚金最低只有白天的 <b>75%</b>，车位主贴条不受影响。' +
+            '报价随昼夜变化：<b>00:00–08:00</b> 夜间路人举报成功率（<b>75%→40%</b>）与收益（<b>85%→55%</b>）下降、失败罚款升高（<b>115%→175%</b>），随手拍加急单暂停使用，车位主贴条不受影响。' +
             (car.model.style === 'A' ? '<br>成鱼后每次停放还有 <b>25%</b> 概率甩尾（仅白天）让举报人扑空。' : '') + '</p>';
       } else {
         formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
@@ -984,6 +984,9 @@ export function createParkingUi({
     const { bounty, report, insured, bountyFine } = penalty;
     if (!bounty) return '';
     const money = (n: number) => n.toLocaleString('zh-CN');
+    if (bounty.nightBlocked) {
+      return '🌙 夜间保护时段（00:00–08:00）随手拍暂停受理，08:00 后恢复使用（本张购价 ' + money(bounty.paidPrice) + '）。';
+    }
     const net = bounty.informantFee - bounty.paidPrice;
     return '📸 随手拍 ' + (report.isBigFish ? '（大肥鱼）' : '（早举报）') +
       '：必定成功，跳过冷却与甩尾。本张购价 ' + money(bounty.paidPrice) +
@@ -1016,7 +1019,9 @@ export function createParkingUi({
           const stage = fresh.stage + ':' + fresh.reportable + ':' + blocked;
           const bountyText = $('#bounty-description');
           const price = slot.car.ticketPenalty?.bounty?.paidPrice;
-          if (reportText.dataset.stage !== stage || bountyText?.dataset.price !== price?.toString()) {
+          const nightBlocked = Boolean(slot.car.ticketPenalty?.bounty?.nightBlocked);
+          if (reportText.dataset.stage !== stage || bountyText?.dataset.price !== price?.toString() ||
+            (bountyText && bountyText.dataset.nightBlocked !== String(nightBlocked))) {
             openVehicleDetails(slot);
             toast('举报阶段、保护状态或库存已变化，请重新确认报价');
             return;
@@ -1192,9 +1197,12 @@ export function createParkingUi({
       const bounty = car.ticketPenalty?.bounty;
       const barParts: string[] = [];
       if (bounty && car.ticketPenalty) {
-        barParts.push('<div class="detail-item-bar"><span id="bounty-description" data-price="' + bounty.paidPrice + '">' +
+        const nightBlocked = Boolean(bounty.nightBlocked);
+        barParts.push('<div class="detail-item-bar"><span id="bounty-description" data-price="' + bounty.paidPrice +
+          '" data-night-blocked="' + String(nightBlocked) + '">' +
           bountyDescription(car.ticketPenalty) + '</span>' +
-          '<button type="button" class="btn primary" id="use-bounty-btn">确认消耗一张随手拍</button></div>');
+          '<button type="button" class="btn primary" id="use-bounty-btn"' + (nightBlocked ? ' disabled' : '') + '>' +
+          (nightBlocked ? '夜间暂停（08:00 恢复）' : '确认消耗一张随手拍') + '</button></div>');
       }
       if (coffeeActive && !quote.isBigFish && quote.reportable) {
         barParts.push('<div class="detail-item-bar"><span class="badge self">☕ 提神冰美式生效中</span><small>本次免费早举报成功率 +10%（上限 85%）</small></div>');

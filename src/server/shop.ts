@@ -30,7 +30,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
   {
     id: 'bounty', name: '随手拍加急单', icon: '📸', mult: 0.08, period: 'day', limit: 1, bagCap: 2,
     purchasable: true, category: 'offense',
-    summary: '**停满 3 小时**可用：**必定成功**，跳过冷却、隐匿与甩尾，按全额罚金结算。线人费为实扣的 **35%**（早举报，封顶 **1.2 倍**购价，不计分红）或 **50%**（大肥鱼，封顶 **3 倍**购价，计分红）；先买先用，逐张按购价结算。'
+    summary: '**停满 3 小时**可用（**夜间 00:00–08:00 暂停使用**）：**必定成功**，跳过冷却、隐匿与甩尾，按全额罚金结算。线人费为实扣的 **35%**（早举报，封顶 **1.2 倍**购价，不计分红）或 **50%**（大肥鱼，封顶 **3 倍**购价，计分红）；先买先用，逐张按购价结算。'
   },
   {
     id: 'report_coffee', name: '提神冰美式', icon: '☕', mult: 0.03, period: 'week', limit: 3, bagCap: 2,
