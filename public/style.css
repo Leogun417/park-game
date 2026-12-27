@@ -6816,8 +6816,195 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 }
 .vfx-gacha-icon { font-size: 46px; line-height: 1.1; margin: 10px 0 4px; }
 
+/* ---------------- 特殊车特效 & 车场级持续微特效 ---------------- */
+.bay-car.is-drifting-now { animation: spCarDriftShake 0.65s cubic-bezier(0.22, 1.2, 0.36, 1); }
+@keyframes spCarDriftShake {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(-10px, -4px) rotate(-9deg) scale(1.05); }
+  55% { transform: translate(12px, 3px) rotate(8deg) scale(1.03); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+
+/* sp03 广场舞大巴：轻微节拍弹跳 */
+.parking-bay[data-special-car="sp03"] .bay-car {
+  animation: spBusBounce 0.78s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+@keyframes spBusBounce {
+  0%, 100% { transform: scale(1, 1) translateY(0); }
+  45% { transform: scale(1.02, 0.975) translateY(1px); }
+  75% { transform: scale(0.99, 1.015) translateY(-1px); }
+}
+
+/* sp05 幽灵光学概念车：仅保留车身柔和光学隐身呼吸（无光圈、无常驻扫描条） */
+.parking-bay[data-special-car="sp05"] .bay-car {
+  animation: spStealthPhase 3.8s ease-in-out infinite;
+}
+@keyframes spStealthPhase {
+  0%, 100% { opacity: 0.94; }
+  50% { opacity: 0.56; }
+}
+
+/* 车场级持续环境微特效（z-index 置于地面之上、弹窗之下，肉眼清晰可见又不遮挡车位操作） */
+.parking-lot-env { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+.lot-env-stink-edge {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 65% 58%, rgba(163, 230, 53, 0.12), transparent 62%);
+  animation: lotEnvPulse 4.2s ease-in-out infinite;
+}
+@keyframes lotEnvPulse {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1; }
+}
+.lot-stink-wisp {
+  position: absolute; width: 64px; height: 64px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(163, 230, 53, 0.52) 0%, rgba(132, 204, 22, 0.22) 48%, transparent 74%);
+  filter: blur(5px);
+  animation: lotWispRise 4.8s ease-in-out infinite;
+}
+.lot-stink-wisp.w1 { left: 18%; bottom: 26%; }
+.lot-stink-wisp.w2 { left: 58%; bottom: 34%; animation-delay: 1.2s; width: 74px; height: 74px; }
+.lot-stink-wisp.w3 { right: 14%; bottom: 28%; animation-delay: 2.4s; }
+.lot-stink-wisp.w4 { left: 40%; bottom: 48%; animation-delay: 3.5s; width: 56px; height: 56px; }
+@keyframes lotWispRise {
+  0% { transform: translate3d(0, 16px, 0) scale(0.75); opacity: 0; }
+  25% { opacity: 0.85; }
+  78% { opacity: 0.55; }
+  100% { transform: translate3d(16px, -58px, 0) scale(1.28); opacity: 0; }
+}
+.lot-stink-fly {
+  position: absolute; font-style: normal; font-size: 13px; line-height: 1;
+  filter: drop-shadow(0 1px 4px rgba(163, 230, 53, 0.85));
+  animation: lotFlyOrbit 4.2s ease-in-out infinite;
+}
+.lot-stink-fly.f1 { left: 68%; top: 34%; }
+.lot-stink-fly.f2 { left: 74%; top: 52%; animation-delay: 1.3s; animation-duration: 3.6s; }
+.lot-stink-fly.f3 { left: 56%; top: 60%; animation-delay: 2.5s; animation-duration: 4.8s; }
+@keyframes lotFlyOrbit {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-8deg); opacity: 0.78; }
+  25% { transform: translate3d(20px, -12px, 0) rotate(12deg); opacity: 1; }
+  50% { transform: translate3d(8px, -24px, 0) rotate(-10deg); opacity: 0.85; }
+  75% { transform: translate3d(-16px, -8px, 0) rotate(14deg); opacity: 1; }
+}
+.lot-env-music-edge {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 68% 48%, rgba(236, 72, 153, 0.08), transparent 58%);
+  animation: lotEnvPulse 2.6s ease-in-out infinite;
+}
+.lot-music-note {
+  position: absolute; font-style: normal; font-size: 18px; font-weight: 900;
+  color: #f472b6; text-shadow: 0 2px 6px rgba(15, 23, 42, 0.75), 0 0 10px rgba(236, 72, 153, 0.75);
+  animation: lotWispRise 3.8s ease-out infinite;
+}
+.lot-music-note.n1 { left: 66%; top: 38%; }
+.lot-music-note.n2 { right: 16%; top: 46%; color: #38bdf8; text-shadow: 0 2px 6px rgba(15, 23, 42, 0.75), 0 0 10px rgba(56, 189, 248, 0.75); animation-delay: 1.0s; }
+.lot-music-note.n3 { left: 58%; top: 56%; color: #fde047; text-shadow: 0 2px 6px rgba(15, 23, 42, 0.75), 0 0 10px rgba(250, 204, 21, 0.75); animation-delay: 2.0s; }
+.lot-music-note.n4 { left: 76%; top: 30%; color: #c084fc; animation-delay: 2.9s; }
+.lot-wedding-petal {
+  position: absolute; font-style: normal; font-size: 15px; opacity: 0;
+  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.45));
+  animation: lotPetalFloat 5.6s ease-in-out infinite;
+}
+.lot-wedding-petal.p1 { left: 62%; top: 24%; }
+.lot-wedding-petal.p2 { right: 18%; top: 34%; animation-delay: 1.5s; }
+.lot-wedding-petal.p3 { left: 56%; top: 48%; animation-delay: 3.0s; font-size: 16px; }
+.lot-wedding-petal.p4 { left: 74%; top: 42%; animation-delay: 4.3s; }
+@keyframes lotPetalFloat {
+  0% { transform: translate3d(-10px, -14px, 0) rotate(0deg); opacity: 0; }
+  20% { opacity: 0.92; }
+  80% { opacity: 0.78; }
+  100% { transform: translate3d(20px, 42px, 0) rotate(95deg); opacity: 0; }
+}
+
+/* 技能触发瞬间爆发特效（浮层） */
+.vfx-special-burst {
+  position: fixed; z-index: 945; pointer-events: none; transform: translate(-50%, -50%);
+  display: flex; align-items: center; justify-content: center;
+}
+.vfx-sp-sprite {
+  width: 156px; max-width: 44vw; height: auto; object-fit: contain;
+  filter: drop-shadow(0 8px 20px rgba(15, 23, 42, 0.36));
+  animation: vfxSpPop 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.vfx-special-burst.spfx-drift .vfx-sp-sprite { animation: vfxSpDriftBurst 1.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.vfx-special-burst.spfx-armor .vfx-sp-sprite { filter: drop-shadow(0 0 22px rgba(250, 204, 21, 0.85)); }
+@keyframes vfxSpPop {
+  0% { transform: scale(0.32) translateY(16px); opacity: 0; }
+  24% { transform: scale(1.12) translateY(-10px); opacity: 1; }
+  76% { transform: scale(1.0) translateY(-18px); opacity: 0.96; }
+  100% { transform: scale(1.18) translateY(-34px); opacity: 0; }
+}
+@keyframes vfxSpDriftBurst {
+  0% { transform: translate(12px, 6px) scale(0.45) rotate(6deg); opacity: 0; }
+  22% { transform: translate(-4px, -4px) scale(1.1) rotate(-4deg); opacity: 1; }
+  76% { transform: translate(-18px, -10px) scale(1.04) rotate(-6deg); opacity: 0.9; }
+  100% { transform: translate(-34px, -16px) scale(1.14) rotate(-8deg); opacity: 0; }
+}
+.vfx-sp-badge {
+  position: absolute; bottom: -26px; white-space: nowrap;
+  padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; color: #fff;
+  background: linear-gradient(135deg, #0f172a, #334155);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.42);
+  animation: vfxSpBadge 1.3s ease-out forwards;
+}
+.spfx-armor .vfx-sp-badge { background: linear-gradient(135deg, #d97706, #f59e0b); }
+.spfx-music .vfx-sp-badge { background: linear-gradient(135deg, #db2777, #7c3aed); }
+.spfx-wedding .vfx-sp-badge { background: linear-gradient(135deg, #e11d48, #f97316); }
+.spfx-stealth .vfx-sp-badge { background: linear-gradient(135deg, #0284c7, #06b6d4); }
+.spfx-stink .vfx-sp-badge { background: linear-gradient(135deg, #4d7c0f, #65a30d); }
+.spfx-drift .vfx-sp-badge { background: linear-gradient(135deg, #0ea5e9, #2563eb); }
+@keyframes vfxSpBadge {
+  0% { transform: translateY(12px) scale(0.76); opacity: 0; }
+  20% { transform: translateY(0) scale(1.06); opacity: 1; }
+  78% { transform: translateY(-6px) scale(1); opacity: 1; }
+  100% { transform: translateY(-18px) scale(0.95); opacity: 0; }
+}
+.vfx-sound-ring {
+  position: absolute; width: 64px; height: 64px; border-radius: 50%;
+  border: 3px solid rgba(236, 72, 153, 0.85);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.7);
+  animation: vfxShieldRing 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.vfx-sound-ring.r2 { animation-delay: 0.18s; border-color: rgba(56, 189, 248, 0.85); }
+.vfx-candy-fly {
+  position: absolute; font-size: 22px;
+  animation: vfxCandyArc 1.15s cubic-bezier(0.18, 0.88, 0.32, 1) forwards;
+}
+.vfx-candy-fly.c1 { --dx: -78px; --dy: -54px; }
+.vfx-candy-fly.c2 { --dx: 82px; --dy: -48px; animation-delay: 0.08s; }
+.vfx-candy-fly.c3 { --dx: -54px; --dy: 58px; animation-delay: 0.12s; }
+.vfx-candy-fly.c4 { --dx: 64px; --dy: 52px; animation-delay: 0.16s; }
+@keyframes vfxCandyArc {
+  0% { transform: translate(0, 0) scale(0.4) rotate(0deg); opacity: 0; }
+  18% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.1) rotate(220deg); opacity: 0; }
+}
+.vfx-sp-holo-ring {
+  width: 96px; height: 96px; border-radius: 50%;
+  border: 2.5px dashed rgba(56, 189, 248, 0.92);
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.72), inset 0 0 18px rgba(14, 165, 233, 0.45);
+  animation: vfxHoloBurst 1.1s ease-out forwards;
+}
+.vfx-sp-holo-scan {
+  position: absolute; width: 112px; height: 3px; border-radius: 99px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #e0f2fe, #38bdf8, transparent);
+  box-shadow: 0 0 14px #38bdf8;
+  animation: vfxHoloScan 0.85s ease-in-out forwards;
+}
+@keyframes vfxHoloBurst {
+  0% { transform: scale(0.4) rotate(0deg); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: scale(1.7) rotate(120deg); opacity: 0; }
+}
+@keyframes vfxHoloScan {
+  0% { transform: translateY(-38px); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translateY(38px); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .vfx-sunburst, .vfx-confetti-box, .vfx-redpacket-rain { display: none !important; }
+  .vfx-sunburst, .vfx-confetti-box, .vfx-redpacket-rain, .bay-special-fx, .bay-stink-victim, .parking-lot-env { display: none !important; }
 }
 .card.is-special-car { border: 1px solid rgba(234, 179, 8, 0.45); background: linear-gradient(180deg, rgba(254, 249, 195, 0.22), transparent); }
 .special-card-title { flex-wrap: wrap; row-gap: 4px; }

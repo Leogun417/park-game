@@ -310,12 +310,86 @@ export function showCardReveal(opts: {
   setTimeout(close, opts.tier === 'prism' || opts.tier === 'special' ? 3000 : 2300);
 }
 
-// 方便本地预览调试：在控制台可直接触发任意特效查看效果
+// ---------------- 6. 特殊车技能触发特效 ----------------
+
+export type SpecialSkillVfxType = 'drift' | 'armor' | 'music' | 'wedding' | 'stealth' | 'stink';
+
+const SPECIAL_VFX_CONFIG: Record<SpecialSkillVfxType, { sprite?: string; badge: string; cls: string; duration: number }> = {
+  drift: { sprite: '/art/vfx/fx-drift.png', badge: '🌀 排水渠甩尾！', cls: 'spfx-drift', duration: 1350 },
+  armor: { sprite: '/art/vfx/fx-armor.png', badge: '🛡️ 武装押运！', cls: 'spfx-armor', duration: 1300 },
+  music: { sprite: '/art/vfx/fx-music.png', badge: '🔊 凤凰传奇噪音税！', cls: 'spfx-music', duration: 1400 },
+  wedding: { sprite: '/art/vfx/fx-wedding.png', badge: '🍬 喜糖撒满院！', cls: 'spfx-wedding', duration: 1450 },
+  stealth: { badge: '🛸 光学迷彩匿踪！', cls: 'spfx-stealth', duration: 1250 },
+  stink: { sprite: '/art/vfx/fx-stink.png', badge: '🗑️ 臭气熏天！', cls: 'spfx-stink', duration: 1400 }
+};
+
+export function playSpecialSkillFx(type: SpecialSkillVfxType, slotIndex?: number, customBadge?: string): void {
+  if (typeof document === 'undefined' || prefersReducedMotion()) return;
+  const cfg = SPECIAL_VFX_CONFIG[type];
+  if (!cfg) return;
+
+  let anchor: HTMLElement | null = null;
+  if (typeof slotIndex === 'number' && slotIndex >= 0) {
+    anchor = document.querySelector<HTMLElement>(`.parking-bay[data-slot-index="${slotIndex}"]`);
+  }
+  if (!anchor) anchor = document.querySelector<HTMLElement>('.parking-stage');
+  if (!anchor) return;
+
+  const rect = anchor.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  // 甩尾时让车位里的车辆同步侧滑震动一下
+  if (type === 'drift') {
+    const carEl = anchor.querySelector<HTMLElement>('.bay-car');
+    if (carEl) {
+      carEl.classList.remove('is-drifting-now');
+      void carEl.offsetWidth;
+      carEl.classList.add('is-drifting-now');
+      setTimeout(() => carEl.classList.remove('is-drifting-now'), 700);
+    }
+  }
+
+  const el = document.createElement('div');
+  el.className = `vfx-special-burst ${cfg.cls}`;
+  el.style.left = `${rect.left + rect.width / 2}px`;
+  el.style.top = `${rect.top + rect.height / 2}px`;
+
+  const spriteHtml = cfg.sprite
+    ? `<img class="vfx-sp-sprite" src="${esc(cfg.sprite)}" alt="">`
+    : '<span class="vfx-sp-holo-ring"></span><span class="vfx-sp-holo-scan"></span>';
+
+  const extras = type === 'wedding'
+    ? '<span class="vfx-candy-fly c1">🍬</span><span class="vfx-candy-fly c2">🍬</span><span class="vfx-candy-fly c3">🌸</span><span class="vfx-candy-fly c4">🍬</span>'
+    : type === 'music'
+      ? '<span class="vfx-sound-ring r1"></span><span class="vfx-sound-ring r2"></span>'
+      : '';
+
+  el.innerHTML = spriteHtml + extras + `<span class="vfx-sp-badge">${esc(customBadge || cfg.badge)}</span>`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), cfg.duration);
+}
+
+// 车辆进场停稳时与特殊车技能特效联动（不常驻糊车，只在停稳瞬间或技能触发时帅气亮相）
+const MODEL_TO_VFX: Readonly<Record<string, { type: SpecialSkillVfxType; arriveBadge: string }>> = {
+  sp01: { type: 'drift', arriveBadge: '🌀 漂移入库！' },
+  sp02: { type: 'armor', arriveBadge: '🛡️ 30m 武装免贴护航！' },
+  sp03: { type: 'music', arriveBadge: '🔊 广场舞音响就位！' },
+  sp04: { type: 'wedding', arriveBadge: '🍬 林肯婚车到场！' },
+  sp05: { type: 'stealth', arriveBadge: '🛸 光学迷彩启动！' },
+  sp06: { type: 'stink', arriveBadge: '🗑️ 垃圾车进场预热！' }
+};
+
 if (typeof window !== 'undefined') {
+  window.addEventListener('park:special-arrived', (ev: Event) => {
+    const detail = (ev as CustomEvent<{ modelId?: string; slotIndex?: number }>).detail;
+    const mapped = detail?.modelId ? MODEL_TO_VFX[detail.modelId] : undefined;
+    if (mapped) playSpecialSkillFx(mapped.type, detail.slotIndex, mapped.arriveBadge);
+  });
   (window as unknown as Record<string, unknown>).__parkVfx = {
     playShieldBurst,
     playFireworksAndRedPackets,
     showCarReveal,
-    showCardReveal
+    showCardReveal,
+    playSpecialSkill: playSpecialSkillFx
   };
 }

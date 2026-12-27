@@ -1,6 +1,6 @@
 import { VALET_HOURS, VALET_LIMIT, VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetClock, valetTime, valetFee, type ValetMode } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
-import { playShieldBurst } from './vfx.js';
+import { playShieldBurst, playSpecialSkillFx } from './vfx.js';
 import { fmtCooldownSec, isMobileUi, lotCooldownLeft } from './ui-dom.js';
 import { sortOwnedCars, tempCarBadge, type CarModel } from './garage.js';
 import { dispatchMissionById } from './shared/dispatch.js';
@@ -1324,12 +1324,14 @@ export function createParkingUi({
         const d = await api('/api/report', { method: 'POST', body: { reportStage: car.ticketPenalty?.report.stage, parkingId, slotId: slot.id, carId: car.id, useWaiver } });
         if (d.drifted) {
           closeModal();
+          playSpecialSkillFx('drift', slot.index, d.driftCharmTriggered ? '🛞 神龙摆尾逃脱！' : undefined);
           toast(d.driftCharmTriggered
             ? '🛞 对方触发「排水渠甩尾符」神龙摆尾逃脱！本次无收支，你冷却 15 分钟，对方免疫免费举报 30 分钟。'
             : '对方甩尾，本次无收支，免费举报冷却 15 分钟，车辆免疫免费举报 60 分钟。');
           scheduleRefresh();
         } else if (d.failed) {
           closeModal();
+          if (car.model.id === 'sp05') playSpecialSkillFx('stealth', slot.index);
           toast(d.message || '举报失败（冷却 25 分钟）', true);
           scheduleRefresh();
         } else if (d.shielded) {
@@ -1354,6 +1356,9 @@ export function createParkingUi({
         try {
           const d = await api('/api/unpark', { method: 'POST', body: { parkingId, carId: car.id, slotId: slot.id } });
           const currentMe = view().me;
+          if (car.model.id === 'sp02' && car.parkedAt && Date.now() - car.parkedAt >= 360 * MINUTE_MS) {
+            playSpecialSkillFx('armor', slot.index, '🛡️ 武装押运 +15%！');
+          }
           if (d.income > 0 && currentMe) {
             currentMe.coins += d.income;
             updateHeader();
@@ -1380,6 +1385,8 @@ export function createParkingUi({
             toast('对方亮出【你知道我爸是谁吗】免疫贴条并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不扣今日贴条次数）');
             scheduleRefresh();
           } else {
+            if (car.model.id === 'sp03') playSpecialSkillFx('music', slot.index);
+            else if (car.model.id === 'sp04') playSpecialSkillFx('wedding', slot.index);
             const relocateTip = d.nightRelocated && d.relocateHostName
               ? ' · 🌙 对方触发夜间免费代驾，已挪至 ' + d.relocateHostName + ' 的 ' + ((d.relocateSlotIndex ?? 0) + 1) + ' 号位续停'
               : '';

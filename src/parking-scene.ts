@@ -1,7 +1,9 @@
 import { CAP_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, reportThresholds, safeParkMinutes, slotMultiplier } from './shared/economy.js';
+import { isNoiseTaxActive, isSpecialModelId, isStinkActive } from './shared/special-cars.js';
 import { fmtCooldownSec, formatTempRemaining, isMobileUi } from './ui-dom.js';
 
 export interface VehicleModel {
+  id?: string;
   name: string;
   image: string;
   showcaseImage?: string;
@@ -248,8 +250,10 @@ export class ParkingScene {
   private muted = false;
   private readonly stage: HTMLElement;
   private readonly background: HTMLImageElement;
+  private readonly lotEnv: HTMLElement;
   private readonly bays: HTMLElement;
   private readonly details: HTMLElement;
+  private appliedLotEnvKey = '';
   private readonly movements = new Map<string, { animation: Animation; sprite: HTMLElement; direction: 'in' | 'out' }>();
   private readonly played = new Set<string>();
 
@@ -257,6 +261,7 @@ export class ParkingScene {
     root.innerHTML = `
       <div class="parking-stage" aria-label="停车场地图">
         <img class="parking-background" alt="" loading="lazy" decoding="async">
+        <div class="parking-lot-env" aria-hidden="true"></div>
         <div class="parking-ground" aria-hidden="true">
           <span class="ground-p">P</span>
           <span class="ground-arrow">‹</span>
@@ -268,6 +273,7 @@ export class ParkingScene {
       <div class="parking-details"></div>`;
     this.stage = root.querySelector<HTMLElement>('.parking-stage')!;
     this.background = root.querySelector<HTMLImageElement>('.parking-background')!;
+    this.lotEnv = root.querySelector<HTMLElement>('.parking-lot-env')!;
     this.bays = root.querySelector<HTMLElement>('.parking-bays')!;
     this.details = root.querySelector<HTMLElement>('.parking-details')!;
     // 先判定方向再选初始背景：手机竖屏首屏直接加载竖版图，不走横版图的弯路
@@ -391,6 +397,40 @@ export class ParkingScene {
       return null;
     };
 
+    const stinkActiveInLot = slots.some(s =>
+      s.car && s.car.playerId !== s.ownerId && s.car.model.id === 'sp06' && isStinkActive(s.car.parkedAt || 0, now)
+    );
+    const noiseActiveInLot = slots.some(s =>
+      s.car && s.car.playerId !== s.ownerId && s.car.model.id === 'sp03' && isNoiseTaxActive(s.car.parkedAt || 0, now)
+    );
+    const weddingInLot = slots.some(s =>
+      s.car && s.car.playerId !== s.ownerId && s.car.model.id === 'sp04'
+    );
+    const lotEnvKey = `${stinkActiveInLot ? 'S' : ''}${noiseActiveInLot ? 'N' : ''}${weddingInLot ? 'W' : ''}`;
+    if (lotEnvKey !== this.appliedLotEnvKey) {
+      this.appliedLotEnvKey = lotEnvKey;
+      const parts: string[] = [];
+      if (stinkActiveInLot) {
+        parts.push(
+          '<div class="lot-env-stink-edge"></div>' +
+          '<i class="lot-stink-wisp w1"></i><i class="lot-stink-wisp w2"></i><i class="lot-stink-wisp w3"></i><i class="lot-stink-wisp w4"></i>' +
+          '<i class="lot-stink-fly f1">🪰</i><i class="lot-stink-fly f2">🪰</i><i class="lot-stink-fly f3">🪰</i>'
+        );
+      }
+      if (noiseActiveInLot) {
+        parts.push(
+          '<div class="lot-env-music-edge"></div>' +
+          '<i class="lot-music-note n1">♪</i><i class="lot-music-note n2">♫</i><i class="lot-music-note n3">♪</i><i class="lot-music-note n4">♫</i>'
+        );
+      }
+      if (weddingInLot) {
+        parts.push(
+          '<i class="lot-wedding-petal p1">🌸</i><i class="lot-wedding-petal p2">🌸</i><i class="lot-wedding-petal p3">🍬</i><i class="lot-wedding-petal p4">🌸</i>'
+        );
+      }
+      this.lotEnv.innerHTML = parts.join('');
+    }
+
     const occupied = slots.map(slot => {
       const [x, y] = this.layouts()[slot.index].bay;
       const car = slot.car;
@@ -407,6 +447,7 @@ export class ParkingScene {
         ? ('🏛️' + PUBLIC_SLOT_MULTIPLIER + '×')
         : isPrime ? (isHotspot ? '🔥👑' + slotMultiplier(true, true).toFixed(2) + '×' : '👑' + PRIME_SLOT_MULTIPLIER + '×') : '';
       const isCdVacant = !car && !isBlockCone && !isDraining && lotCooldownSec > 0;
+      const specialAttr = car && car.model.id && isSpecialModelId(car.model.id) ? ` data-special-car="${escapeMarkup(car.model.id)}"` : '';
       const title = isBlockCone && cone
         ? `施工锁定 · ${cone.message}`
         : car ? `${car.ownerNickname}的${car.model.name}`
@@ -416,7 +457,7 @@ export class ParkingScene {
                 : isPublic ? `公共车位(${PUBLIC_SLOT_MULTIPLIER}× · 无贴条 · 公开举报)`
                   : (isPrime ? '1号黄金旺位(' + PRIME_SLOT_MULTIPLIER + '×)' : '空车位');
       return `<button type="button" class="parking-bay ${car ? 'occupied' : (isBlockCone || isDraining) ? 'locked' : 'vacant'}${isCdVacant ? ' cooldown' : ''}${isPrime ? ' prime-bay' : ''}${isPublic ? ' public-bay' : ''}${slot.index === 2 ? ' lower-bay' : ''}"
-        style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}"
+        style="--bay-x:${x}%;--bay-y:${y}%" data-scene-slot="${escapeMarkup(slot.id)}" data-slot-index="${slot.index}"${specialAttr}
         aria-label="${slot.index + 1}号位 · ${escapeMarkup(title)}">
         <span class="parking-bay-number">${isPublic ? '🏛️' : isPrime ? '👑' : ''}${number}</span>
         ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !isBlockCone ? `<span class="bay-status ${isPublic ? 'is-public' : 'is-prime'}" aria-hidden="true">${primeLabel}</span>` : '')}
@@ -522,15 +563,28 @@ export class ParkingScene {
     const animation = sprite.animate(keyframes, { duration, easing: 'ease-in-out', fill: 'both' });
     this.movements.set(event.slotId, { animation, sprite, direction: event.direction });
     this.toggleParkedCar(event.slotId, true);
-    const clean = () => {
+    // 在车辆即将刹停入位的那一刻（结束前 180ms）同步触发技能特效，与刹车/甩尾动作无缝衔接
+    let arrivalTimer: ReturnType<typeof setTimeout> | undefined;
+    if (event.direction === 'in' && event.model.id && isSpecialModelId(event.model.id) && typeof window !== 'undefined') {
+      const modelId = event.model.id;
+      const slotIndex = event.slotIndex;
+      const fireDelay = Math.max(0, duration - 180);
+      arrivalTimer = setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('park:special-arrived', {
+          detail: { modelId, slotIndex }
+        }));
+      }, fireDelay);
+    }
+    const clean = (finished = false) => {
+      if (!finished && arrivalTimer !== undefined) clearTimeout(arrivalTimer);
       sprite.remove();
       if (this.movements.get(event.slotId)?.animation === animation) {
         this.movements.delete(event.slotId);
         this.toggleParkedCar(event.slotId, false);
       }
     };
-    animation.onfinish = clean;
-    animation.oncancel = clean;
+    animation.onfinish = () => clean(true);
+    animation.oncancel = () => clean(false);
   }
 
   // 动画音效：入库 = 倒车雷达滴滴，出库 = 引擎起步（浏览器需用户手势后才能出声，
