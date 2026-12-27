@@ -340,3 +340,72 @@ test('v10 升级后首笔停车、预约、贴条、免费举报和随手拍走�
   assert.deepEqual(list.filter(r => r.type === 'VALET_FEE').map(r => r.amount), [-1165]);
   assert.equal(list.filter(r => r.type === 'PARK_INCOME').at(0).amount, 14570);
 });
+
+test('夜间保护：00:00-08:00 被贴条或举报有概率免费代驾到其他玩家车场续停，白天不触发', async t => {
+  const crypto = require('node:crypto');
+  let now = Date.parse('2026-12-27T04:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(crypto, 'randomInt', (min, max) => min);
+  const { request, players, db } = await game(t);
+  const [owner, host] = players;
+  const otherPlayers = players.slice(2);
+  const otherIds = new Set(otherPlayers.map(p => p.player.id));
+  const otherNames = new Set(otherPlayers.map(p => p.player.username));
+
+  const getSlots = async () => (await request('slots', owner.token)).slots;
+  const hostSlot = (await getSlots()).find(s => s.ownerId === host.player.id && s.index === 0);
+  const { cars: [car] } = await request('cars', owner.token);
+
+  // 1) 凌晨 04:00（峰值 90%）：被贴条正常结算罚金与收益，同时免费代驾挪到另一位玩家车场续停
+  const p1 = await request('park', owner.token, { carId: car.id, slotId: hostSlot.id });
+  const beforeValetLeft = (await request('me', owner.token)).player.valetRemaining;
+  now += 90 * 60000; // 05:30 仍在夜间保护期内
+  const ticketRes = await request('ticket', host.token, { slotId: hostSlot.id, carId: car.id, parkingId: p1.parkingId });
+  assert.ok(ticketRes.fine > 0 && ticketRes.hostReward > 0 && ticketRes.income > 0, '原停放收益与贴条罚金应正常结算');
+  assert.equal(ticketRes.nightRelocated, true, '夜间应触发免费代驾续停');
+  assert.ok(otherNames.has(ticketRes.relocateHostName), '应优先挪至其他玩家车场');
+  assert.equal((await request('me', owner.token)).player.valetRemaining, beforeValetLeft, '夜间免费代驾不消耗每日代驾额度');
+  const { list: ledgerAfterTicket } = await request('ledger', owner.token);
+  assert.equal(ledgerAfterTicket.filter(r => r.type === 'VALET_FEE').length, 0, '夜间免费代驾不收代驾费');
+
+  const afterTicketCar = db.get('SELECT parkedSlotId, parkingId FROM cars WHERE id = ?', car.id);
+  assert.ok(afterTicketCar.parkedSlotId && afterTicketCar.parkedSlotId !== hostSlot.id, '车辆应已停入新车位');
+  const relocatedSlot = db.get('SELECT * FROM slots WHERE id = ?', afterTicketCar.parkedSlotId);
+  assert.ok(otherIds.has(relocatedSlot.playerId), '新车位应归属其他玩家');
+
+  const feedRows = db.all('SELECT text FROM feed ORDER BY createdAt DESC LIMIT 3');
+  assert.ok(feedRows.some(r => r.text.includes('触发夜间免费代驾')), '动态文案应注明夜间免费代驾续停');
+
+  // 2) 凌晨被路人举报成功（randomInt 返回 0，命中成功率与夜间免费代驾）：正常扣罚金并免费代驾到其他玩家车场
+  now = Date.parse('2026-12-27T04:00:00+08:00');
+  const parkedAt7hAgo = now - 7 * hour;
+  db.run('UPDATE players SET coins = 100000 WHERE id = ?', host.player.id);
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', parkedAt7hAgo, parkedAt7hAgo, car.id);
+  db.run('DELETE FROM lot_cooldowns');
+  const reportSlot = (await getSlots()).find(s => s.id === relocatedSlot.id);
+  const reportRes = await request('report', host.token, {
+    slotId: relocatedSlot.id,
+    carId: car.id,
+    parkingId: afterTicketCar.parkingId,
+    reportStage: reportSlot.car.ticketPenalty.report.stage
+  });
+  assert.equal(reportRes.failed, undefined);
+  assert.ok(reportRes.fine > 0 && reportRes.instantReward > 0, '举报罚金与现场赏金应正常结算');
+  assert.equal(reportRes.nightRelocated, true, '夜间被举报成功也应触发免费代驾');
+  const afterReportCar = db.get('SELECT parkedSlotId, parkingId FROM cars WHERE id = ?', car.id);
+  const afterReportSlot = db.get('SELECT * FROM slots WHERE id = ?', afterReportCar.parkedSlotId);
+  assert.ok(afterReportSlot && afterReportSlot.playerId !== owner.player.id && afterReportSlot.playerId !== relocatedSlot.playerId, '应挪到另一位玩家车场');
+
+  // 3) 白天 12:00 被贴条：绝不触发夜间免费代驾，车辆正常回库
+  now = Date.parse('2026-12-27T12:00:00+08:00');
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', now - 90 * 60000, now - 90 * 60000, car.id);
+  db.run('UPDATE slots SET lastTicketAt = 0');
+  const dayHost = players.find(p => p.player.id === afterReportSlot.playerId);
+  const dayTicket = await request('ticket', dayHost.token, {
+    slotId: afterReportCar.parkedSlotId,
+    carId: car.id,
+    parkingId: afterReportCar.parkingId
+  });
+  assert.equal(dayTicket.nightRelocated, false, '白天不应触发夜间免费代驾');
+  assert.equal(db.get('SELECT parkedSlotId FROM cars WHERE id = ?', car.id).parkedSlotId, null, '白天被贴条后车辆应回到车库');
+});

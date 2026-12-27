@@ -8,7 +8,7 @@ export type GameEvent =
   | { type: 'gift'; name: string; count: number; expiresAt: number }
   | { type: 'renew'; name: string; count: number; expiresAt: number }
   | { type: 'car-expired'; modelName: string; income: number }
-  | { type: 'ticketed'; by: string; reason?: string; modelName?: string; fine?: number; income?: number; message?: string }
+  | { type: 'ticketed'; by: string; reason?: string; modelName?: string; fine?: number; income?: number; nightRelocated?: boolean; message?: string }
   | { type: 'report-reward'; list: { username?: string; nickname?: string; rank: number; reports: number; reward: number }[] }
   | { type: 'refresh' | 'feed' };
 
@@ -61,6 +61,7 @@ function parseEvent(raw: string): GameEvent | null {
           modelName: typeof data.modelName === 'string' ? data.modelName : undefined,
           fine: typeof data.fine === 'number' ? data.fine : undefined,
           income: typeof data.income === 'number' ? data.income : undefined,
+          nightRelocated: typeof data.nightRelocated === 'boolean' ? data.nightRelocated : undefined,
           message: typeof data.message === 'string' ? data.message : undefined
         };
       }

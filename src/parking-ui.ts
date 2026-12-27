@@ -936,7 +936,7 @@ export function createParkingUi({
             '一次停放最多只扣掉这一趟的收入，不会动到你之前的存款；违停险还能把这笔罚单再打 4 折。</p>' +
           '<p><b>什么时候轮到你被举报</b>：这辆 <b>' + minHStr + ' 小时</b> 起可被举报、<b>' + fullHStr + ' 小时</b> 成大肥鱼。' +
             '早举报成功率 <b>40%→80%</b>（激进车再打 8 折），罚金只按 <b>45%→100%</b> 折算；成大肥鱼后白天必成、赏金 <b>35%→45%</b>。<br>' +
-            '报价随昼夜变化：<b>00:00–08:00</b> 夜间路人举报成功率（<b>75%→40%</b>）与收益（<b>85%→55%</b>）下降、失败罚款升高（<b>115%→175%</b>），随手拍加急单暂停使用，车位主贴条不受影响。' +
+            '报价随昼夜变化：<b>00:00–08:00</b> 夜间路人举报成功率（<b>75%→40%</b>）与收益（<b>85%→55%</b>）下降、失败罚款升高（<b>115%→175%</b>），随手拍加急单暂停使用；同时夜间被贴条或举报还有 <b>30%→90%</b> 概率触发免费代驾（04:00 最高），自动挪至其他空位续停（优先玩家车场）。' +
             (car.model.style === 'A' ? '<br>成鱼后每次停放还有 <b>25%</b> 概率甩尾（仅白天）让举报人扑空。' : '') + '</p>';
       } else {
         formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
@@ -975,7 +975,8 @@ export function createParkingUi({
     if (q.isNight || q.nightMultiplier < 1) {
       const succPct = q.nightSuccessCap !== undefined ? pct(q.nightSuccessCap) : '';
       const failPct = q.nightFailFineMultiplier !== undefined ? pct(q.nightFailFineMultiplier) : '';
-      lines.push('🌙 夜间（00:00–08:00）：成功率乘区 ' + succPct + ' · 路人收益 ' + pct(q.nightMultiplier) + ' · 失败罚款 ' + failPct);
+      const relocPct = q.nightRelocateRate ? ' · 免费代驾 ' + pct(q.nightRelocateRate) : '';
+      lines.push('🌙 夜间（00:00–08:00）：成功率乘区 ' + succPct + ' · 路人收益 ' + pct(q.nightMultiplier) + ' · 失败罚款 ' + failPct + relocPct);
     }
     return lines.join(' ｜ ');
   }
@@ -1333,7 +1334,10 @@ export function createParkingUi({
           toast('对方亮出【你知道我爸是谁吗】免疫举报并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不触发举报冷却）');
           scheduleRefresh();
         } else {
-          toast('举报成功！现场赏金 +' + (d.instantReward || 0).toLocaleString('zh-CN') + ' 金币（扣罚 ' + d.fine.toLocaleString('zh-CN') + '，分红贡献 +' + (d.poolCredit || 0).toLocaleString('zh-CN') + ' · 今日第 ' + (d.todayCount ?? 1) + ' 次）');
+          const relocateTip = d.nightRelocated && d.relocateHostName
+            ? ' · 🌙 对方触发夜间免费代驾，已挪至 ' + d.relocateHostName + ' 的 ' + ((d.relocateSlotIndex ?? 0) + 1) + ' 号位续停'
+            : '';
+          toast('举报成功！现场赏金 +' + (d.instantReward || 0).toLocaleString('zh-CN') + ' 金币（扣罚 ' + d.fine.toLocaleString('zh-CN') + '，分红贡献 +' + (d.poolCredit || 0).toLocaleString('zh-CN') + ' · 今日第 ' + (d.todayCount ?? 1) + ' 次）' + relocateTip);
           if (d.event) finishMovement(d.event);
         }
       } catch (err) { actionFailed(err); reportBtn.disabled = false; void refreshVehicleDetail(); }
@@ -1371,7 +1375,10 @@ export function createParkingUi({
             toast('对方亮出【你知道我爸是谁吗】免疫贴条并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不扣今日贴条次数）');
             scheduleRefresh();
           } else {
-            toast((d.isRevenge ? '⚔️ 君子报仇！给头号宿敌贴了大条，到手 +' : '贴条成功，到手 +') + (d.hostReward ?? d.fine).toLocaleString('zh-CN') + ' 金币（罚单 ' + d.fine.toLocaleString('zh-CN') + (d.insured ? '，对方用险砍了60%' : '') + '，今日 ' + d.dailyTicketCount + '/' + d.dailyTicketLimit + '）');
+            const relocateTip = d.nightRelocated && d.relocateHostName
+              ? ' · 🌙 对方触发夜间免费代驾，已挪至 ' + d.relocateHostName + ' 的 ' + ((d.relocateSlotIndex ?? 0) + 1) + ' 号位续停'
+              : '';
+            toast((d.isRevenge ? '⚔️ 君子报仇！给头号宿敌贴了大条，到手 +' : '贴条成功，到手 +') + (d.hostReward ?? d.fine).toLocaleString('zh-CN') + ' 金币（罚单 ' + d.fine.toLocaleString('zh-CN') + (d.insured ? '，对方用险砍了60%' : '') + '，今日 ' + d.dailyTicketCount + '/' + d.dailyTicketLimit + '）' + relocateTip);
             if (d.event) finishMovement(d.event);
           }
         } catch (error) {

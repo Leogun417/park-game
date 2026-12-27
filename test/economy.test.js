@@ -323,9 +323,10 @@ test('夜间（00:00–08:00）二次函数曲线：成功率开口向上 ≤75%
     assert.equal(p.successCap, 1);
     assert.equal(p.rewardMultiplier, 1);
     assert.equal(p.failFineMultiplier, 1);
+    assert.equal(p.relocateRate, 0);
   }
 
-  // 夜间 00:00–07:00：对称于 04:00，成功率与收益开口向上、失败罚款开口向下
+  // 夜间 00:00–07:00：对称于 04:00，成功率与收益开口向上、失败罚款与免费代驾概率开口向下
   const p0 = economy.nightReportProfile(atHour(0));
   const p2 = economy.nightReportProfile(atHour(2));
   const p4 = economy.nightReportProfile(atHour(4));
@@ -343,6 +344,10 @@ test('夜间（00:00–08:00）二次函数曲线：成功率开口向上 ≤75%
   assert.equal(p4.failFineMultiplier, 1.75);
   assert.ok(p0.failFineMultiplier < p2.failFineMultiplier && p2.failFineMultiplier < p4.failFineMultiplier);
   assert.equal(p2.failFineMultiplier, p6.failFineMultiplier);
+  assert.equal(p0.relocateRate, 0.30);
+  assert.equal(p2.relocateRate, 0.75);
+  assert.equal(p4.relocateRate, 0.90);
+  assert.equal(p2.relocateRate, p6.relocateRate);
 
   // 激进车闪避与夜间成功率互为独立乘区，且夜间失败罚款严格高于白天
   const dayEarly = economy.enforcementQuote({
@@ -369,10 +374,16 @@ test('夜间（00:00–08:00）二次函数曲线：成功率开口向上 ≤75%
   assert.ok(Math.abs(aggNight4.report.successRate - 0.75 * 0.40) < 1e-9);
   assert.ok(Math.abs(aggNight4.report.successRate + aggNight4.report.failureRate + aggNight4.report.driftRate - 1) < 1e-9);
   assert.equal(aggNight4.bounty.nightBlocked, true);
+  assert.equal(aggNight4.isNight, true);
+  assert.equal(aggNight4.nightRelocateRate, 0.90);
+  assert.equal(aggNight4.report.nightRelocateRate, 0.90);
 
   const aggDay = economy.enforcementQuote({
     ...aggressive, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
     reporterIndex: 100000, nightProfile: economy.nightReportProfile(atHour(12)), bountyPrice: 2000
   });
   assert.equal(aggDay.bounty.nightBlocked, false);
+  assert.equal(aggDay.isNight, false);
+  assert.equal(aggDay.nightRelocateRate, 0);
+  assert.equal(aggDay.report.nightRelocateRate, 0);
 });

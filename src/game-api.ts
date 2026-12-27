@@ -371,6 +371,10 @@ export interface ApiResponses {
     poolCredit?: number;
     todayCount: number;
     reportCooldownUntil?: number;
+    nightRelocated?: boolean;
+    relocateHostName?: string;
+    relocateSlotIndex?: number;
+    relocateEvent?: MovementEvent<CarModel>;
     event?: MovementEvent<CarModel>;
   };
   '/api/ticket': {
@@ -384,6 +388,10 @@ export interface ApiResponses {
     hostReward: number;
     dailyTicketCount: number;
     dailyTicketLimit: number;
+    nightRelocated?: boolean;
+    relocateHostName?: string;
+    relocateSlotIndex?: number;
+    relocateEvent?: MovementEvent<CarModel>;
     event?: MovementEvent<CarModel>;
   };
   '/api/items/use': {

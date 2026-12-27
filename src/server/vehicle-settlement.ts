@@ -311,5 +311,5 @@ export function createVehicleSettlement(services: Pick<GameServices,
     return notifications.length;
   }
 
-  return { settleCar, settleToWallet, settle, settleSafeExitPerks, releaseCar, movement, purgeExpiredCars };
+  return { settleCar, settleToWallet, settle, settleSafeExitPerks, findValetRelocateSlot, releaseCar, movement, purgeExpiredCars };
 }

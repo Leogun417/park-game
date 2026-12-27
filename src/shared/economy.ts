@@ -211,6 +211,8 @@ export interface NightReportProfile {
   rewardMultiplier: number;
   /** 夜间举报失败罚款倍率（白天 1；夜间 1.15 + 0.60·d ∈ [1.15, 1.75]，开口向下，越夜深越高） */
   failFineMultiplier: number;
+  /** 夜间被贴条/举报触发免费代驾挪车概率（白天 0；夜间 0.30 + 0.60·d ∈ [0.30, 0.90]，开口向下，越夜深越高） */
+  relocateRate: number;
 }
 
 const DAYTIME_NIGHT_PROFILE: NightReportProfile = {
@@ -218,7 +220,8 @@ const DAYTIME_NIGHT_PROFILE: NightReportProfile = {
   depth: 0,
   successCap: 1,
   rewardMultiplier: 1,
-  failFineMultiplier: 1
+  failFineMultiplier: 1,
+  relocateRate: 0
 };
 
 export function nightProfileFromDepth(depth: number, isNight = true): NightReportProfile {
@@ -230,16 +233,18 @@ export function nightProfileFromDepth(depth: number, isNight = true): NightRepor
     depth: d,
     successCap: Number((0.40 + 0.35 * u2).toFixed(6)),
     rewardMultiplier: Number((0.55 + 0.30 * u2).toFixed(6)),
-    failFineMultiplier: Number((1.15 + 0.60 * d).toFixed(6))
+    failFineMultiplier: Number((1.15 + 0.60 * d).toFixed(6)),
+    relocateRate: Number((0.30 + 0.60 * d).toFixed(6))
   };
 }
 
 /**
- * 北京时间 00:00–08:00 夜间举报二次曲线参数：
+ * 北京时间 00:00–08:00 夜间保护二次曲线参数：
  * - 令 u = (minute - 240) / 240 ∈ [-1, 1]（对称轴凌晨 04:00），d = 1 - u² ∈ [0, 1]
  * - 成功率（开口向上）：00:00/08:00 为 75%，04:00 谷底为 40%（与激进车闪避独立乘区）
  * - 路人收益（开口向上）：00:00/08:00 为 85%，04:00 谷底为 55%
  * - 失败罚款（开口向下）：00:00/08:00 为 115%，04:00 峰值 175%（全夜高于白天）
+ * - 免费代驾挪车概率（开口向下）：00:00/08:00 为 30%，04:00 峰值 90%（被贴条或举报后触发）
  */
 export function nightReportProfile(time: number): NightReportProfile {
   const minute = ((Math.floor(time / MINUTE_MS) + 480) % 1440 + 1440) % 1440;
@@ -375,6 +380,7 @@ export function enforcementQuote(params: EnforcementParams) {
     nightMultiplier,
     nightSuccessCap: night.successCap,
     nightFailFineMultiplier: night.failFineMultiplier,
+    nightRelocateRate: night.relocateRate,
     baseFailureFine, failureFine,
     failTier: failTier.tier,
     failMultiplier: failTier.fineMultiplier,
@@ -400,6 +406,8 @@ export function enforcementQuote(params: EnforcementParams) {
   }
   return {
     ...penalty, insured, report,
+    isNight: night.isNight,
+    nightRelocateRate: night.relocateRate,
     bounty: minutes >= BOUNTY_MIN_MINUTES && paidPrice !== undefined ? bountyQuote(paidPrice) : null,
     hostFine: charge(penalty.amount, income, 'host', overtime, params),
     bountyFine

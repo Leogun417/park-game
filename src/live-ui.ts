@@ -65,7 +65,9 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
     } else if (d.type === 'ticketed') {
       const notice = d.reason === 'shield'
         ? d.by + ' 试图动你的「' + d.modelName + '」，已触发【你知道我爸是谁吗】免疫并开启金牌护盾至 8h！'
-        : d.reason === 'ticket' ? d.by + ' 给你的「' + d.modelName + '」贴了条，车辆已回库' : d.by;
+        : d.reason === 'ticket'
+          ? d.by + ' 给你的「' + d.modelName + '」贴了条' + (d.nightRelocated ? '' : '，车辆已回库')
+          : d.by;
       toast(notice +
         (d.fine ? '，罚款 −' + d.fine.toLocaleString('zh-CN') + ' 金币' : '') +
         (d.income ? '，停车收益 +' + d.income.toLocaleString('zh-CN') + ' 金币' : '') +

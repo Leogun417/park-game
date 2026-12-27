@@ -146,6 +146,7 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     },
     playerPokedexBonus: unlocked => pokedexBonusPct(fleet.parseUnlocked(unlocked).length),
     isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId),
+    getHotspotIds: (time) => new Set(views.getDailyHotspots(time).map(host => host.id)),
     syncPublicLots: publicLots.syncPublicLots
   });
 
