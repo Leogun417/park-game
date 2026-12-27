@@ -4,6 +4,7 @@ import { renderDispatchDetailModal, renderDispatchGuideModal, renderDispatchModa
 import { renderMyItems, renderItemShop } from './item-shop.js';
 import { renderMarketCars, pickActiveBuyDiscount } from './car-market.js';
 import { pokedexProgress } from './shared/economy.js';
+import { playFireworksAndRedPackets, showCarReveal, showCardReveal } from './vfx.js';
 import type { UiServices } from './ui-services.js';
 
 export function createFleetUi({
@@ -185,6 +186,23 @@ export function createFleetUi({
           if (d.tempCarName) extras.push('获赠 ' + d.tempCarHours + 'h「' + d.tempCarName + '」');
           if (d.voucher) extras.push('获赠 ' + d.voucher.icon + '「' + d.voucher.tierName + ' · ' + d.voucher.label + '」');
           toast('🎁 领取成功！+' + d.giftCoins.toLocaleString('zh-CN') + ' 金币' + (extras.length ? '，' + extras.join('，') : '') + '！');
+          if (d.voucher) {
+            showCardReveal({
+              tier: d.voucher.tier,
+              icon: d.voucher.icon,
+              title: d.voucher.label,
+              subtitle: d.voucher.tierName + ' · 另赠 +' + d.giftCoins.toLocaleString('zh-CN') + ' 金币',
+              badge: '🧧 跨年好运礼'
+            });
+          } else if (d.tempCarName) {
+            showCardReveal({
+              tier: 'special',
+              icon: '🛷',
+              title: d.tempCarName,
+              subtitle: d.tempCarHours + 'h 限定体验车 · +' + d.giftCoins.toLocaleString('zh-CN') + ' 金币',
+              badge: '🎁 节日大礼包'
+            });
+          }
           await loadAll();
         } catch (err) {
           btn.disabled = false;
@@ -196,6 +214,13 @@ export function createFleetUi({
         try {
           const d = await api('/api/event/claim-daily', { method: 'POST', body: {} });
           toast('🎟️ 抽中 ' + d.voucher.icon + '「' + d.voucher.tierName + ' · ' + d.voucher.label + '」！');
+          showCardReveal({
+            tier: d.voucher.tier,
+            icon: d.voucher.icon,
+            title: d.voucher.label,
+            subtitle: d.voucher.tierName,
+            badge: '📅 每日焕新活跃签'
+          });
           await loadAll();
         } catch (err) {
           btn.disabled = false;
@@ -208,6 +233,13 @@ export function createFleetUi({
         try {
           const d = await api('/api/event/vouchers/merge', { method: 'POST', body: { tier } });
           toast('✨ 3 合 1 升级成功！获得 ' + d.voucher.icon + '「' + d.voucher.tierName + ' · ' + d.voucher.label + '」！');
+          showCardReveal({
+            tier: d.voucher.tier,
+            icon: d.voucher.icon,
+            title: d.voucher.label,
+            subtitle: d.voucher.tierName,
+            badge: '✨ 3 合 1 升级成功'
+          });
           await loadAll();
         } catch (err) {
           btn.disabled = false;
@@ -308,6 +340,24 @@ export function createFleetUi({
           });
           closeModal();
           toast('🎉 ' + d.modelName + ' 收工！' + d.summary);
+          if (d.bonusType === 'temp_car' && d.bonusName) {
+            showCardReveal({
+              tier: 'special',
+              icon: '✨',
+              title: d.bonusName,
+              subtitle: d.summary,
+              badge: '🚗 派遣喜提限定车'
+            });
+          } else if (d.bonusType === 'voucher' && d.bonusName) {
+            const vTier = d.bonusName.includes('彩券') ? 'prism' : d.bonusName.includes('金券') ? 'gold' : 'silver';
+            showCardReveal({
+              tier: vTier,
+              icon: vTier === 'prism' ? '🟨' : vTier === 'gold' ? '🟪' : '🟦',
+              title: d.bonusName,
+              subtitle: d.summary,
+              badge: '🎊 贺岁巡游掉落'
+            });
+          }
           await loadAll();
         } catch (err) {
           btn.disabled = false;
@@ -368,6 +418,15 @@ export function createFleetUi({
             const d = await api('/api/cars/buy', { method: 'POST', body: discount ? { modelId: model.id, discount } : { modelId: model.id } });
             closeModal();
             toast('买车成功，已入库' + (d.savedCoins ? '（🧧 立省 ' + d.savedCoins.toLocaleString('zh-CN') + ' 金币）' : ''));
+            showCarReveal({
+              name: model.name,
+              image: model.showcaseImage || model.image,
+              fallbackImage: model.image,
+              tier: model.tier,
+              priceText: d.savedCoins
+                ? '实付 ' + (d.paidPrice ?? effPrice).toLocaleString('zh-CN') + ' 金币 · 立省 ' + d.savedCoins.toLocaleString('zh-CN')
+                : '售价 ' + model.price.toLocaleString('zh-CN') + ' 金币 · 已驶入车库'
+            });
             await loadAll();
           } catch (err) {
             btn.disabled = false;
@@ -447,6 +506,7 @@ export function createFleetUi({
             const message = $<HTMLInputElement>('#party-gift-msg').value;
             const d = await api('/api/items/use', { method: 'POST', body: { itemId: 'party_gift', targetId, extra: { message } } });
             closeModal();
+            playFireworksAndRedPackets(message || '大家停车发大财，沾沾喜气！');
             toast('🧧 烟花绽放！向 ' + (d.rewardedCount ?? 0) + ' 位好友共派发 +' + (d.totalPaid ?? 0).toLocaleString('zh-CN') + ' 金币彩头！');
             await loadAll();
           } catch (err) {

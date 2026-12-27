@@ -1,4 +1,5 @@
 import { $, formatDateTime } from './ui-dom.js';
+import { playShieldBurst } from './vfx.js';
 import type { GameEvent } from './game-sync.js';
 import type { GameSlot } from './game-api.js';
 import type { CarModel } from './garage.js';
@@ -63,6 +64,7 @@ export function createLiveUi({ state, parkingScene, sync, toast, closeModal, lot
         if ((w.username || w.nickname) === myUser) toast('举报榜第 ' + w.rank + ' 名（' + w.reports + ' 次举报）获奖 ' + w.reward.toLocaleString('zh-CN') + ' 金币');
       });
     } else if (d.type === 'ticketed') {
+      if (d.reason === 'shield') playShieldBurst();
       const notice = d.reason === 'shield'
         ? d.by + ' 试图动你的「' + d.modelName + '」，已触发【你知道我爸是谁吗】免疫并开启金牌护盾至 8h！'
         : d.reason === 'ticket'

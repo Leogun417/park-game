@@ -1,5 +1,6 @@
 import { VALET_HOURS, VALET_LIMIT, VALET_RELOCATE_FEE_RATE, VALET_RETURN_FEE_RATE, valetClock, valetTime, valetFee, type ValetMode } from './shared/valet.js';
 import { escapeMarkup as esc, vehicleImage as carImg, showcaseVehicleImage as fxCarImg } from './parking-scene.js';
+import { playShieldBurst } from './vfx.js';
 import { fmtCooldownSec, isMobileUi, lotCooldownLeft } from './ui-dom.js';
 import { sortOwnedCars, tempCarBadge, type CarModel } from './garage.js';
 import { dispatchMissionById } from './shared/dispatch.js';
@@ -1264,6 +1265,7 @@ export function createParkingUi({
       try {
         await api('/api/items/use', { method: 'POST', body: { parkingId, itemId: 'shield', targetId: car.id } });
         closeModal();
+        playShieldBurst(slot.index);
         toast('👑「你知道我爸是谁吗」已潜伏激活！首次被贴/举报将免疫并开启金牌护盾安全停满 8h');
         await loadAll();
       } catch (err) { useShieldBtn.disabled = false; actionFailed(err); }
@@ -1302,6 +1304,7 @@ export function createParkingUi({
         } });
         if (d.shielded) {
           closeModal();
+          playShieldBurst(slot.index);
           toast('对方亮出【你知道我爸是谁吗】免疫随手拍并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN'));
           scheduleRefresh();
         } else {
@@ -1331,6 +1334,7 @@ export function createParkingUi({
           scheduleRefresh();
         } else if (d.shielded) {
           closeModal();
+          playShieldBurst(slot.index);
           toast('对方亮出【你知道我爸是谁吗】免疫举报并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不触发举报冷却）');
           scheduleRefresh();
         } else {
@@ -1372,6 +1376,7 @@ export function createParkingUi({
           });
           if (d.shielded) {
             closeModal();
+            playShieldBurst(slot.index);
             toast('对方亮出【你知道我爸是谁吗】免疫贴条并开启金牌护盾至 8h！你获得安抚费 +' + (d.consolation || 0).toLocaleString('zh-CN') + '（不扣今日贴条次数）');
             scheduleRefresh();
           } else {

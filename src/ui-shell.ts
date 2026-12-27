@@ -1,5 +1,6 @@
 import { onAppUpdate } from './game-api.js';
 import { $, $$, isMobileUi, pokedexTitleOf } from './ui-dom.js';
+import { animateCoinRoll } from './vfx.js';
 import { escapeMarkup as esc, type ParkingScene } from './parking-scene.js';
 import type { GameCar } from './game-api.js';
 import type { createGameSync } from './game-sync.js';
@@ -155,7 +156,7 @@ export function createUiShell(
     if (!state.me) return;
     const nick = state.me.username || state.me.nickname;
     $('#me-nick').textContent = nick;
-    $('#me-coins').textContent = state.me.coins.toLocaleString('zh-CN');
+    animateCoinRoll($('#me-coins'), state.me.coins);
     // 移动端玩家身份条：头像首字 + 昵称 + 图鉴头衔（身份标识）+ 在途收益（真实挂账总额）。
     // 拜访好友时身份条整体切换为对方（由 lots-ui.renderParkingLot 写入），这里不覆盖头像/昵称/芯片；
     // 收益芯片始终是我的钱包信息，无论拜访与否都刷新
