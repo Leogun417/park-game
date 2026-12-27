@@ -172,6 +172,41 @@ export interface DispatchEntry {
   rewardSummary: string;
 }
 
+export interface EventVoucherItem {
+  id: string;
+  eventId: string;
+  kind: 'buy' | 'sell';
+  tier: 'silver' | 'gold' | 'prism';
+  tierName: string;
+  icon: string;
+  rate: number;
+  label: string;
+  cashoutCoins: number;
+  source: string;
+  createdAt: number;
+}
+
+export interface ActiveEventMarketPromo {
+  buyRate: number;
+  buyLimit: number;
+  buyUsed: number;
+  buyRemaining: number;
+  sellRate: number;
+  sellLimit: number;
+  sellUsed: number;
+  sellRemaining: number;
+  sellOldCarsOnly: boolean;
+  eventStartAt: number;
+  mergeCount: number;
+  dailyTaskTitle: string;
+  dailyTaskDesc: string;
+  dailyEligible: boolean;
+  dailyClaimed: boolean;
+  dailyClaimable: boolean;
+  vouchers: EventVoucherItem[];
+  tierCounts: { silver: number; gold: number; prism: number };
+}
+
 export interface ActiveEventPayload {
   id: string;
   name: string;
@@ -181,6 +216,7 @@ export interface ActiveEventPayload {
   landscapeBg: string;
   portraitBg: string;
   snow: boolean;
+  fireworks?: boolean;
   startAt: number;
   endAt: number;
   loginGiftClaimed: boolean;
@@ -190,8 +226,10 @@ export interface ActiveEventPayload {
     endAt: number;
     title: string;
     desc: string;
+    openLabel?: string;
     inWindow: boolean;
   } | null;
+  marketPromo?: ActiveEventMarketPromo | null;
 }
 
 export interface DispatchState {
@@ -410,11 +448,14 @@ export interface ApiResponses {
     event?: MovementEvent<CarModel>;
   };
   '/api/slots/unlock': { fee: number; coins: number };
-  '/api/cars/buy': { coins: number };
-  '/api/cars/sell': { coins: number; refund: number; modelName: string };
+  '/api/cars/buy': { coins: number; paidPrice?: number; savedCoins?: number; discountLabel?: string };
+  '/api/cars/sell': { coins: number; refund: number; bonusCoins?: number; modelName: string; discountLabel?: string };
   '/api/cars/abandon-temp': { coins: number; refund: number; modelName: string };
   '/api/event': { event: ActiveEventPayload | null };
-  '/api/event/claim-gift': { coins: number; giftCoins: number; tempCarName: string; tempCarHours: number; event: ActiveEventPayload | null };
+  '/api/event/claim-gift': { coins: number; giftCoins: number; tempCarName: string; tempCarHours: number; voucher?: EventVoucherItem | null; event: ActiveEventPayload | null };
+  '/api/event/claim-daily': { voucher: EventVoucherItem; event: ActiveEventPayload | null };
+  '/api/event/vouchers/merge': { voucher: EventVoucherItem; mergedIds: string[]; event: ActiveEventPayload | null };
+  '/api/event/vouchers/cashout': { coins: number; cashoutCoins: number; voucherId: string; event: ActiveEventPayload | null };
   '/api/pokedex/claim': { coins: number; reward: number; claimedCounts: number[]; pokedexClaimed: number[]; highestTitle: string; bonusPct: number };
   '/api/dispatch': DispatchState;
   '/api/dispatch/start': { dispatch: { id: string; modelName: string; missionName: string; endsAt: number; expectedCoins: number }; state: DispatchState };

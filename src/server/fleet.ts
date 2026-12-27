@@ -1,6 +1,7 @@
 import { pokedexProgress } from '../shared/economy';
 import { computeSpecialEffectivePrice, isSpecialModelId, SPECIAL_MODEL_DEFS, SPECIAL_MODEL_MAP } from '../shared/special-cars';
 import { baseIncomeForPrice, buildSpecialModel } from './catalog';
+import type { MarketDiscountInput } from './events';
 import type { GameServices, Request, Response } from './service-types';
 
 export function createFleet(services: Pick<GameServices,
@@ -12,6 +13,13 @@ export function createFleet(services: Pick<GameServices,
   getDispatchState?: (playerId: string, time?: number) => unknown;
   syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
   bumpEconomyIndexUp?: (playerId: string, maxActiveCars: number, time?: number) => number;
+  consumeBuyDiscount?: (
+    playerId: string, model: ReturnType<GameServices['modelOf']>, discount: MarketDiscountInput | undefined, time: number
+  ) => { rate: number; finalPrice: number; savedCoins: number; label: string; tier?: string; ref: string } | null;
+  consumeSellDiscount?: (
+    playerId: string, car: { id: string; createdAt: number }, model: ReturnType<GameServices['modelOf']>,
+    baseRefundRate: number, discount: MarketDiscountInput | undefined, time: number
+  ) => { rate: number; refund: number; bonusCoins: number; label: string; tier?: string; ref: string } | null;
 }) {
   const {
     BASE_RATE, FLEET_EXPANSIONS, LEDGER_MAX_ROWS, MAX_ACTIVE_CARS_LIMIT, MAX_PER_MODEL, MODELS,
@@ -145,22 +153,34 @@ export function createFleet(services: Pick<GameServices,
     if (isSpecialModelId(String(b.modelId || ''))) return fail(res, 400, '特殊限定车型不可直接购买');
     const model = MODELS.find(m => m.id === b.modelId);
     if (!model) return fail(res, 400, '车型不存在');
-    if (countCars(player.id, model.id) >= MAX_PER_MODEL) return fail(res, 400, '同一种车最多拥有 ' + MAX_PER_MODEL + ' 辆');
-    if (player.coins < model.price) return fail(res, 400, '金币不够');
+    const discountInput = (b.discount && typeof b.discount === 'object') ? b.discount as MarketDiscountInput : undefined;
     const time = Date.now();
-    const coins = player.coins - model.price;
-    db.transaction(() => {
+    const result = db.transaction(() => {
+      if (countCars(player.id, model.id) >= MAX_PER_MODEL) {
+        throw Object.assign(new Error('同一种车最多拥有 ' + MAX_PER_MODEL + ' 辆'), { status: 400 });
+      }
+      const applied = services.consumeBuyDiscount?.(player.id, model, discountInput, time) || null;
+      const paidPrice = applied ? applied.finalPrice : model.price;
+      const savedCoins = applied ? applied.savedCoins : 0;
+      const fresh = db.get<{ coins: number; maxActiveCars?: number }>('SELECT coins, maxActiveCars FROM players WHERE id = ?', player.id)!;
+      if (fresh.coins < paidPrice) {
+        throw Object.assign(new Error('金币不够'), { status: 400 });
+      }
+      const coins = fresh.coins - paidPrice;
       db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
       createCar(player.id, model.id, time);
-      services.bumpEconomyIndexUp?.(player.id, player.maxActiveCars || 2, time);
-      pushLedger(player.id, 'BUY_CAR', -model.price, model.id, time);
+      services.bumpEconomyIndexUp?.(player.id, fresh.maxActiveCars || player.maxActiveCars || 2, time);
+      pushLedger(player.id, 'BUY_CAR', -paidPrice, model.id, time);
       trimHistory('ledger', LEDGER_MAX_ROWS);
-      pushFeed('BUY_CAR', player.id, player.username, null, null,
-        `${player.username} 花费 ${model.price.toLocaleString('zh-CN')} 金币喜提 ${model.name}`, time);
+      const feedText = applied
+        ? `🧧 ${player.username} 使用「${applied.label}」花费 ${paidPrice.toLocaleString('zh-CN')} 金币喜提 ${model.name}（立省 ${savedCoins.toLocaleString('zh-CN')}）！`
+        : `${player.username} 花费 ${paidPrice.toLocaleString('zh-CN')} 金币喜提 ${model.name}`;
+      pushFeed('BUY_CAR', player.id, player.username, null, null, feedText, time);
+      return { coins, paidPrice, savedCoins, discountLabel: applied?.label || '' };
     });
     sendSse({ type: 'feed' });
     services.syncPublicLots?.(time);
-    return ok(res, { coins });
+    return ok(res, result);
   }
 
   async function carsSell(req: Request, res: Response, url: URL) {
@@ -168,6 +188,7 @@ export function createFleet(services: Pick<GameServices,
     const player = requireUser(req, url, res);
     if (!player) return;
     const carId = String(b.carId || '');
+    const discountInput = (b.discount && typeof b.discount === 'object') ? b.discount as MarketDiscountInput : undefined;
     const result = db.transaction(() => {
       const car = db.get('SELECT * FROM cars WHERE id = ? AND playerId = ?', carId, player.id);
       if (!car) throw Object.assign(new Error('没有这辆车'), { status: 400 });
@@ -179,16 +200,20 @@ export function createFleet(services: Pick<GameServices,
       const totalPermanent = db.get('SELECT count(*) AS count FROM cars WHERE playerId = ? AND expiresAt = 0', player.id).count;
       if (totalPermanent <= 1) throw Object.assign(new Error('至少保留 1 辆永久车辆，无法卖出'), { status: 400 });
       const model = modelOf(car);
-      const refund = Math.floor(model.price * SELL_REFUND_RATE);
       const time = Date.now();
+      const applied = services.consumeSellDiscount?.(player.id, car, model, SELL_REFUND_RATE, discountInput, time) || null;
+      const refund = applied ? applied.refund : Math.floor(model.price * SELL_REFUND_RATE);
+      const bonusCoins = applied ? applied.bonusCoins : 0;
       const coins = db.get('SELECT coins FROM players WHERE id = ?', player.id).coins + refund;
       db.run('DELETE FROM cars WHERE id = ?', car.id);
       db.run('UPDATE players SET coins = ? WHERE id = ?', coins, player.id);
       pushLedger(player.id, 'SELL_CAR', refund, model.id, time);
       trimHistory('ledger', LEDGER_MAX_ROWS);
-      pushFeed('SELL_CAR', player.id, player.username, null, null,
-        `${player.username} 二手卖出一辆 ${model.name}，回收 ${refund.toLocaleString('zh-CN')} 金币`, time);
-      return { coins, refund, modelName: model.name };
+      const feedText = applied
+        ? `🧧 ${player.username} 使用「${applied.label}」置换旧车 ${model.name}，高价回收 ${refund.toLocaleString('zh-CN')} 金币（多赚 ${bonusCoins.toLocaleString('zh-CN')}）！`
+        : `${player.username} 二手卖出一辆 ${model.name}，回收 ${refund.toLocaleString('zh-CN')} 金币`;
+      pushFeed('SELL_CAR', player.id, player.username, null, null, feedText, time);
+      return { coins, refund, bonusCoins, modelName: model.name, discountLabel: applied?.label || '' };
     });
     sendSse({ type: 'feed' });
     services.syncPublicLots?.(Date.now());

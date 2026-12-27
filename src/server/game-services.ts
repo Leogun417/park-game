@@ -70,14 +70,23 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     syncPublicLots: publicLots.syncPublicLots
   });
   let dispatchRef: ReturnType<typeof createDispatch> | null = null;
+  let eventsRef: ReturnType<typeof createEvents> | null = null;
   const fleet = createFleet({
     ...base, ...vehicles,
     getDispatchState: (playerId, time) => dispatchRef?.getDispatchState(playerId, time),
     syncPublicLots: publicLots.syncPublicLots,
-    bumpEconomyIndexUp: shop.bumpEconomyIndexUp
+    bumpEconomyIndexUp: shop.bumpEconomyIndexUp,
+    consumeBuyDiscount: (playerId, model, discount, time) => eventsRef?.consumeBuyDiscount(playerId, model, discount, time) || null,
+    consumeSellDiscount: (playerId, car, model, baseRefundRate, discount, time) =>
+      eventsRef?.consumeSellDiscount(playerId, car, model, baseRefundRate, discount, time) || null
   });
   const events = createEvents({ ...base, ...fleet, ...shop });
-  const dispatch = createDispatch({ ...base, ...vehicles, ...fleet, ...shop, activeEvent: events.activeEvent });
+  eventsRef = events;
+  const dispatch = createDispatch({
+    ...base, ...vehicles, ...fleet, ...shop,
+    activeEvent: events.activeEvent,
+    grantEventVoucher: events.grantEventVoucher
+  });
   dispatchRef = dispatch;
   const items = createItemEffects({ ...base, ...vehicles, ...shop, syncPublicLots: publicLots.syncPublicLots });
   const community = createCommunity({ ...base, ...vehicles, ...shop });

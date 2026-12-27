@@ -301,3 +301,95 @@ test('节日礼包体验车不参与派遣去重：先领圣诞雪橇后派遣�
   const expectedConvert = Math.max(1000, Math.round((require('../runtime/shared/dispatch').dispatchBaseIncome(permCars[1].model.price) * 0.50) / 100) * 100);
   assert.equal(c2.rewardCoins, d2.dispatch.expectedCoins + expectedConvert);
 });
+
+test('元旦「新年焕新」活动：普惠折扣、旧车置换锁、跨年礼、活跃签、贺岁巡游、3合1升级与折现闭环', async t => {
+  const crypto = require('node:crypto');
+  // 活动前（2026-12-30）注册玩家并赠送 1 辆老车，确保存在 createdAt < event.startAt 的老车
+  let now = Date.parse('2026-12-30T12:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const { request, players: [a, b], batch, db } = await game(t);
+
+  // 活动前还没开启元旦活动
+  assert.equal((await request('event', a.token)).event, null);
+  await batch('gift', [a], { modelId: 'm06', quantity: 1 }); // 218,000 老车
+  await batch('adjust', [a], { amount: 500_000 });
+
+  // 进入元旦 3 天窗口：2027-01-01 10:00
+  now = Date.parse('2027-01-01T10:00:00+08:00');
+  const evRes = await request('event', a.token);
+  assert.equal(evRes.event.id, 'newyear_2027');
+  assert.equal(evRes.event.loginGiftClaimable, true);
+  assert.equal(evRes.event.marketPromo.buyRemaining, 1);
+  assert.equal(evRes.event.marketPromo.sellRemaining, 2);
+  assert.equal(evRes.event.marketPromo.dailyEligible, false);
+
+  // 1) 未完成当日互动前，无法领取每日活跃签
+  await request('event/claim-daily', a.token, {}, 400);
+
+  // 2) 领取跨年好运礼：金币 + 保底 1 张金券（防重领）
+  const giftRes = await request('event/claim-gift', a.token, {});
+  assert.ok(giftRes.giftCoins >= 2000);
+  assert.equal(giftRes.voucher.tier, 'gold');
+  await request('event/claim-gift', a.token, {}, 409);
+
+  // 3) 普惠 9 折买车（m02 69,800 -> 62,820），用完 1 次后再用普惠应 409
+  const buyRes = await request('cars/buy', a.token, { modelId: 'm02', discount: { type: 'promo' } });
+  assert.equal(buyRes.paidPrice, Math.floor(69800 * 0.9));
+  assert.equal(buyRes.savedCoins, 69800 - Math.floor(69800 * 0.9));
+  await request('cars/buy', a.token, { modelId: 'm02', discount: { type: 'promo' } }, 409);
+
+  // 4) 旧车置换锁：活动期间刚买的 m02 不可使用 72% 高价卖车；活动前老车 m06 可以用 72% 高价卖出
+  const carsNow = (await request('cars', a.token)).cars;
+  const newCar = carsNow.find(c => c.modelId === 'm02');
+  const oldCar = carsNow.find(c => c.modelId === 'm06');
+  await request('cars/sell', a.token, { carId: newCar.id, discount: { type: 'promo' } }, 400);
+  const sellRes = await request('cars/sell', a.token, { carId: oldCar.id, discount: { type: 'promo' } });
+  assert.equal(sellRes.refund, Math.floor(218000 * 0.72));
+  assert.equal(sellRes.bonusCoins, Math.floor(218000 * 0.72) - Math.floor(218000 * 0.6));
+
+  // 5) 跑元旦限定派遣 newyear_parade（100% 必掉券），并顺带解锁当日活跃签
+  const starterCar = carsNow.find(c => c.modelId === 'm01');
+  const startDsp = await request('dispatch/start', a.token, { carId: starterCar.id, missionId: 'newyear_parade' });
+  const dailyRes = await request('event/claim-daily', a.token, {});
+  assert.ok(dailyRes.voucher.id);
+  await request('event/claim-daily', a.token, {}, 409);
+
+  now = startDsp.dispatch.endsAt + 1000;
+  const claimDsp = await request('dispatch/claim', a.token, { dispatchId: startDsp.dispatch.id });
+  assert.equal(claimDsp.bonusType, 'voucher');
+  assert.match(claimDsp.summary, /必掉/);
+
+  // 6) 3 银合 1 金 + 买车券/卖车券实测 + 折现
+  // 注入 3 张银券测试 3 合 1 升级
+  for (let i = 0; i < 3; i++) {
+    db.run(
+      `INSERT INTO event_vouchers (id, eventId, playerId, kind, tier, rate, status, source, createdAt)
+       VALUES (?, 'newyear_2027', ?, 'buy', 'silver', 0.85, 'AVAILABLE', 'test', ?)`,
+      'vch_silver_' + i, a.player.id, now + i
+    );
+  }
+  const mergeRes = await request('event/vouchers/merge', a.token, { tier: 'silver' });
+  assert.equal(mergeRes.voucher.tier, 'gold');
+  assert.equal(mergeRes.mergedIds.length, 3);
+
+  // 注入 1 张 6.8 折买车彩券验证实付价格，并验证不可重复使用
+  db.run(
+    `INSERT INTO event_vouchers (id, eventId, playerId, kind, tier, rate, status, source, createdAt)
+     VALUES ('vch_prism_buy', 'newyear_2027', ?, 'buy', 'prism', 0.68, 'AVAILABLE', 'test', ?)`,
+    a.player.id, now
+  );
+  const prismBuy = await request('cars/buy', a.token, { modelId: 'm16', discount: { type: 'voucher', voucherId: 'vch_prism_buy' } });
+  assert.equal(prismBuy.paidPrice, Math.floor(98000 * 0.68));
+  await request('cars/buy', a.token, { modelId: 'm03', discount: { type: 'voucher', voucherId: 'vch_prism_buy' } }, 409);
+
+  // 折现 1 张可用券
+  const availVoucher = (await request('event', a.token)).event.marketPromo.vouchers[0];
+  const coinsBeforeCashout = (await request('me', a.token)).player.coins;
+  const cashout = await request('event/vouchers/cashout', a.token, { voucherId: availVoucher.id });
+  assert.ok(cashout.cashoutCoins >= 500);
+  assert.equal(cashout.coins, coinsBeforeCashout + cashout.cashoutCoins);
+
+  // 7) 1 月 4 日 00:00 活动自动退场
+  now = Date.parse('2027-01-04T00:00:01+08:00');
+  assert.equal((await request('event', b.token)).event, null);
+});

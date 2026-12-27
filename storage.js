@@ -319,8 +319,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 23) throw new Error('数据库版本比当前程序更新');
-      if (version === 23) return;
+      if (version < 0 || version > 24) throw new Error('数据库版本比当前程序更新');
+      if (version === 24) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -670,6 +670,25 @@ function openStore(dir) {
           connection.exec('CREATE INDEX IF NOT EXISTS item_returns_player_claimed ON item_returns(playerId, claimedAt)');
         }
       }
+      function upgradeV24(fromVersion) {
+        if (fromVersion >= 24) return;
+        connection.exec(`
+          CREATE TABLE IF NOT EXISTS event_vouchers (
+            id TEXT PRIMARY KEY,
+            eventId TEXT NOT NULL,
+            playerId TEXT NOT NULL REFERENCES players(id),
+            kind TEXT NOT NULL CHECK (kind IN ('buy', 'sell')),
+            tier TEXT NOT NULL CHECK (tier IN ('silver', 'gold', 'prism')),
+            rate REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE', 'USED', 'MERGED', 'CASHED')),
+            source TEXT NOT NULL DEFAULT '',
+            createdAt INTEGER NOT NULL,
+            usedAt INTEGER NOT NULL DEFAULT 0,
+            usedRef TEXT NOT NULL DEFAULT ''
+          ) STRICT;
+          CREATE INDEX IF NOT EXISTS event_vouchers_player_event ON event_vouchers(playerId, eventId, status);
+        `);
+      }
       function runAllUpgrades(fromVersion) {
         upgradeSpecialCars(fromVersion);
         upgradeV18(fromVersion);
@@ -684,7 +703,8 @@ function openStore(dir) {
         upgradeV21(fromVersion);
         upgradeV22(fromVersion);
         upgradeV23(fromVersion);
-        connection.exec('PRAGMA user_version = 23');
+        upgradeV24(fromVersion);
+        connection.exec('PRAGMA user_version = 24');
       }
       if (version >= 10) {
         runAllUpgrades(version);

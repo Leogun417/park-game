@@ -255,18 +255,56 @@ export function renderGarageView({
       '<span>' + esc(h.missionIcon) + ' ' + esc(h.modelName) + '（' + esc(h.rewardSummary) + '）</span>'
     ).join(' · ') + '</div>'
     : '';
+  const promo = activeEvent?.marketPromo || null;
+  const promoHtml = promo
+    ? (() => {
+        const buyFold = Number((promo.buyRate * 10).toFixed(1));
+        const sellPct = Math.round(promo.sellRate * 100);
+        const dailyAction = promo.dailyClaimable
+          ? '<button type="button" class="btn primary" data-claim-daily-voucher>🎟️ 领取今日焕新券</button>'
+          : promo.dailyClaimed
+            ? '<span class="badge idle">✓ 今日已领</span>'
+            : '<span class="badge">去停车/贴条/点赞/派遣即解锁</span>';
+        const mergeBtns: string[] = [];
+        if (promo.tierCounts.silver >= promo.mergeCount) {
+          mergeBtns.push('<button type="button" class="btn" data-merge-vouchers="silver">✨ 3 银合 1 金</button>');
+        }
+        if (promo.tierCounts.gold >= promo.mergeCount) {
+          mergeBtns.push('<button type="button" class="btn primary" data-merge-vouchers="gold">🔥 3 金合 1 彩</button>');
+        }
+        const voucherListHtml = promo.vouchers.length
+          ? '<div class="ny-voucher-list">' + promo.vouchers.map(v =>
+              '<div class="ny-voucher-chip tier-' + esc(v.tier) + '">' +
+                '<div class="ny-voucher-meta"><strong>' + esc(v.icon) + ' ' + esc(v.label) + '</strong>' +
+                '<span class="sub">' + esc(v.tierName) + '</span></div>' +
+                '<button type="button" class="btn ny-cashout-btn" data-cashout-voucher="' + esc(v.id) + '" title="用不到可折现成新年红包">折现 +' + v.cashoutCoins.toLocaleString('zh-CN') + '</button>' +
+              '</div>'
+            ).join('') + '</div>'
+          : '<div class="sub">暂无焕新券——跑「🎊 贺岁车展巡游」100% 必掉 1 张，每日活跃还能再领 1 张！</div>';
+        return '<div class="ny-promo-grid">' +
+          '<div class="ny-promo-pill"><span>🚗 普惠 ' + buyFold + ' 折买车</span><b>剩 ' + promo.buyRemaining + '/' + promo.buyLimit + '</b></div>' +
+          '<div class="ny-promo-pill"><span>🏷️ 普惠 ' + sellPct + '% 卖旧车</span><b>剩 ' + promo.sellRemaining + '/' + promo.sellLimit + '</b></div>' +
+        '</div>' +
+        '<div class="xmas-gift-row"><span class="sub">📅 ' + esc(promo.dailyTaskTitle) + '：' + esc(promo.dailyTaskDesc) + '</span>' + dailyAction + '</div>' +
+        '<div class="ny-voucher-box"><div class="dispatch-head"><strong>🎟️ 我的焕新券包（' + promo.vouchers.length + ' 张）</strong>' +
+          (mergeBtns.length ? '<div class="ny-merge-acts">' + mergeBtns.join('') + '</div>' : '<span class="sub">满 3 张同档可 3 合 1 升级</span>') +
+        '</div>' + voucherListHtml + '</div>';
+      })()
+    : '';
+  const eventCardCls = activeEvent?.themeClass === 'event-newyear' ? 'card xmas-event-card is-newyear' : 'card xmas-event-card';
   const eventCardHtml = activeEvent
-    ? '<div class="card xmas-event-card"><div class="dispatch-head"><strong>' + esc(activeEvent.name) + '</strong>' +
+    ? '<div class="' + eventCardCls + '"><div class="dispatch-head"><strong>' + esc(activeEvent.name) + '</strong>' +
       '<span class="badge hot">' + esc(activeEvent.shortBadge) + '</span></div>' +
       '<div class="sub">' + esc(activeEvent.banner) + '</div>' +
       (activeEvent.loginGift
         ? '<div class="xmas-gift-row"><span class="sub">' + esc(activeEvent.loginGift.title) + '：' + esc(activeEvent.loginGift.desc) + '</span>' +
           (activeEvent.loginGiftClaimable
-            ? '<button type="button" class="btn primary" data-claim-event-gift>🎁 领取圣诞大礼包</button>'
+            ? '<button type="button" class="btn primary" data-claim-event-gift>🎁 领取' + esc(activeEvent.loginGift.title.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '')) + '</button>'
             : activeEvent.loginGiftClaimed
               ? '<span class="badge idle">✓ 已领取</span>'
-              : '<span class="badge">12 月 24 日 00:00 开放领取</span>') + '</div>'
-        : '') + '</div>'
+              : '<span class="badge">' + esc(activeEvent.loginGift.openLabel || '暂未开放') + '</span>') + '</div>'
+        : '') +
+      promoHtml + '</div>'
     : '';
   // —— 三分区结构：移动端子页签切换（车辆/副业/图鉴），PC 由样式隐藏页签整页铺开 ——
   // 页签条吸顶（弹层内），事件卡始终可见（在页签条下方、各分区之上）
@@ -381,12 +419,51 @@ export function renderGarageView({
   return html;
 }
 
-export function renderSellConfirmation(car: OwnedCar, sellRefundRate: number): string {
-  const refund = Math.floor(car.model.price * sellRefundRate);
+export function renderSellConfirmation(
+  car: OwnedCar,
+  sellRefundRate: number,
+  activeEvent?: ActiveEventPayload | null
+): string {
+  const baseRefund = Math.floor(car.model.price * sellRefundRate);
+  const promo = activeEvent?.marketPromo || null;
+  const createdAt = Number((car as { createdAt?: number }).createdAt || 0);
+  const isOldCar = !promo || !promo.sellOldCarsOnly || (createdAt > 0 && createdAt < promo.eventStartAt);
+  const options: Array<{ key: string; label: string; rate: number }> = [];
+  if (promo && isOldCar) {
+    for (const v of promo.vouchers.filter(x => x.kind === 'sell')) {
+      options.push({ key: 'voucher:' + v.id, label: v.icon + ' ' + v.label + '（' + v.tierName + '）', rate: v.rate });
+    }
+    if (promo.sellRemaining > 0) {
+      options.push({
+        key: 'promo',
+        label: '🧧 普惠 ' + Math.round(promo.sellRate * 100) + '% 高价卖车（剩 ' + promo.sellRemaining + '/' + promo.sellLimit + '）',
+        rate: promo.sellRate
+      });
+    }
+  }
+  options.sort((a, b) => b.rate - a.rate);
+  const best = options[0] || null;
+  const bestRefund = best ? Math.floor(car.model.price * best.rate) : baseRefund;
+  const bestBonus = Math.max(0, bestRefund - baseRefund);
+  const selectorHtml = promo
+    ? isOldCar && options.length
+      ? '<label class="dialog-field ny-sell-select-row"><span>🧧 选择新年焕新卖车优惠（默认已选最划算）</span>' +
+        '<select id="sell-discount-select">' +
+        options.map((o, idx) =>
+          '<option value="' + esc(o.key) + '"' + (idx === 0 ? ' selected' : '') + '>' + esc(o.label) + ' · 到手 +' + Math.floor(car.model.price * o.rate).toLocaleString('zh-CN') + '</option>'
+        ).join('') +
+        '<option value="none">不使用优惠 · 原价 ' + Math.round(sellRefundRate * 100) + '%（+' + baseRefund.toLocaleString('zh-CN') + '）</option>' +
+        '</select></label>'
+      : !isOldCar
+        ? '<p class="vehicle-status-note">💡 该车为活动开启后新购车辆，仅活动前老车可享高价置换加成，本次按常规 ' + Math.round(sellRefundRate * 100) + '% 回收。</p>'
+        : ''
+    : '';
   return '<section class="vehicle-hero">' + carImg(car.model, 'vehicle-hero-art', true) +
     '<div><h3>' + esc(car.model.name) + '</h3>' +
     '<p>新车价格：' + car.model.price.toLocaleString('zh-CN') + ' 金币</p>' +
-    '<p>' + Math.round(sellRefundRate * 100) + '% 回收可得：<b>+' + refund.toLocaleString('zh-CN') + ' 金币</b></p></div></section>' +
+    '<p id="sell-refund-preview">' + Math.round((best ? best.rate : sellRefundRate) * 100) + '% 回收可得：<b>+' + bestRefund.toLocaleString('zh-CN') + ' 金币</b>' +
+    (bestBonus > 0 ? ' <span class="badge hot">多赚 +' + bestBonus.toLocaleString('zh-CN') + '</span>' : '') + '</p></div></section>' +
+    selectorHtml +
     '<p class="vehicle-status-note">卖出后该车型图鉴仍保持点亮状态，操作不可撤销。</p>' +
     '<footer class="parking-dialog-footer"><p>出售前请确认车内无挂账收益</p>' +
     '<button type="button" class="dialog-action danger" id="sell-confirm">确认卖出</button></footer>';
@@ -407,9 +484,10 @@ export function renderDispatchModal(car: OwnedCar, dispatch?: DispatchState | nu
   const usedByMission = dispatch?.usedTodayByMission || {};
   const activeByMission = dispatch?.activeByMission || {};
   const list = (dispatch?.missions?.length ? dispatch.missions : DISPATCH_MISSIONS) as typeof DISPATCH_MISSIONS;
-  const luckHtml = luckQty > 0 && tier >= 2
+  const hasNewYearParade = list.some(m => m.id === 'newyear_parade');
+  const luckHtml = luckQty > 0 && (tier >= 2 || hasNewYearParade)
     ? '<label class="item-check-row"><input type="checkbox" id="dispatch-use-luck"><span><b>🍀 使用「副业幸运符」</b>（背包余 ' + luckQty +
-      '）· 派出 T2+ 常规项目时，本次<b>特殊限定车 / 限定道具</b>掉率绝对值 <b>+5%</b>（不加成常规体验车；主动取消不退券）</span></label>'
+      '）· 派出 T2+ 常规项目时特殊车/限定道具掉率 <b>+5%</b>；派出元旦贺岁巡游时提升<b>金/彩券</b>掉率（主动取消不退券）</span></label>'
     : '';
   const items = list.map(m => {
     const q = dispatchQuote(m.id, car.model.price, tier, list)!;

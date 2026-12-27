@@ -53,6 +53,7 @@ export interface UiState {
   ledgerView: LedgerView;
   marketSubTab: string;
   marketFilter: MarketFilter;
+  marketBuyDiscountKey: string;
   friendsFilter: string;
   muted: boolean;
   briefingShown: boolean;
@@ -115,6 +116,7 @@ export function createUiState(): UiState {
     ledgerView: { list: [], summary: null, total: 0, truncated: false },
     marketSubTab: 'cars',
     marketFilter: 'all',
+    marketBuyDiscountKey: 'auto',
     friendsFilter: 'vacancy',
     muted: localStorage.getItem('q_muted') === '1',
     briefingShown: false,

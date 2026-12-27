@@ -235,10 +235,14 @@ if (startup.generatedPin) console.log('初始管理员口令：' + startup.gener
 
 settle();
 
-// 新版本上线提醒：每个版本向绑定玩家推一次（releases.js 顶部版本号变化时触发）
-if (RELEASES[0]) {
-  try { wechat.notifyGameUpdate({ version: RELEASES[0].version, title: RELEASES[0].title }); } catch (e) { console.error('更新提醒推送失败', e); }
+// 新版本上线提醒：每个已生效版本向绑定玩家推一次（支持 showFrom 定时生效，到点自动补推）
+function notifyLatestPublishedUpdate(now = Date.now()) {
+  const rel = notices.latestPublishedRelease(now);
+  if (rel) {
+    try { wechat.notifyGameUpdate({ version: rel.version, title: rel.title || rel.version }); } catch (e) { console.error('更新提醒推送失败', e); }
+  }
 }
+notifyLatestPublishedUpdate(Date.now());
 
 try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
 
@@ -250,6 +254,7 @@ try { syncPublicLots(Date.now(), { broadcast: false }); } catch (e) { console.er
 
 setInterval(() => {
   try { settle(); } catch (error) { console.error('[settle]', error); }
+  try { notifyLatestPublishedUpdate(Date.now()); } catch (e) { console.error('定时更新提醒失败', e); }
   try { settleReportRewards(Date.now()); } catch (e) { console.error('举报奖励结算失败', e); }
   try { settleWeeklyReport(Date.now()); } catch (e) { console.error('周报生成失败', e); }
   try { scanInactivePlayers(Date.now()); } catch (e) { console.error('不活跃账号扫描失败', e); }
@@ -298,6 +303,9 @@ const routes = new Map([
   ['POST /api/pokedex/claim', fleet.pokedexClaim],
   ['GET /api/event', events.eventOverview],
   ['POST /api/event/claim-gift', events.eventClaimGift],
+  ['POST /api/event/claim-daily', events.eventClaimDaily],
+  ['POST /api/event/vouchers/merge', events.eventMergeVouchers],
+  ['POST /api/event/vouchers/cashout', events.eventCashoutVoucher],
   ['POST /api/admin/events/toggle', events.adminToggleEvent],
   ['GET /api/dispatch', dispatch.dispatchOverview],
   ['POST /api/dispatch/start', dispatch.dispatchStart],

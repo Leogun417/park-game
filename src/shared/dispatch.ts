@@ -67,7 +67,7 @@ const BASE_PRICE_ANCHOR = 32800;
 const BASE_INC8H_ANCHOR = 16000;
 const INCOME_ALPHA = 0.40;
 
-export type DispatchMissionId = 'freight' | 'night_ride' | 'tech_tour' | 'wedding' | 'movie_stunt' | 'vip_escort' | 'xmas_delivery';
+export type DispatchMissionId = 'freight' | 'night_ride' | 'tech_tour' | 'wedding' | 'movie_stunt' | 'vip_escort' | 'xmas_delivery' | 'newyear_parade';
 
 export interface DispatchMission {
   readonly id: DispatchMissionId;

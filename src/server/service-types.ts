@@ -172,7 +172,9 @@ export interface GameServices {
   getAdminPin(): string;
   RELEASES: ReadonlyArray<{
     version: string;
+    title?: string;
     revision?: number;
+    showFrom?: string;
     featured?: boolean;
     pinUntil?: string;
     featuredLabel?: string;

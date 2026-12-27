@@ -73,12 +73,13 @@ const LOT_BACKGROUNDS = ['/art/courtyard.webp'] as const;
 // 划线不画死在图里，由游戏按屏幕比例动态绘制（.parking-bay 道路漆面标线），避免 cover 裁切错位。
 const PORTRAIT_BACKGROUNDS = ['/art/bg1-courtyard.jpg?v=2'] as const;
 
-let activeSeasonalVisual: { landscapeBg?: string; portraitBg?: string; snow?: boolean; themeClass?: string } | null = null;
+let activeSeasonalVisual: { landscapeBg?: string; portraitBg?: string; snow?: boolean; fireworks?: boolean; themeClass?: string } | null = null;
 
-export function setActiveSeasonalVisual(ev: { landscapeBg?: string; portraitBg?: string; snow?: boolean; themeClass?: string } | null): void {
+export function setActiveSeasonalVisual(ev: { landscapeBg?: string; portraitBg?: string; snow?: boolean; fireworks?: boolean; themeClass?: string } | null): void {
   activeSeasonalVisual = ev;
   if (typeof document !== 'undefined' && document.body) {
     document.body.classList.toggle('event-xmas', Boolean(ev?.themeClass === 'event-xmas'));
+    document.body.classList.toggle('event-newyear', Boolean(ev?.themeClass === 'event-newyear'));
     const existing = document.getElementById('xmas-snow-layer');
     if (ev?.snow) {
       if (!existing) {
@@ -94,7 +95,30 @@ export function setActiveSeasonalVisual(ev: { landscapeBg?: string; portraitBg?:
     } else if (existing) {
       existing.remove();
     }
+    const existingFw = document.getElementById('newyear-spark-layer');
+    if (ev?.fireworks) {
+      if (!existingFw) {
+        const layer = document.createElement('div');
+        layer.id = 'newyear-spark-layer';
+        layer.className = 'newyear-spark-layer';
+        layer.setAttribute('aria-hidden', 'true');
+        layer.innerHTML = Array.from({ length: 14 }, (_, i) =>
+          `<i class="newyear-spark" style="--x:${(i * 41 + 6) % 94}%;--d:${(i % 7) * 1.3}s;--s:${8 + (i % 4) * 2}s;--sz:${4 + (i % 3)}px"></i>`
+        ).join('');
+        document.body.appendChild(layer);
+      }
+    } else if (existingFw) {
+      existingFw.remove();
+    }
   }
+}
+
+function defaultBackgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
+  const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
+  if (pool.length < 2) return pool[0];
+  let hash = 5381;
+  for (let i = 0; i < ownerId.length; i++) hash = (hash * 33) ^ ownerId.charCodeAt(i);
+  return pool[Math.abs(hash) % pool.length];
 }
 
 function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): string {
@@ -102,11 +126,7 @@ function backgroundFor(ownerId: string, orient: 'landscape' | 'portrait'): strin
     const seasonal = orient === 'portrait' ? activeSeasonalVisual.portraitBg : activeSeasonalVisual.landscapeBg;
     if (seasonal) return seasonal;
   }
-  const pool = orient === 'portrait' ? PORTRAIT_BACKGROUNDS : LOT_BACKGROUNDS;
-  if (pool.length < 2) return pool[0];
-  let hash = 5381;
-  for (let i = 0; i < ownerId.length; i++) hash = (hash * 33) ^ ownerId.charCodeAt(i);
-  return pool[Math.abs(hash) % pool.length];
+  return defaultBackgroundFor(ownerId, orient);
 }
 
 // 时间氛围：同一张场景图靠 CSS 叠加色温（见 style.css 的 .parking-stage[data-time]）
@@ -286,6 +306,13 @@ export class ParkingScene {
   private applyBackground(ownerId: string): void {
     const background = backgroundFor(ownerId, this.orient);
     if (background !== this.appliedBackground) {
+      const fallback = defaultBackgroundFor(ownerId, this.orient);
+      this.background.onerror = background !== fallback
+        ? () => {
+            this.background.onerror = null;
+            this.background.src = fallback;
+          }
+        : null;
       this.background.src = background;
       this.appliedBackground = background;
     }

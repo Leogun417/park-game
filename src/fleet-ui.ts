@@ -2,7 +2,7 @@ import { $, $$, errorMessage, setTabBadge } from './ui-dom.js';
 import { escapeMarkup as esc, showcaseVehicleImage as carImg } from './parking-scene.js';
 import { renderDispatchDetailModal, renderDispatchGuideModal, renderDispatchModal, renderGarageView, renderPokedexModal, renderSellConfirmation, styleDetailHtml } from './garage.js';
 import { renderMyItems, renderItemShop } from './item-shop.js';
-import { renderMarketCars } from './car-market.js';
+import { renderMarketCars, pickActiveBuyDiscount } from './car-market.js';
 import { pokedexProgress } from './shared/economy.js';
 import type { UiServices } from './ui-services.js';
 
@@ -22,7 +22,7 @@ export function createFleetUi({
     if (!state.me) return;
     const unlocked = unlockedModelSet();
     const pdx = pokedexProgress(unlocked.size, state.models.length || 36, state.me.pokedexClaimed || []);
-    const eventBadge = state.activeEvent?.loginGiftClaimable ? 1 : 0;
+    const eventBadge = (state.activeEvent?.loginGiftClaimable ? 1 : 0) + (state.activeEvent?.marketPromo?.dailyClaimable ? 1 : 0);
     setTabBadge('garage', pdx.claimableCount + (state.dispatchState?.claimableCount || 0) + eventBadge);
     $('#tab-garage').innerHTML = renderGarageView({
       me: state.me, cars: state.cars, dispatch: state.dispatchState, activeEvent: state.activeEvent, modelCount: state.models.length, sellRefundRate: state.sellRefundRate, slot3Price: state.slot3Price, garageSubTab: state.garageSubTab, isCarFull, modelStyleBadge
@@ -53,7 +53,7 @@ export function createFleetUi({
       button.setAttribute('aria-pressed', String(button.dataset.marketFilter === state.marketFilter));
     });
     const { count, cards } = renderMarketCars({
-      models: state.models, specialModels: state.specialModels, cars: state.cars, unlockedModelIds: [...unlockedModelSet()], coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, modelStyleBadge
+      models: state.models, specialModels: state.specialModels, cars: state.cars, unlockedModelIds: [...unlockedModelSet()], coins: state.me.coins, filter: state.marketFilter, maxPerModel: state.maxPerModel, sellRefundRate: state.sellRefundRate, activeEvent: state.activeEvent, selectedBuyDiscountKey: state.marketBuyDiscountKey, modelStyleBadge
     });
     $('#market-count').textContent = '共 ' + count + ' 款';
     $('#market-cars').innerHTML = cards;
@@ -64,14 +64,39 @@ export function createFleetUi({
     if (!car) return toast('只能卖出空闲车辆', true);
     if (car.expiresAt) return toast('活动体验车不可二手卖出', true);
     if (state.cars.filter(c => !c.expiresAt).length <= 1) return toast('至少保留 1 辆永久车辆，无法卖出', true);
-    openModal('确认二手卖出', renderSellConfirmation(car, state.sellRefundRate));
+    openModal('确认二手卖出', renderSellConfirmation(car, state.sellRefundRate, state.activeEvent));
+    const sel = document.getElementById('sell-discount-select') as HTMLSelectElement | null;
+    const preview = document.getElementById('sell-refund-preview');
+    const baseRefund = Math.floor(car.model.price * state.sellRefundRate);
+    if (sel && preview) {
+      sel.onchange = () => {
+        const val = sel.value;
+        let rate = state.sellRefundRate;
+        const promo = state.activeEvent?.marketPromo;
+        if (val === 'promo' && promo) rate = promo.sellRate;
+        else if (val.startsWith('voucher:') && promo) {
+          const found = promo.vouchers.find(v => v.id === val.slice(8));
+          if (found) rate = found.rate;
+        }
+        const refund = Math.floor(car.model.price * rate);
+        const bonus = Math.max(0, refund - baseRefund);
+        preview.innerHTML = Math.round(rate * 100) + '% 回收可得：<b>+' + refund.toLocaleString('zh-CN') + ' 金币</b>' +
+          (bonus > 0 ? ' <span class="badge hot">多赚 +' + bonus.toLocaleString('zh-CN') + '</span>' : '');
+      };
+    }
     $('#sell-confirm').onclick = async (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
       btn.disabled = true;
       try {
-        const d = await api('/api/cars/sell', { method: 'POST', body: { carId: car.id } });
+        const val = sel?.value || 'none';
+        const discount = val === 'promo'
+          ? { type: 'promo' }
+          : val.startsWith('voucher:')
+            ? { type: 'voucher', voucherId: val.slice(8) }
+            : undefined;
+        const d = await api('/api/cars/sell', { method: 'POST', body: discount ? { carId: car.id, discount } : { carId: car.id } });
         closeModal();
-        toast('已卖出 ' + d.modelName + '，回收 +' + d.refund.toLocaleString('zh-CN') + ' 金币');
+        toast('已卖出 ' + d.modelName + '，回收 +' + d.refund.toLocaleString('zh-CN') + ' 金币' + (d.bonusCoins ? '（多赚 +' + d.bonusCoins.toLocaleString('zh-CN') + '）' : ''));
         await loadAll();
       } catch (err) {
         btn.disabled = false;
@@ -156,12 +181,66 @@ export function createFleetUi({
         btn.disabled = true;
         try {
           const d = await api('/api/event/claim-gift', { method: 'POST', body: {} });
-          toast('🎅 领取成功！+' + d.giftCoins.toLocaleString('zh-CN') + ' 金币，获赠 ' + d.tempCarHours + 'h「' + d.tempCarName + '」！');
+          const extras: string[] = [];
+          if (d.tempCarName) extras.push('获赠 ' + d.tempCarHours + 'h「' + d.tempCarName + '」');
+          if (d.voucher) extras.push('获赠 ' + d.voucher.icon + '「' + d.voucher.tierName + ' · ' + d.voucher.label + '」');
+          toast('🎁 领取成功！+' + d.giftCoins.toLocaleString('zh-CN') + ' 金币' + (extras.length ? '，' + extras.join('，') : '') + '！');
           await loadAll();
         } catch (err) {
           btn.disabled = false;
           toast(errorMessage(err), true);
         }
+    } },
+    { selector: '[data-claim-daily-voucher]', run: async (btn: HTMLButtonElement) => {
+        btn.disabled = true;
+        try {
+          const d = await api('/api/event/claim-daily', { method: 'POST', body: {} });
+          toast('🎟️ 抽中 ' + d.voucher.icon + '「' + d.voucher.tierName + ' · ' + d.voucher.label + '」！');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
+    { selector: '[data-merge-vouchers]', run: async (btn: HTMLButtonElement) => {
+        const tier = btn.dataset.mergeVouchers as 'silver' | 'gold';
+        btn.disabled = true;
+        try {
+          const d = await api('/api/event/vouchers/merge', { method: 'POST', body: { tier } });
+          toast('✨ 3 合 1 升级成功！获得 ' + d.voucher.icon + '「' + d.voucher.tierName + ' · ' + d.voucher.label + '」！');
+          await loadAll();
+        } catch (err) {
+          btn.disabled = false;
+          toast(errorMessage(err), true);
+        }
+    } },
+    { selector: '[data-cashout-voucher]', run: (btn: HTMLButtonElement) => {
+        const voucherId = btn.dataset.cashoutVoucher!;
+        const v = state.activeEvent?.marketPromo?.vouchers.find(x => x.id === voucherId);
+        if (!v) return toast('该焕新券不存在', true);
+        openModal('确认折现焕新券',
+          '<p>将 ' + esc(v.icon) + ' <b>' + esc(v.tierName) + '（' + esc(v.label) + '）</b>折现为 <b>+' + v.cashoutCoins.toLocaleString('zh-CN') + '</b> 金币新年红包？</p>' +
+          '<p class="vehicle-status-note">折现后该券即刻消耗，操作不可撤销。</p>' +
+          '<footer class="parking-dialog-footer"><button type="button" class="btn" id="cashout-no">再留着</button>' +
+          '<button type="button" class="dialog-action" id="cashout-yes">确认折现</button></footer>');
+        $('#cashout-no').onclick = closeModal;
+        const yes = $<HTMLButtonElement>('#cashout-yes');
+        yes.onclick = async () => {
+          yes.disabled = true;
+          try {
+            const d = await api('/api/event/vouchers/cashout', { method: 'POST', body: { voucherId } });
+            closeModal();
+            toast('🧧 焕新券折现成功，+' + d.cashoutCoins.toLocaleString('zh-CN') + ' 金币已入账！');
+            await loadAll();
+          } catch (err) {
+            yes.disabled = false;
+            toast(errorMessage(err), true);
+          }
+        };
+    } },
+    { selector: '[data-market-discount]', run: (btn: HTMLButtonElement) => {
+        state.marketBuyDiscountKey = btn.dataset.marketDiscount || 'auto';
+        renderMarket();
     } },
     { selector: '[data-abandon-temp]', run: (btn: HTMLButtonElement) => {
         const carId = btn.dataset.abandonTemp!;
@@ -205,11 +284,12 @@ export function createFleetUi({
         btn.disabled = true;
         try {
           const minTier = Number(btn.dataset.dispatchMinTier || 1);
+          const missionId = btn.dataset.dispatchStart!;
           const luckCheck = document.getElementById('dispatch-use-luck') as HTMLInputElement | null;
-          const useLuck = Boolean(luckCheck?.checked && minTier >= 2);
+          const useLuck = Boolean(luckCheck?.checked && (minTier >= 2 || missionId === 'newyear_parade'));
           const d = await api('/api/dispatch/start', {
             method: 'POST',
-            body: { carId: btn.dataset.dispatchCarId!, missionId: btn.dataset.dispatchStart!, useLuck }
+            body: { carId: btn.dataset.dispatchCarId!, missionId, useLuck }
           });
           closeModal();
           toast('已派出 ' + d.dispatch.modelName + ' 执行「' + d.dispatch.missionName + '」' + (useLuck ? '（🍀 已附副业幸运符 +5%）' : ''));
@@ -259,14 +339,20 @@ export function createFleetUi({
         const model = state.models.find(m => m.id === buy.dataset.buy);
         if (!model) return toast('车型不存在', true);
         if (!state.me) return;
-        if (state.me.coins < model.price) return toast('金币不足', true);
+        const activeDiscount = pickActiveBuyDiscount(state.activeEvent, state.marketBuyDiscountKey);
+        const effPrice = activeDiscount ? Math.floor(model.price * activeDiscount.rate) : model.price;
+        const saved = Math.max(0, model.price - effPrice);
+        if (state.me.coins < effPrice) return toast('金币不足', true);
         const owned = state.cars.filter(c => c.modelId === model.id).length;
         const refund = Math.floor(model.price * state.sellRefundRate);
         openModal('确认购买车辆',
           '<section class="vehicle-hero">' + carImg(model, 'vehicle-hero-art', true) +
           '<div><h3>' + esc(model.name) + '</h3>' +
-          '<p>售价：<b>' + model.price.toLocaleString('zh-CN') + '</b> 金币（已拥有 ' + owned + '/' + state.maxPerModel + '）</p>' +
-          '<p>购买后余额：' + (state.me.coins - model.price).toLocaleString('zh-CN') + ' 金币</p></div></section>' +
+          (saved > 0
+            ? '<p>原价：<span class="price-orig">' + model.price.toLocaleString('zh-CN') + '</span> · 折后实付：<b class="price-disc">' + effPrice.toLocaleString('zh-CN') + '</b> 金币（立省 ' + saved.toLocaleString('zh-CN') + '）</p>' +
+              '<p class="sub">使用优惠：' + esc(activeDiscount!.label) + '</p>'
+            : '<p>售价：<b>' + model.price.toLocaleString('zh-CN') + '</b> 金币（已拥有 ' + owned + '/' + state.maxPerModel + '）</p>') +
+          '<p>购买后余额：' + (state.me.coins - effPrice).toLocaleString('zh-CN') + ' 金币</p></div></section>' +
           '<p class="vehicle-status-note">车辆直接入库；日后二手卖出按 ' + Math.round(state.sellRefundRate * 100) +
           '% 回收（约 ' + refund.toLocaleString('zh-CN') + ' 金币），操作不可撤销。</p>' +
           '<footer class="parking-dialog-footer"><button type="button" class="btn" id="buy-car-cancel">再想想</button>' +
@@ -276,9 +362,12 @@ export function createFleetUi({
         btn.onclick = async () => {
           btn.disabled = true;
           try {
-            await api('/api/cars/buy', { method: 'POST', body: { modelId: model.id } });
+            const discount = activeDiscount
+              ? (activeDiscount.type === 'promo' ? { type: 'promo' } : { type: 'voucher', voucherId: activeDiscount.voucherId })
+              : undefined;
+            const d = await api('/api/cars/buy', { method: 'POST', body: discount ? { modelId: model.id, discount } : { modelId: model.id } });
             closeModal();
-            toast('买车成功，已入库');
+            toast('买车成功，已入库' + (d.savedCoins ? '（🧧 立省 ' + d.savedCoins.toLocaleString('zh-CN') + ' 金币）' : ''));
             await loadAll();
           } catch (err) {
             btn.disabled = false;

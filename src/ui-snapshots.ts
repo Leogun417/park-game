@@ -36,7 +36,7 @@ export function createSnapshotRenderer(state: UiState, {
     const unlocked = new Set(me.unlockedModels || []);
     for (const c of state.cars) if (!c.expiresAt) unlocked.add(c.modelId);
     const pdx = pokedexProgress(unlocked.size, state.models.length || 36, me.pokedexClaimed || []);
-    const eventBadge = state.activeEvent?.loginGiftClaimable ? 1 : 0;
+    const eventBadge = (state.activeEvent?.loginGiftClaimable ? 1 : 0) + (state.activeEvent?.marketPromo?.dailyClaimable ? 1 : 0);
     setTabBadge('garage', pdx.claimableCount + (state.dispatchState?.claimableCount || 0) + eventBadge);
   }
 

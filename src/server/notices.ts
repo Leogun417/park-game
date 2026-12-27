@@ -59,6 +59,12 @@ export function createNotices(services: Pick<GameServices,
   const noticeKey = (rel: { version: string; revision?: number }) =>
     (rel.revision ?? 1) > 1 ? rel.version + '#' + rel.revision : rel.version;
   const versionOfKey = (key: string) => key.split('#')[0];
+  const isReleasePublished = (rel: { showFrom?: string }, now: number) => {
+    if (!rel.showFrom) return true;
+    const from = Date.parse(rel.showFrom);
+    return Number.isFinite(from) ? now >= from : true;
+  };
+  const publishedReleases = (now: number) => RELEASES.filter(r => isReleasePublished(r, now));
   const isFeaturedActive = (rel: { featured?: boolean; pinUntil?: string }, now: number) => {
     if (!rel.featured) return false;
     if (!rel.pinUntil) return true;
@@ -66,18 +72,23 @@ export function createNotices(services: Pick<GameServices,
     return Number.isFinite(until) ? now <= until : true;
   };
   const currentReleases = (now: number) => {
-    const latest = RELEASES[0] || null;
-    const featuredCandidate = RELEASES.find(r => isFeaturedActive(r, now)) || null;
+    const published = publishedReleases(now);
+    const latest = published[0] || null;
+    const featuredCandidate = published.find(r => isFeaturedActive(r, now)) || null;
     const featured = featuredCandidate && (!latest || featuredCandidate.version !== latest.version)
       ? featuredCandidate
       : null;
-    return { latest, featured };
+    return { latest, featured, published };
   };
+
+  function latestPublishedRelease(now = Date.now()) {
+    return publishedReleases(now)[0] || null;
+  }
 
   function announcement(req: Request, res: Response, url: URL) {
     const player = requireUser(req, url, res);
     if (!player) return;
-    const { latest, featured } = currentReleases(Date.now());
+    const { latest, featured, published } = currentReleases(Date.now());
     const releaseSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
     const featuredSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'featuredSeen:' + player.id)?.value || '';
     const latestShouldShow = Boolean(latest && releaseSeenKey !== noticeKey(latest));
@@ -92,7 +103,7 @@ export function createNotices(services: Pick<GameServices,
     return ok(res, {
       latest,
       featured,
-      history: RELEASES,
+      history: published,
       seenVersion: versionOfKey(releaseSeenKey),
       featuredSeenVersion: versionOfKey(featuredSeenKey),
       latestShouldShow,
@@ -106,18 +117,18 @@ export function createNotices(services: Pick<GameServices,
     const b = await readBody(req);
     const player = requireUser(req, url, res);
     if (!player) return;
+    const { latest, featured, published } = currentReleases(Date.now());
     const rawList: string[] = Array.isArray(b.versions)
       ? [...new Set(b.versions.map((v: unknown) => String(v || '').trim()).filter(Boolean))].slice(0, 20)
       : [];
     if (!rawList.length) {
-      const single = String(b.version || RELEASES[0]?.version || '').trim();
+      const single = String(b.version || latest?.version || '').trim();
       if (single) rawList.push(single);
     }
-    const targets = rawList.map(v => RELEASES.find(r => r.version === v));
+    const targets = rawList.map(v => published.find(r => r.version === v));
     if (!rawList.length || targets.some(r => !r)) {
       return fail(res, 400, '公告版本号无效');
     }
-    const { latest, featured } = currentReleases(Date.now());
     let releaseSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'releaseSeen:' + player.id)?.value || '';
     let featuredSeenKey = db.get('SELECT value FROM meta WHERE key = ?', 'featuredSeen:' + player.id)?.value || '';
     const markedVersions: string[] = [];
@@ -145,5 +156,5 @@ export function createNotices(services: Pick<GameServices,
     });
   }
 
-  return { briefing, meSeen, announcement, announcementSeen };
+  return { briefing, meSeen, announcement, announcementSeen, latestPublishedRelease };
 }

@@ -9,7 +9,8 @@ const { Readable } = require('node:stream');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { RELEASES } = require('../releases');
-const LATEST_VERSION = RELEASES[0].version;
+const TEST_TIME_XMAS = Date.parse('2026-12-20T10:00:00+08:00');
+const LATEST_VERSION = (RELEASES.find(r => !r.showFrom || Date.parse(r.showFrom) <= TEST_TIME_XMAS) || RELEASES[0]).version;
 
 async function createEnv(t, startTime) {
   let now = startTime;
@@ -117,4 +118,24 @@ test('支持一次性批量标记置顶活动与最新版本为已读', async t 
   assert.equal(after.shouldShow, false);
   assert.equal(after.featuredShouldShow, false);
   assert.equal(after.latestShouldShow, false);
+});
+
+test('支持 showFrom 定时公告：未到时间自动隐藏，到点后自动弹出给玩家', async t => {
+  const { request, players: [p0], setTime } = await createEnv(t, Date.parse('2026-12-27T12:00:00+08:00'));
+
+  // 1. 2026-12-27：v4.13.0 尚未到 2027-01-01 00:00，不应出现在 latest 或 history
+  const before = await request('announcement', p0.token);
+  assert.notEqual(before.latest.version, '4.13.0');
+  assert.equal(before.history.some(r => r.version === '4.13.0'), false);
+  // 玩家已读当前版本
+  await request('announcement/seen', p0.token, { version: before.latest.version });
+  assert.equal((await request('announcement', p0.token)).shouldShow, false);
+
+  // 2. 到达 2027-01-01 00:00:00：v4.13.0 自动生效并弹出一次
+  setTime(Date.parse('2027-01-01T00:00:00+08:00'));
+  const atStart = await request('announcement', p0.token);
+  assert.equal(atStart.latest.version, '4.13.0');
+  assert.equal(atStart.latestShouldShow, true);
+  assert.equal(atStart.shouldShow, true);
+  assert.equal(atStart.history.some(r => r.version === '4.13.0'), true);
 });

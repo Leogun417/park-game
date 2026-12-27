@@ -6612,7 +6612,28 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   100% { transform: translate3d(28px, 102vh, 0); opacity: 0; }
 }
 .xmas-event-card { background: linear-gradient(135deg, rgba(220, 38, 38, 0.10), rgba(22, 163, 74, 0.10)); border: 1px solid rgba(220, 38, 38, 0.28); display: flex; flex-direction: column; gap: 8px; }
+.xmas-event-card.is-newyear { background: linear-gradient(135deg, rgba(220, 38, 38, 0.13), rgba(245, 158, 11, 0.14)); border: 1px solid rgba(234, 88, 12, 0.36); }
 .xmas-gift-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.newyear-spark-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; overflow: hidden; }
+.newyear-spark { position: absolute; top: -12px; left: var(--x, 50%); width: var(--sz, 5px); height: var(--sz, 5px); border-radius: 50%; background: radial-gradient(circle, #fef08a 0%, #f59e0b 65%, rgba(220, 38, 38, 0.6) 100%); box-shadow: 0 0 8px rgba(251, 191, 36, 0.85); animation: xmasFall var(--s, 9s) linear var(--d, 0s) infinite; }
+.ny-promo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.ny-promo-pill { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(254, 243, 199, 0.45); border: 1px solid rgba(245, 158, 11, 0.32); font-size: 13px; }
+.ny-voucher-box { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed rgba(234, 88, 12, 0.24); }
+.ny-merge-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.ny-voucher-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ny-voucher-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.35); background: rgba(255, 255, 255, 0.65); font-size: 12px; }
+.ny-voucher-chip.tier-silver { border-color: rgba(59, 130, 246, 0.4); background: rgba(239, 246, 255, 0.72); }
+.ny-voucher-chip.tier-gold { border-color: rgba(168, 85, 247, 0.42); background: rgba(250, 245, 255, 0.78); }
+.ny-voucher-chip.tier-prism { border-color: rgba(234, 179, 8, 0.65); background: linear-gradient(135deg, rgba(254, 249, 195, 0.85), rgba(254, 215, 170, 0.72)); }
+.ny-voucher-meta { display: flex; flex-direction: column; gap: 2px; }
+.ny-cashout-btn { padding: 3px 8px; font-size: 11px; }
+.ny-market-banner { grid-column: 1 / -1; background: linear-gradient(135deg, rgba(220, 38, 38, 0.10), rgba(245, 158, 11, 0.12)); border: 1px solid rgba(234, 88, 12, 0.34); display: flex; flex-direction: column; gap: 8px; }
+.ny-disc-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ny-disc-pill { padding: 4px 10px; font-size: 12px; }
+.price-orig { text-decoration: line-through; opacity: 0.6; font-size: 0.9em; margin-right: 4px; }
+.price-disc { color: #dc2626; }
+.ny-save-line { color: #b45309; }
+.ny-sell-select-row { margin-top: 10px; }
 .card.is-special-car { border: 1px solid rgba(234, 179, 8, 0.45); background: linear-gradient(180deg, rgba(254, 249, 195, 0.22), transparent); }
 .special-card-title { flex-wrap: wrap; row-gap: 4px; }
 .special-card-title .car-name { flex: 1 1 auto; min-width: 0; white-space: normal; overflow: visible; text-overflow: unset; line-height: 1.3; }

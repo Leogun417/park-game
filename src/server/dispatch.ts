@@ -28,7 +28,15 @@ export function createDispatch(services: Pick<GameServices,
   | 'db' | 'fail' | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'localDayKey' | 'modelOf' | 'ok'
   | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'readBody' | 'requireUser' | 'sendSse'
   | 'trimHistory' | 'uid'
-> & { activeEvent?: (time?: number) => SeasonalEvent | null }) {
+> & {
+  activeEvent?: (time?: number) => SeasonalEvent | null;
+  grantEventVoucher?: (
+    playerId: string,
+    eventId: string,
+    opts: { boosted?: boolean; source: string },
+    time?: number
+  ) => { id: string; tier: string; tierName: string; icon: string; label: string } | null;
+}) {
   const {
     ITEM_MAP, LEDGER_MAX_ROWS, MAX_PER_MODEL, MODELS, countCars, createCar, crypto, db, fail,
     fleetEconomyIndex, itemPriceForPlayer, localDayKey, modelOf, ok, purgeExpiredCars,
@@ -321,8 +329,8 @@ export function createDispatch(services: Pick<GameServices,
       }
       const useLuck = Boolean(b.useLuck);
       if (useLuck) {
-        if (mission.minTier < 2) {
-          throw Object.assign(new Error('「副业幸运符」仅支持 T2+ 常规副业派遣使用'), { status: 400 });
+        if (mission.minTier < 2 && mission.id !== 'newyear_parade') {
+          throw Object.assign(new Error('「副业幸运符」仅支持 T2+ 常规副业或元旦贺岁巡游使用'), { status: 400 });
         }
         const luckInv = db.get<{ qty: number }>("SELECT qty FROM player_items WHERE playerId = ? AND itemId = 'dispatch_luck'", player.id);
         if (!luckInv || luckInv.qty <= 0) {
@@ -377,7 +385,7 @@ export function createDispatch(services: Pick<GameServices,
 
       let totalCoins = baseCoins;
       const notes: string[] = [`保底酬劳 +${baseCoins.toLocaleString('zh-CN')} 金币`];
-      let bonusType: 'none' | 'item' | 'temp_car' | 'cash_convert' = 'none';
+      let bonusType: 'none' | 'item' | 'temp_car' | 'cash_convert' | 'voucher' = 'none';
       let bonusName = '';
 
       const roll = crypto.randomInt(0, 10000);
@@ -396,6 +404,20 @@ export function createDispatch(services: Pick<GameServices,
               ? `📦 ${player.username} 派 ${model.name} 搬家拉货竟撞大运，业主顺手借出 8 小时特殊车「${resCar.tempModel.name}」！`
               : `📦 ${player.username} 派 ${model.name} 搬家拉货触发特殊车彩蛋，${resCar.note}！`, time);
           feedPushed = true;
+        }
+      } else if (mission.id === 'newyear_parade') {
+        // 100% 必掉 1 张随机焕新券；T4+ 车型或勾选幸运符提升金/彩券权重
+        const boosted = model.tier >= 4 || Boolean(row.luckBoost);
+        const granted = services.grantEventVoucher?.(player.id, missionEventId || 'newyear_2027', { boosted, source: 'dispatch' }, time) || null;
+        if (granted) {
+          notes.push(`必掉 ${granted.icon}「${granted.tierName} · ${granted.label}」×1`);
+          bonusType = 'voucher';
+          bonusName = `${granted.tierName} · ${granted.label}`;
+          if (granted.tier === 'prism') {
+            pushFeed('DISPATCH_BONUS', player.id, player.username, null, null,
+              `🎊 锦鲤降临！${player.username} 派 ${model.name} 跑贺岁车展巡游，喜提头彩 ${granted.icon}「${granted.tierName} · ${granted.label}」！`, time);
+            feedPushed = true;
+          }
         }
       } else if (mission.id === 'xmas_delivery') {
         // 18% 掉 8h 随机特殊限定车 + 16% 掉道具（含限定发糖烟花 / 执法免责券）
