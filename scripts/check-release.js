@@ -53,7 +53,7 @@ async function main() {
     const page = await fetch(base, { signal: AbortSignal.timeout(4000) });
     assert.equal(page.status, 200);
     const html = await page.text();
-    assert.match(html, /src="\/generated\/app\.bundle\.js"/);
+    assert.match(html, /src="\/generated\/app\.bundle\.js(?:\?[^"]*)?"/);
     const bundle = await fetch(new URL('/generated/app.bundle.js', base), { signal: AbortSignal.timeout(4000) });
     assert.equal(bundle.status, 200, '/generated/app.bundle.js');
     assert.match(bundle.headers.get('content-type') || '', /javascript/, '/generated/app.bundle.js');
