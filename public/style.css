@@ -6836,7 +6836,12 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   75% { transform: scale(0.99, 1.015) translateY(-1px); }
 }
 
-/* sp05 幽灵光学概念车：明显半隐身呼吸 + 车身自身光学折射微闪（零外框、零光圈） */
+/* sp05 幽灵光学概念车：半隐身呼吸 + 光学折射微闪 + 科技粒子扫描线（进场动画未停稳前自动隐藏） */
+.bay-special-fx {
+  position: absolute; inset: 0; pointer-events: none; z-index: 4;
+  display: flex; align-items: center; justify-content: center;
+}
+.bay-special-fx.moving { opacity: 0; visibility: hidden; }
 .parking-bay[data-special-car="sp05"] .bay-car {
   animation: spStealthPhase 4.2s ease-in-out infinite;
 }
@@ -6847,6 +6852,31 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   49% { opacity: 0.42; filter: blur(0.3px) brightness(1.08); transform: translateX(-1.5px); }
   54% { opacity: 0.26; filter: blur(0.8px) brightness(1.14) hue-rotate(-10deg); transform: translateX(0.5px); }
   64% { opacity: 0.38; filter: blur(0.3px); transform: translateX(0); }
+}
+.bay-stealth-scan {
+  position: absolute; left: 10%; right: 10%; height: 2.5px; border-radius: 99px;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.95), #e0f2fe, rgba(56, 189, 248, 0.95), transparent);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.9);
+  animation: spStealthScan 2.8s linear infinite;
+}
+@keyframes spStealthScan {
+  0% { top: 18%; opacity: 0; }
+  15% { opacity: 0.95; }
+  85% { opacity: 0.95; }
+  100% { top: 82%; opacity: 0; }
+}
+.bay-stealth-dot {
+  position: absolute; width: 4px; height: 4px; border-radius: 50%;
+  background: #e0f2fe; box-shadow: 0 0 8px 1.5px rgba(56, 189, 248, 0.95);
+  animation: spStealthDot 2.4s ease-in-out infinite;
+}
+.bay-stealth-dot.d1 { left: 26%; top: 34%; }
+.bay-stealth-dot.d2 { left: 64%; top: 52%; animation-delay: 0.8s; }
+.bay-stealth-dot.d3 { left: 44%; top: 68%; animation-delay: 1.5s; }
+@keyframes spStealthDot {
+  0%, 100% { transform: scale(0.4) translateY(4px); opacity: 0; }
+  45% { transform: scale(1.15) translateY(-4px); opacity: 0.95; }
+  80% { transform: scale(0.6) translateY(-10px); opacity: 0; }
 }
 
 /* 车场级持续环境微特效（z-index 置于地面之上、弹窗之下，肉眼清晰可见又不遮挡车位操作） */

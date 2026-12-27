@@ -338,7 +338,7 @@ export class ParkingScene {
       sprite.remove();
     }
     this.movements.clear();
-    this.bays.querySelectorAll('.bay-car.moving').forEach(el => el.classList.remove('moving'));
+    this.bays.querySelectorAll('.bay-car.moving, .bay-special-fx.moving').forEach(el => el.classList.remove('moving'));
   }
 
   // lotCooldownSec：本账号对该车场的驶离冷却剩余秒数（0 = 无冷却）。
@@ -462,6 +462,9 @@ export class ParkingScene {
         <span class="parking-bay-number">${isPublic ? '🏛️' : isPrime ? '👑' : ''}${number}</span>
         ${tag ? `<span class="bay-status is-${tag.kind}" aria-hidden="true">${tag.short}</span>` : (primeLabel && !isBlockCone ? `<span class="bay-status ${isPublic ? 'is-public' : 'is-prime'}" aria-hidden="true">${primeLabel}</span>` : '')}
         ${car ? vehicleImage(car.model, this.movements.has(slot.id) ? 'bay-car moving' : 'bay-car', true) +
+          (car.model.id === 'sp05'
+            ? `<div class="bay-special-fx is-sp05${this.movements.has(slot.id) ? ' moving' : ''}" aria-hidden="true"><span class="bay-stealth-scan"></span><i class="bay-stealth-dot d1"></i><i class="bay-stealth-dot d2"></i><i class="bay-stealth-dot d3"></i></div>`
+            : '') +
           // 车主名牌：自家车位上的自家车不重复报名字，显示「我的车」
           `<span class="bay-owner" aria-hidden="true">${escapeMarkup(slot.ownerId === currentUserId && car.playerId === currentUserId ? '我的车' : car.ownerNickname)}</span>`
           : isBlockCone && cone ? `<span class="parking-bay-cone" aria-hidden="true">🚧</span><span class="bay-owner" aria-hidden="true">${escapeMarkup(cone.byUsername)}</span>`
@@ -608,7 +611,8 @@ export class ParkingScene {
   }
 
   private toggleParkedCar(slotId: string, hidden: boolean): void {
-    this.bays.querySelector(`[data-scene-slot="${CSS.escape(slotId)}"] .bay-car`)
-      ?.classList.toggle('moving', hidden);
+    const sel = `[data-scene-slot="${CSS.escape(slotId)}"]`;
+    this.bays.querySelector(`${sel} .bay-car`)?.classList.toggle('moving', hidden);
+    this.bays.querySelector(`${sel} .bay-special-fx`)?.classList.toggle('moving', hidden);
   }
 }
