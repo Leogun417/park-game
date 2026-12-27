@@ -6836,13 +6836,17 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   75% { transform: scale(0.99, 1.015) translateY(-1px); }
 }
 
-/* sp05 幽灵光学概念车：仅保留车身柔和光学隐身呼吸（无光圈、无常驻扫描条） */
+/* sp05 幽灵光学概念车：明显半隐身呼吸 + 车身自身光学折射微闪（零外框、零光圈） */
 .parking-bay[data-special-car="sp05"] .bay-car {
-  animation: spStealthPhase 3.8s ease-in-out infinite;
+  animation: spStealthPhase 4.2s ease-in-out infinite;
 }
 @keyframes spStealthPhase {
-  0%, 100% { opacity: 0.94; }
-  50% { opacity: 0.56; }
+  0%, 100% { opacity: 0.96; filter: none; transform: translateX(0); }
+  38% { opacity: 0.34; filter: blur(0.4px) saturate(1.15); transform: translateX(0); }
+  45% { opacity: 0.24; filter: blur(1px) brightness(1.18) hue-rotate(14deg); transform: translateX(1.5px); }
+  49% { opacity: 0.42; filter: blur(0.3px) brightness(1.08); transform: translateX(-1.5px); }
+  54% { opacity: 0.26; filter: blur(0.8px) brightness(1.14) hue-rotate(-10deg); transform: translateX(0.5px); }
+  64% { opacity: 0.38; filter: blur(0.3px); transform: translateX(0); }
 }
 
 /* 车场级持续环境微特效（z-index 置于地面之上、弹窗之下，肉眼清晰可见又不遮挡车位操作） */
