@@ -382,6 +382,7 @@ export interface ApiResponses {
   '/api/report': {
     driftUntil?: number;
     drifted?: boolean;
+    nightStealth?: boolean;
     driftCharmTriggered?: boolean;
     failed?: boolean;
     waiverApplied?: boolean;

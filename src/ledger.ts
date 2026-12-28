@@ -17,6 +17,7 @@ const LEDGER_NAME: Record<string, string> = {
   CONE_UNLOCK: '拆除反光锥', POKEDEX_REWARD: '图鉴阶段奖励', DISPATCH_REWARD: '副业派遣酬劳',
   EVENT_GIFT: '节日活动礼包', EVENT_VOUCHER_CASHOUT: '焕新券折现红包', SKILL_BONUS: '特殊车技能奖励', TEMP_ABANDON: '体验车折现回收',
   WELCOME_BONUS: '迎宾位停车奖励', WELCOME_FEE: '迎宾招财牌场地费',
+  NIGHT_CRUISE_BONUS: '夜间巡航补贴',
   FRIENDLY_LOT_REWARD: '友善车场口碑补贴', FEED_REACTION: '动态互动彩蛋', PARTY_GIFT: '满院发糖烟花'
 };
 
@@ -26,12 +27,12 @@ const LEDGER_ICON: Record<string, string> = {
   SELL_CAR: '🏷️', ADMIN_ADJUST: '🛠️', MIGRATION_REFUND: '↩️', EXPAND_FLEET: '📈',
   BUY_ITEM: '🎒', ITEM_REFUND: '💝', BOUNTY_REWARD: '🤝', CONE_UNLOCK: '🚧',
   POKEDEX_REWARD: '📖', DISPATCH_REWARD: '💼', EVENT_GIFT: '🎁', EVENT_VOUCHER_CASHOUT: '🧧', SKILL_BONUS: '✨', TEMP_ABANDON: '💱',
-  WELCOME_BONUS: '🏮', WELCOME_FEE: '🏮', FRIENDLY_LOT_REWARD: '🌟', FEED_REACTION: '🎉', PARTY_GIFT: '🧧'
+  WELCOME_BONUS: '🏮', WELCOME_FEE: '🏮', NIGHT_CRUISE_BONUS: '🌙', FRIENDLY_LOT_REWARD: '🌟', FEED_REACTION: '🎉', PARTY_GIFT: '🧧'
 };
 
 function ledgerSource(entry: LedgerEntry, renderPlayer: RenderPlayer): string {
   const name = entry.counterpartyNickname;
-  if (entry.type === 'PARK_INCOME') return name ? '来自「' + renderPlayer('', name) + '」的停车场' : '车场未记录';
+  if (entry.type === 'PARK_INCOME' || entry.type === 'NIGHT_CRUISE_BONUS') return name ? '来自「' + renderPlayer('', name) + '」的停车场' : '车场未记录';
   if (entry.type === 'TICKET_FINE') {
     if (entry.amount > 0) return name ? '来自「' + renderPlayer('', name) + '」的车辆' : '车主未记录';
     return name ? '由「' + renderPlayer('', name) + '」贴条' : '贴条人未记录';

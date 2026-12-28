@@ -1,7 +1,7 @@
 import { valetFee, type ValetMode } from '../shared/valet';
-import { MINUTE_MS, PRIME_SLOT_INDEX, parkingBoostBps, slotMultiplier } from '../shared/economy';
+import { MINUTE_MS, PRIME_SLOT_INDEX, nightCruiseBonusAmount, parkingBoostBps, slotMultiplier } from '../shared/economy';
 import { PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
-import { SPECIAL_MODEL_MAP } from '../shared/special-cars';
+import { isSpecialModelId, SPECIAL_MODEL_MAP } from '../shared/special-cars';
 import type { MovementEvent } from '../shared/movement';
 import type { CarModel, CarRow, GameServices, SlotRow } from './service-types';
 
@@ -157,6 +157,30 @@ export function createVehicleSettlement(services: Pick<GameServices,
     return total;
   }
 
+  /** 稳健/均衡夜间巡航补贴：不可剥夺，离场必发（不计入罚金基数、公共车场不发、限定/体验车折半） */
+  function settleNightCruiseBonus(car: CarRow, slot: SlotRow | null | undefined, baseIncome: number, exitTime: number) {
+    if (!slot || slot.playerId === car.playerId || baseIncome <= 0) return 0;
+    const isPublic = isPublicLotId(slot.playerId);
+    if (isPublic) return 0;
+    const model = modelOf(car);
+    const isTempOrSpecial = Boolean((car.expiresAt && car.expiresAt > 0) || isSpecialModelId(car.modelId));
+    const { amount } = nightCruiseBonusAmount({
+      style: model.style,
+      income: baseIncome,
+      parkedAt: car.parkedAt,
+      exitTime,
+      isPublic,
+      isTempOrSpecial,
+      capMinutes: CAP_MINUTES
+    });
+    if (amount > 0) {
+      const host = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', slot.playerId);
+      db.run('UPDATE players SET coins = coins + ? WHERE id = ?', amount, car.playerId);
+      pushLedger(car.playerId, 'NIGHT_CRUISE_BONUS', amount, car.id, exitTime, host?.username ?? null);
+    }
+    return amount;
+  }
+
   function settle(playerIds: ReadonlySet<string> | undefined = undefined) {
     const time = Date.now();
     purgeExpiredCars(time);
@@ -247,6 +271,7 @@ export function createVehicleSettlement(services: Pick<GameServices,
               }
             }
             const perks = settleSafeExitPerks(car, slot, gross, car.valetAt, ownerName);
+            const nightBonus = settleNightCruiseBonus(car, slot, gross, car.valetAt);
             const cooldownBase = requestedMode === 'relocate' ? Math.max(car.valetAt, now) : car.valetAt;
             recordExitCooldown(car.playerId, slot.playerId, cooldownBase);
 
@@ -258,10 +283,11 @@ export function createVehicleSettlement(services: Pick<GameServices,
               db.run('UPDATE players SET coins = coins - ? WHERE id = ?', fee, car.playerId);
               pushLedger(car.playerId, 'VALET_FEE', -fee, car.id, car.valetAt);
             }
-            recordParkingHistory(slot, car, ownerName, car.valetAt, gross + skillBonus + perks.visitorBonus, 0, 'valet', false, fee);
+            recordParkingHistory(slot, car, ownerName, car.valetAt, gross + skillBonus + perks.visitorBonus + nightBonus, 0, 'valet', false, fee);
             releaseCar(car.id);
             returns.push({ ...movement(slot, car, 'out', 'valet'), by: '代驾' });
 
+            const nightBonusNote = nightBonus > 0 ? `，🌙 夜间巡航补贴 +${nightBonus.toLocaleString('zh-CN')}` : '';
             if (nextSlot) {
               const ownerRow = db.get<{ unlockedModels: string }>('SELECT unlockedModels FROM players WHERE id = ?', car.playerId);
               const bonusPct = pokedexBonusPct(parseUnlockedCount(ownerRow?.unlockedModels));
@@ -276,12 +302,12 @@ export function createVehicleSettlement(services: Pick<GameServices,
               newParkingId, nextSlot.id, now, now, factor, nextSlot.id, now, car.id);
               const nextHostName = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', nextSlot.playerId)?.username || '好友';
               pushFeed('VALET_RETURN', null, '系统', car.playerId, ownerName,
-                `🚕 预约代驾已结算 ${ownerName} 的 ${modelOf(car).name}（收入 ${gross.toLocaleString('zh-CN')}，代驾费 ${fee.toLocaleString('zh-CN')}），并自动挪至 ${nextHostName} 的 ${nextSlot.index + 1} 号位续停！`, car.valetAt);
+                `🚕 预约代驾已结算 ${ownerName} 的 ${modelOf(car).name}（收入 ${gross.toLocaleString('zh-CN')}${nightBonusNote}，代驾费 ${fee.toLocaleString('zh-CN')}），并自动挪至 ${nextHostName} 的 ${nextSlot.index + 1} 号位续停！`, car.valetAt);
               returns.push({ ...movement(nextSlot, { ...car, parkingId: newParkingId, valetAt: 0 }, 'in', 'park'), by: '代驾' });
             } else {
               const fallbackNote = requestedMode === 'relocate' ? '未找到合适空位，已送回库（按回库 8% 计费）' : '已送回库';
               pushFeed('VALET_RETURN', null, '系统', car.playerId, ownerName,
-                `🛵 预约代驾${fallbackNote}：${ownerName} 的 ${modelOf(car).name}（本趟收入 ${gross.toLocaleString('zh-CN')}，代驾费 ${fee.toLocaleString('zh-CN')}）`, car.valetAt);
+                `🛵 预约代驾${fallbackNote}：${ownerName} 的 ${modelOf(car).name}（本趟收入 ${gross.toLocaleString('zh-CN')}${nightBonusNote}，代驾费 ${fee.toLocaleString('zh-CN')}）`, car.valetAt);
             }
             if (!car.expiresAt || car.expiresAt > now) continue;
           } else {
@@ -290,9 +316,13 @@ export function createVehicleSettlement(services: Pick<GameServices,
             const perks = slot && slot.playerId !== car.playerId
               ? settleSafeExitPerks(car, slot, income, car.expiresAt, ownerName)
               : { visitorBonus: 0, shieldRefund: 0 };
+            const nightBonus = slot && slot.playerId !== car.playerId
+              ? settleNightCruiseBonus(car, slot, income, car.expiresAt)
+              : 0;
             if (slot && slot.playerId !== car.playerId) {
-              recordParkingHistory(slot, car, ownerName, car.expiresAt, income + perks.visitorBonus, 0, 'admin');
+              recordParkingHistory(slot, car, ownerName, car.expiresAt, income + perks.visitorBonus + nightBonus, 0, 'admin');
             }
+            income += nightBonus;
             if (slot) moveEvent = { ...movement(slot, car, 'out', 'expired'), by: '系统' };
           }
         }
@@ -311,5 +341,5 @@ export function createVehicleSettlement(services: Pick<GameServices,
     return notifications.length;
   }
 
-  return { settleCar, settleToWallet, settle, settleSafeExitPerks, findValetRelocateSlot, releaseCar, movement, purgeExpiredCars };
+  return { settleCar, settleToWallet, settleNightCruiseBonus, settle, settleSafeExitPerks, findValetRelocateSlot, releaseCar, movement, purgeExpiredCars };
 }

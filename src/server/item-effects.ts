@@ -16,7 +16,7 @@ export function createItemEffects(services: Pick<GameServices,
   | 'SHIELD_MAX_AGE_MS' | 'SHIELD_PAIR_CD_MS' | 'VALET_VOUCHER_TTL_MS' | 'db' | 'fail'
   | 'fleetEconomyIndex' | 'itemPriceForPlayer' | 'localDayKey' | 'modelOf' | 'movement' | 'ok' | 'pushFeed' | 'pushLedger'
   | 'readBody' | 'recordExitCooldown' | 'recordMunicipalIncome' | 'recordParkingHistory' | 'releaseCar' | 'requireUser' | 'sendSse'
-  | 'purgeExpiredCars' | 'settleToWallet' | 'trimHistory' | 'uid'
+  | 'purgeExpiredCars' | 'settleToWallet' | 'settleNightCruiseBonus' | 'trimHistory' | 'uid'
 > & { syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown }) {
   const {
     BOUNTY_MIN_PARKED_MS, CAP_MINUTES, CONE_DURATION_MS, CONE_FREE_KICK_MS,
@@ -25,7 +25,7 @@ export function createItemEffects(services: Pick<GameServices,
     INSURE_MAX_AGE_MS, ITEM_MAP, LEDGER_MAX_ROWS,
     SHIELD_MAX_AGE_MS, SHIELD_PAIR_CD_MS, VALET_VOUCHER_TTL_MS, db, fail, fleetEconomyIndex,
     itemPriceForPlayer, localDayKey, modelOf, movement, ok, pushFeed, pushLedger, readBody, recordExitCooldown,
-    recordMunicipalIncome, recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, trimHistory, uid
+    recordMunicipalIncome, recordParkingHistory, releaseCar, requireUser, sendSse, purgeExpiredCars, settleToWallet, settleNightCruiseBonus, trimHistory, uid
   } = services;
 
   function hasActiveEscort(playerId: string, time: number): boolean {
@@ -386,8 +386,9 @@ export function createItemEffects(services: Pick<GameServices,
         }
         pushFeed('BIG_REPORT', player.id, player.username, car.playerId, carOwner?.username || null,
           `${player.username} 使用「随手拍加急单」全额拿下 ${carOwner?.username || '好友'} 的 ${modelOf(car).name}，现场赚取线人费 ${informantFee.toLocaleString('zh-CN')} 金币${escortApplied ? '（护航减半）' : ''}！`, time);
+        const nightBonus = settleNightCruiseBonus(car, slot, income, time);
         recordExitCooldown(car.playerId, slot.playerId, time);
-        recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'report');
+        recordParkingHistory(slot, car, carOwner?.username || '好友', time, income + nightBonus, amount, 'report');
         releaseCar(car.id);
         db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
         db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -398,7 +399,7 @@ export function createItemEffects(services: Pick<GameServices,
         }
         const escortTriggered = maybeTriggerEscort(car.playerId, time);
         trimHistory('ledger', LEDGER_MAX_ROWS);
-        return { shielded: false as const, fine: amount, paidPrice: paidRef, feeCap: bounty.feeCap, informantFee, poolBasis, poolCredit, insured, escortApplied, escortTriggered, income, isBigFish };
+        return { shielded: false as const, fine: amount, paidPrice: paidRef, feeCap: bounty.feeCap, informantFee, poolBasis, poolCredit, insured, escortApplied, escortTriggered, income, nightBonus, isBigFish };
       });
       if (result.shielded) {
         sendSse({ type: 'refresh' });
@@ -409,8 +410,9 @@ export function createItemEffects(services: Pick<GameServices,
       }
       const event = { ...movement(slot, car, 'out', 'report'), by: player.username };
       sendSse(event);
-      sendSse({ type: 'ticketed', by: player.username + '（随手拍）', fine: result.fine, income: result.income,
+      sendSse({ type: 'ticketed', by: player.username + '（随手拍）', fine: result.fine, income: result.income + result.nightBonus,
         message: (result.insured ? '违停保单生效帮你砍掉了 60% 罚单！' : result.escortApplied ? '🛡️ 轻量护航生效，本次正常罚金减半！' : '你的车被随手拍加急单全额举报赶走') +
+          (result.nightBonus > 0 ? ' 🌙 夜间巡航补贴 +' + result.nightBonus.toLocaleString('zh-CN') + ' 已照常入账！' : '') +
           (result.escortTriggered ? ' 触发【轻量护航】：下次被举报减半 + 获赠免费代驾券 ×1！' : '') }, car.playerId);
       sendSse({ type: 'feed' });
       services.syncPublicLots?.(time);

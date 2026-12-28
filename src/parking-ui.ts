@@ -959,7 +959,7 @@ export function createParkingUi({
       '：扣车主 ' + money(q.fine) + '、你现场拿 ' + money(q.instantReward) +
       (q.isBigFish ? '，另计次日分红' : '（不计分红）'));
     if (q.driftRate > 0) {
-      lines.push('被甩尾 ' + pct(q.driftRate) + '：双方都不扣钱，你 15 分钟不能再举报');
+      lines.push((q.isNightStealth ? '🌙 雾夜隐匿 ' : '被甩尾 ') + pct(q.driftRate) + '：双方都不扣钱，你 15 分钟不能再举报');
     }
     if (q.failureRate > 0) {
       const cdMin = q.failCooldownMinutes || 30;
@@ -1324,10 +1324,13 @@ export function createParkingUi({
         const d = await api('/api/report', { method: 'POST', body: { reportStage: car.ticketPenalty?.report.stage, parkingId, slotId: slot.id, carId: car.id, useWaiver } });
         if (d.drifted) {
           closeModal();
-          playSpecialSkillFx('drift', slot.index, d.driftCharmTriggered ? '🛞 神龙摆尾逃脱！' : undefined);
-          toast(d.driftCharmTriggered
-            ? '🛞 对方触发「排水渠甩尾符」神龙摆尾逃脱！本次无收支，你冷却 15 分钟，对方免疫免费举报 30 分钟。'
-            : '对方甩尾，本次无收支，免费举报冷却 15 分钟，车辆免疫免费举报 60 分钟。');
+          playSpecialSkillFx(d.nightStealth ? 'stealth' : 'drift', slot.index,
+            d.nightStealth ? '🌙 雾夜隐匿！' : d.driftCharmTriggered ? '🛞 神龙摆尾逃脱！' : undefined);
+          toast(d.nightStealth
+            ? '🌙 对方触发雾夜隐匿避开举报！本次无收支，免费举报冷却 15 分钟，车辆免疫免费举报 60 分钟。'
+            : d.driftCharmTriggered
+              ? '🛞 对方触发「排水渠甩尾符」神龙摆尾逃脱！本次无收支，你冷却 15 分钟，对方免疫免费举报 30 分钟。'
+              : '对方甩尾，本次无收支，免费举报冷却 15 分钟，车辆免疫免费举报 60 分钟。');
           scheduleRefresh();
         } else if (d.failed) {
           closeModal();

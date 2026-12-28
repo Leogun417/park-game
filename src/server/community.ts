@@ -352,7 +352,7 @@ export function createCommunity(services: Pick<GameServices,
 
     const topEarner = db.get(`SELECT p.id, p.username, sum(l.amount) AS total
       FROM ledger l JOIN players p ON p.id = l.playerId
-      WHERE l.type = 'PARK_INCOME' AND l.amount > 0 AND l.createdAt >= ? AND l.createdAt < ? AND p.status = 'active'
+      WHERE l.type IN ('PARK_INCOME', 'NIGHT_CRUISE_BONUS') AND l.amount > 0 AND l.createdAt >= ? AND l.createdAt < ? AND p.status = 'active'
       GROUP BY l.playerId ORDER BY total DESC LIMIT 1`, prevMon, thisMon);
     const topTicketer = db.get(`SELECT p.id, p.username, count(*) AS cnt, sum(l.amount) AS total
       FROM ledger l JOIN players p ON p.id = l.playerId

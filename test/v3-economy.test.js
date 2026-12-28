@@ -764,7 +764,8 @@ test('幻影低调位 8 小时免费举报保留此前到手峰值，赏金和�
   const result = await request('report', reporter.token, { carId, slotId });
   assert.equal(result.fine, report.fine);
   assert.equal(result.poolCredit, report.poolCredit);
-  assert.equal(await coins(owner), before + 67982);
+  // 04:00–12:00 含 4h 夜间，限时体验均衡车按半档（13%）照常发放夜间巡航补贴 8,814
+  assert.equal(await coins(owner), before + 67982 + 8814);
   assert.equal(await coins(reporter), balance + 30428);
 });
 
@@ -1111,6 +1112,8 @@ test('早举报 4 档梯度惩罚：罚款与冷却递增、溢价入市政金�
   assert.equal(nightQuote.failMultiplier, 1.0);
   assert.equal(nightQuote.failCooldownMinutes, 30);
   assert.equal(nightQuote.failCreditPenaltyRate, 0);
+  // 夜间大肥鱼 B 车有 15% 雾夜隐匿（roll >= 0.85），roll = 0.70 落在普通失败区间
+  setRoll(0.70);
   const nightFail = await request('report', c.token, target);
   assert.equal(nightFail.failed, true);
   assert.equal(nightFail.failTier, 1);

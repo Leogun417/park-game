@@ -386,4 +386,75 @@ test('夜间（00:00–08:00）二次函数曲线：成功率开口向上 ≤75%
   assert.equal(aggDay.isNight, false);
   assert.equal(aggDay.nightRelocateRate, 0);
   assert.equal(aggDay.report.nightRelocateRate, 0);
+
+  // 稳健/均衡夜间雾夜隐匿：拉平夜间防抓率，且不把缩减的成功率塞进失败罚款
+  const steady = { style: 'S', inc8h: 17700, fine8h: 5160 };
+  const steadyNight4 = economy.enforcementQuote({
+    ...steady, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: p4
+  }).report;
+  assert.equal(steadyNight4.isNightStealth, true);
+  assert.equal(steadyNight4.driftRate, 0.25);
+  assert.ok(Math.abs(steadyNight4.successRate - 0.30) < 1e-9);
+  assert.ok(Math.abs(steadyNight4.failureRate - 0.45) < 1e-9);
+
+  const balancedNight4 = economy.enforcementQuote({
+    ...balanced, parkedMs: 360 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: p4
+  }).report;
+  assert.equal(balancedNight4.isNightStealth, true);
+  assert.equal(balancedNight4.driftRate, 0.15);
+  assert.ok(Math.abs(balancedNight4.successRate - 0.34) < 1e-9);
+  assert.ok(Math.abs(balancedNight4.failureRate - 0.51) < 1e-9);
+
+  // 白天不触发雾夜隐匿，且单次停放触发过一次后不再触发
+  const steadyDay = economy.enforcementQuote({
+    ...steady, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: economy.nightReportProfile(atHour(12))
+  }).report;
+  assert.equal(steadyDay.isNightStealth, false);
+  assert.equal(steadyDay.driftRate, 0);
+
+  const steadyNight4Used = economy.enforcementQuote({
+    ...steady, parkedMs: 420 * economy.MINUTE_MS, boostBps: 10000, isPrime: true,
+    reporterIndex: 100000, nightProfile: p4, driftUsed: true
+  }).report;
+  assert.equal(steadyNight4Used.isNightStealth, false);
+  assert.equal(steadyNight4Used.driftRate, 0);
+});
+
+test('稳健/均衡夜间巡航补贴按夜间有效分钟占比计算，20:00 与 04:00 对称，公共车场不发且体验车折半', () => {
+  const atHour = (h, m = 0) => Date.parse(`2026-12-28T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+08:00`);
+  const H = 60 * economy.MINUTE_MS;
+
+  // 纯夜 00:00–08:00：S +24%、B +26%、A 0%
+  const sFull = economy.nightCruiseBonusAmount({ style: 'S', income: 50000, parkedAt: atHour(0), exitTime: atHour(0) + 8 * H });
+  const bFull = economy.nightCruiseBonusAmount({ style: 'B', income: 50000, parkedAt: atHour(0), exitTime: atHour(0) + 8 * H });
+  const aFull = economy.nightCruiseBonusAmount({ style: 'A', income: 50000, parkedAt: atHour(0), exitTime: atHour(0) + 8 * H });
+  assert.equal(sFull.nightMinutes, 480);
+  assert.equal(sFull.amount, 12000);
+  assert.equal(bFull.amount, 13000);
+  assert.equal(aFull.amount, 0);
+
+  // 20:00–04:00 与 04:00–12:00 同样 4h 落入夜间，补贴精确对称
+  const evening = economy.nightCruiseBonusAmount({ style: 'S', income: 50000, parkedAt: atHour(20), exitTime: atHour(20) + 8 * H });
+  const dawn = economy.nightCruiseBonusAmount({ style: 'S', income: 50000, parkedAt: atHour(4), exitTime: atHour(4) + 8 * H });
+  assert.equal(evening.nightMinutes, 240);
+  assert.equal(dawn.nightMinutes, 240);
+  assert.equal(evening.amount, 6000);
+  assert.equal(dawn.amount, 6000);
+
+  // 超时停满 10h（00:00–10:00）：有效分钟封顶 480m，不按 10h 稀释夜间占比
+  const overtime = economy.nightCruiseBonusAmount({ style: 'S', income: 50000, parkedAt: atHour(0), exitTime: atHour(0) + 10 * H });
+  assert.equal(overtime.effectiveMinutes, 480);
+  assert.equal(overtime.nightMinutes, 480);
+  assert.equal(overtime.amount, 12000);
+
+  // 公共车场不发放、限定/体验车折半、夜间不足 60m 不发放
+  const pub = economy.nightCruiseBonusAmount({ style: 'S', income: 50000, parkedAt: atHour(0), exitTime: atHour(0) + 8 * H, isPublic: true });
+  const temp = economy.nightCruiseBonusAmount({ style: 'S', income: 50000, parkedAt: atHour(0), exitTime: atHour(0) + 8 * H, isTempOrSpecial: true });
+  const short = economy.nightCruiseBonusAmount({ style: 'S', income: 5000, parkedAt: atHour(0), exitTime: atHour(0) + 59 * economy.MINUTE_MS });
+  assert.equal(pub.amount, 0);
+  assert.equal(temp.amount, 6000);
+  assert.equal(short.amount, 0);
 });

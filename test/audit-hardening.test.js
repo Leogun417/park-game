@@ -344,7 +344,7 @@ test('E5/E6/E8 经济防合谋：免费随手拍撞暗盾不印慰问金、低�
   const nightMs = Date.parse('2026-12-26T04:00:00+08:00');
   const origDateNow = Date.now;
   Date.now = () => nightMs;
-  crypto.randomInt = () => 9999; // 夜间大肥鱼 60% 失败，抽中失败
+  crypto.randomInt = () => 7000; // 夜间大肥鱼 B 车：34% 成功 / 51% 失败 / 15% 雾夜隐匿，0.70 落在失败区间
   try {
     db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");
     db.run('DELETE FROM report_hides');

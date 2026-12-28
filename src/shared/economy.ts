@@ -43,6 +43,51 @@ export const REPORT_BIG_FISH_BONUS_MAX = 1.65;
 export const REPORT_COOLDOWN_MINUTES = 30;
 export const REPORT_FAIL_COOLDOWN_MINUTES = 30;
 
+// 稳健(S)/均衡(B) 夜间（00:00–08:00）雾夜隐匿概率（0 罚金、15m 冷却，不推高普通失败罚款率）
+export const NIGHT_STEALTH_RATES = {
+  S: 0.25,
+  B: 0.15,
+  A: 0
+} as const;
+
+// 稳健(S)/均衡(B) 夜间巡航补贴（不可剥夺，离场必发、不计入罚金基数；公共车场不发放，体验/限定车折半）
+export const NIGHT_CRUISE_MIN_MINUTES = 60;
+export const NIGHT_CRUISE_BONUS_RATES = {
+  S: 0.24,
+  B: 0.26,
+  A: 0
+} as const;
+
+export function nightOverlapMinutes(parkedAt: number, exitTime: number, capMinutes = CAP_MINUTES) {
+  const effectiveMinutes = Math.max(0, Math.min(capMinutes, Math.floor(Math.max(0, exitTime - parkedAt) / MINUTE_MS)));
+  if (effectiveMinutes <= 0 || !parkedAt) return { effectiveMinutes: 0, nightMinutes: 0 };
+  const start = ((Math.floor(parkedAt / MINUTE_MS) + 480) % 1440 + 1440) % 1440;
+  const end = start + effectiveMinutes;
+  const overlap1 = Math.max(0, Math.min(end, 480) - Math.max(start, 0));
+  const overlap2 = Math.max(0, Math.min(end, 1920) - Math.max(start, 1440));
+  return { effectiveMinutes, nightMinutes: overlap1 + overlap2 };
+}
+
+export function nightCruiseBonusAmount(params: {
+  style?: string;
+  income: number;
+  parkedAt: number;
+  exitTime: number;
+  isPublic?: boolean;
+  isTempOrSpecial?: boolean;
+  capMinutes?: number;
+}) {
+  const { style, income, parkedAt, exitTime, isPublic = false, isTempOrSpecial = false, capMinutes = CAP_MINUTES } = params;
+  const baseRate = style === 'S' ? NIGHT_CRUISE_BONUS_RATES.S : style === 'B' ? NIGHT_CRUISE_BONUS_RATES.B : 0;
+  const { effectiveMinutes, nightMinutes } = nightOverlapMinutes(parkedAt, exitTime, capMinutes);
+  if (income <= 0 || isPublic || baseRate <= 0 || effectiveMinutes <= 0 || nightMinutes < NIGHT_CRUISE_MIN_MINUTES) {
+    return { amount: 0, rate: 0, effectiveMinutes, nightMinutes };
+  }
+  const rate = isTempOrSpecial ? baseRate / 2 : baseRate;
+  const amount = Math.floor(income * (nightMinutes / effectiveMinutes) * rate);
+  return { amount, rate, effectiveMinutes, nightMinutes };
+}
+
 export interface ReportFailTier {
   readonly tier: number;
   readonly fineMultiplier: number;
@@ -359,10 +404,16 @@ export function enforcementQuote(params: EnforcementParams) {
   const canDrift = usedDrifts < maxDrifts;
   const bigDriftRate = mods?.bigDriftRate ?? 0.25;
   const earlyDriftRate = mods?.earlyDriftRate ?? 0;
-  // 激进车闪避（甩尾）与夜间成功率互为独立乘区：全天保留独立闪避率，非闪避部分再乘夜间成功率曲线
-  const driftRate = !reportable || !canDrift ? 0
+  const nightStealthRate = night.isNight
+    ? (style === 'S' ? NIGHT_STEALTH_RATES.S : style === 'B' ? NIGHT_STEALTH_RATES.B : 0)
+    : 0;
+  // 激进车闪避（甩尾）与夜间成功率互为独立乘区；稳健/均衡车在夜间（00:00–08:00）享有雾夜隐匿（0 罚金、15m 冷却），
+  // 复用非惩罚闪避槽位，既拉平夜间防抓能力，又不推高普通失败罚款率。
+  const rawDriftRate = !reportable || !canDrift ? 0
     : quote.isBigFish && style === 'A' ? bigDriftRate
     : !quote.isBigFish && earlyDriftRate > 0 ? earlyDriftRate : 0;
+  const isNightStealth = reportable && canDrift && rawDriftRate === 0 && nightStealthRate > 0;
+  const driftRate = isNightStealth ? nightStealthRate : rawDriftRate;
   const baseSuccess = quote.isBigFish ? 1 : quote.successRate;
   const successRate = !reportable ? 0 : Math.max(0, (1 - driftRate) * baseSuccess * night.successCap);
   const failureRate = !reportable ? 0 : Math.max(0, 1 - driftRate - successRate);
@@ -375,7 +426,7 @@ export function enforcementQuote(params: EnforcementParams) {
   const failTier = reportFailTierFor(params.dailyEarlyFailCount ?? 0, quote.isBigFish);
   const failureFine = baseFailureFine > 0 ? Math.round(baseFailureFine * failTier.fineMultiplier) : 0;
   const report = {
-    ...quote, fine, immune, escortApplied, successRate, failureRate, driftRate,
+    ...quote, fine, immune, escortApplied, successRate, failureRate, driftRate, isNightStealth,
     isNight: night.isNight,
     nightMultiplier,
     nightSuccessCap: night.successCap,

@@ -294,6 +294,7 @@ export interface GameServices {
   sendSse(event: object, playerId?: string): void;
   settle(playerIds?: ReadonlySet<string>): void;
   settleToWallet(car: CarRow, time: number): number;
+  settleNightCruiseBonus(car: CarRow, slot: SlotRow | null | undefined, baseIncome: number, exitTime: number): number;
   slotMultiplier: typeof slotMultiplier;
   trimHistory(table: string, maxRows: number): void;
   uid(prefix: string): string;

@@ -115,6 +115,7 @@ interface ParkingDependencies {
   getHotspotIds?: (time: number) => Set<string>;
   findValetRelocateSlot?: (playerId: string, oldHostId: string, time: number, hotspotIds?: ReadonlySet<string>) => SlotRow | null;
   settleToWallet(car: CarRow, time: number): number;
+  settleNightCruiseBonus?: (car: CarRow, slot: SlotRow | null | undefined, baseIncome: number, exitTime: number) => number;
   trimHistory(table: 'messages' | 'ledger' | 'parking_history', maxRows: number): void;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
   recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: ExitReason, skipTrim?: boolean): void;
@@ -140,7 +141,7 @@ function reject(status: number, message: string): never {
 
 export function createParkingActions({
   db, limits, fleetEconomyIndex, uid, randomInt, purgeExpiredCars, getActiveSlotCone, hasActiveEscort, maybeTriggerEscort, settleSafeExitPerks, nextFleetExpansion, playerPokedexBonus, isHotspotHost, getHotspotIds, findValetRelocateSlot,
-  settleToWallet, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
+  settleToWallet, settleNightCruiseBonus, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, modelOf,
   getTopRival, pushLedger, recordMunicipalIncome, pushFeed, syncPublicLots
 }: ParkingDependencies) {
@@ -229,14 +230,15 @@ export function createParkingActions({
     const baseIncome = settleToWallet(car, time);
     const skillBonus = applyReturnSkillBonus(car, slot, baseIncome, time, username);
     const perks = settleSafeExitPerks(car, slot, baseIncome, time, username);
-    const income = baseIncome + skillBonus + perks.visitorBonus;
+    const nightBonus = settleNightCruiseBonus?.(car, slot, baseIncome, time) ?? 0;
+    const income = baseIncome + skillBonus + perks.visitorBonus + nightBonus;
     if (slot.playerId !== car.playerId) {
       recordExitCooldown(car.playerId, slot.playerId, time);
       recordParkingHistory(slot, car, username, time, income, 0, 'unpark', skipHistoryTrim);
     }
     releaseCar(car.id);
     const event = { ...movement(slot, car, 'out', 'unpark'), by: username };
-    return { income, shieldRefund: perks.shieldRefund, welcomeBonus: perks.visitorBonus, event };
+    return { income, nightBonus, shieldRefund: perks.shieldRefund, welcomeBonus: perks.visitorBonus, event };
   }
 
   function park(player: PlayerRow, input: ParkingInput) {
@@ -551,8 +553,9 @@ export function createParkingActions({
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
         trimHistory('messages', limits.messagesMaxRows);
       }
+      const nightBonus = settleNightCruiseBonus?.(car, slot, income, time) ?? 0;
       recordExitCooldown(car.playerId, slot.playerId, time);
-      recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'ticket');
+      recordParkingHistory(slot, car, carOwner?.username || '好友', time, income + nightBonus, amount, 'ticket');
       // 若车位主贴了自己挂「迎宾招财牌」的访客，视为毁约，立即作废该迎宾牌
       const welcomeCone = getActiveSlotCone(slot.id, time);
       if (welcomeCone && welcomeCone.mode === 'welcome' && welcomeCone.ownerId === slot.playerId) {
@@ -576,7 +579,7 @@ export function createParkingActions({
           `${player.username} 给 ${carOwner?.username || '好友'} 的 ${modelOf(car).name} 贴了条（罚金 ${amount.toLocaleString('zh-CN')}，到手 ${hostReward.toLocaleString('zh-CN')}）${relocateSuffix}`, time);
       }
       trimHistory('ledger', limits.ledgerMaxRows);
-      return { shielded: false as const, amount, hostReward, taxBurned, insured, isRevenge, income, nightRelocate };
+      return { shielded: false as const, amount, hostReward, taxBurned, insured, isRevenge, income, nightBonus, nightRelocate };
     });
     if (txRes.shielded) {
       sendSse({ type: 'refresh' });
@@ -589,21 +592,23 @@ export function createParkingActions({
         income: 0, dailyTicketCount: prevTicketCount, dailyTicketLimit: TICKET_DAILY_FULL_LIMIT
       };
     }
-    const { amount: fine, hostReward, taxBurned, insured, isRevenge, income, nightRelocate } = txRes;
+    const { amount: fine, hostReward, taxBurned, insured, isRevenge, income, nightBonus, nightRelocate } = txRes;
     const event = { ...movement(slot, car, 'out', 'ticket'), by: player.username };
     sendSse(event);
     if (nightRelocate) sendSse(nightRelocate.event);
     const relocateNotice = nightRelocate
       ? '🌙 触发夜间免费代驾，已自动挪至 ' + nightRelocate.hostName + ' 的 ' + (nightRelocate.slot.index + 1) + ' 号位续停！'
       : '';
+    const nightBonusNotice = nightBonus > 0 ? '🌙 夜间巡航补贴 +' + nightBonus.toLocaleString('zh-CN') + ' 已照常入账' : '';
     const baseMsg = (insured ? '【违停险减免60%】' : '') + msg;
+    const msgParts = [baseMsg, nightBonusNotice, relocateNotice].filter(Boolean);
     sendSse({
       type: 'ticketed', reason: 'ticket', by: player.username, modelName: event.model.name,
-      fine, income,
+      fine, income: income + nightBonus,
       nightRelocated: Boolean(nightRelocate),
       relocateHostName: nightRelocate?.hostName,
       relocateSlotIndex: nightRelocate?.slot.index,
-      message: baseMsg && relocateNotice ? baseMsg + ' · ' + relocateNotice : (baseMsg || relocateNotice)
+      message: msgParts.join(' · ')
     }, car.playerId);
     if (fine >= limits.bigFineFeedThreshold) sendSse({ type: 'feed' });
     syncPublicLots?.(time);
@@ -755,18 +760,21 @@ export function createParkingActions({
       const immuneMin = carMods.driftImmuneMinutes ?? 60;
       const driftUntil = time + immuneMin * MINUTE_MS;
       const reportCooldownUntil = time + 15 * MINUTE_MS;
+      const nightStealth = Boolean(previewQuote.isNightStealth);
       db.transaction(() => {
         db.run('UPDATE cars SET driftUntil = ?, driftCount = driftCount + 1 WHERE id = ?', driftUntil, car.id);
         setAttemptCooldown(reportCooldownUntil);
-        const driftText = car.modelId === 'sp01'
-          ? `🌀 ${ownerName} 的秋名山五菱一把排水渠过弯甩掉了 ${player.username} 的举报，免疫免费举报 ${immuneMin} 分钟！`
-          : `${player.username} 举报时，${ownerName} 的${carModel.name} 甩尾成功，免疫免费举报 ${immuneMin} 分钟。`;
+        const driftText = nightStealth
+          ? `🌙 雾夜隐匿生效，${ownerName} 的 ${carModel.name} 避开了 ${player.username} 的夜间举报，免疫免费举报 ${immuneMin} 分钟！`
+          : car.modelId === 'sp01'
+            ? `🌀 ${ownerName} 的秋名山五菱一把排水渠过弯甩掉了 ${player.username} 的举报，免疫免费举报 ${immuneMin} 分钟！`
+            : `${player.username} 举报时，${ownerName} 的${carModel.name} 甩尾成功，免疫免费举报 ${immuneMin} 分钟。`;
         pushFeed('REPORT_DRIFT', player.id, player.username, car.playerId, ownerName, driftText, time);
       });
       sendSse({ type: 'refresh' });
       sendSse({ type: 'feed' });
       return {
-        drifted: true, driftUntil, reportCooldownUntil, isBigFish, todayCount: usedToday,
+        drifted: true, nightStealth, driftUntil, reportCooldownUntil, isBigFish, todayCount: usedToday,
         shielded: false, fine: 0, instantReward: 0, income: 0, consolation: 0, poolCredit: 0
       };
     }
@@ -917,8 +925,9 @@ export function createParkingActions({
         pushFeed('REPORT_STREAK', player.id, player.username, null, null,
           `${player.username} 今日已完成 ${limits.reportStreakMilestone} 次举报，达成社区秩序五杀！`, time);
       }
+      const nightBonus = settleNightCruiseBonus?.(car, slot, income, time) ?? 0;
       recordExitCooldown(car.playerId, slot.playerId, time);
-      recordParkingHistory(slot, car, carOwner?.username || '好友', time, income, amount, 'report');
+      recordParkingHistory(slot, car, carOwner?.username || '好友', time, income + nightBonus, amount, 'report');
       releaseCar(car.id);
       db.run('UPDATE slots SET lastTicketAt = ? WHERE id = ?', time, slot.id);
       db.run('INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -937,7 +946,7 @@ export function createParkingActions({
         `${player.username} 举报了 ${carOwner?.username || '好友'} 的${isBigFish ? '大肥鱼 ' : '早举报 '}${modelOf(car).name}（扣罚 ${amount.toLocaleString('zh-CN')}，现场赏金 +${instantReward.toLocaleString('zh-CN')}${escortApplied ? ' · 护航减半' : ''}）${relocateSuffix}`, time);
       trimHistory('ledger', limits.ledgerMaxRows);
       return {
-        shielded: false as const, amount, insured, escortApplied, escortTriggered, income, instantReward,
+        shielded: false as const, amount, insured, escortApplied, escortTriggered, income, nightBonus, instantReward,
         instantRewardRate: quote.instantRewardRate, fineRate: quote.fineRate,
         creditMultiplier: quote.creditMultiplier, poolCredit, nightRelocate
       };
@@ -953,16 +962,17 @@ export function createParkingActions({
         isBigFish, todayCount: usedToday, creditsLeft: null
       };
     }
-    const { amount: fine, insured, escortApplied, escortTriggered, income, instantReward, instantRewardRate, fineRate, creditMultiplier, poolCredit, nightRelocate } = txRes;
+    const { amount: fine, insured, escortApplied, escortTriggered, income, nightBonus, instantReward, instantRewardRate, fineRate, creditMultiplier, poolCredit, nightRelocate } = txRes;
     const event = { ...movement(slot, car, 'out', 'report'), by: player.username };
     sendSse(event);
     if (nightRelocate) sendSse(nightRelocate.event);
     sendSse({
-      type: 'ticketed', by: player.username + '（举报）', fine, income,
+      type: 'ticketed', by: player.username + '（举报）', fine, income: income + nightBonus,
       nightRelocated: Boolean(nightRelocate),
       relocateHostName: nightRelocate?.hostName,
       relocateSlotIndex: nightRelocate?.slot.index,
       message: (insured ? '违停保单生效帮你砍掉了 60% 罚单！' : escortApplied ? '🛡️ 轻量护航生效，本次正常罚金减半！' : '你的车被其他玩家举报赶走（停车收益已照常入账，罚单已扣除）') +
+        (nightBonus > 0 ? ' 🌙 夜间巡航补贴 +' + nightBonus.toLocaleString('zh-CN') + ' 已照常入账！' : '') +
         (escortTriggered ? ' 触发【轻量护航】：下次被举报减半 + 获赠免费代驾券 ×1！' : '') +
         (nightRelocate ? ' 🌙 触发夜间免费代驾，已自动挪至 ' + nightRelocate.hostName + ' 的 ' + (nightRelocate.slot.index + 1) + ' 号位续停！' : '')
     }, car.playerId);

@@ -202,7 +202,8 @@ test('跨日满产预约由管理员触发补结，保留较长的同场冷却�
   db.run('DROP TRIGGER block_fee');
   await request('admin/settle', adminToken, {});
   assert.equal(await remaining(), 2);
-  assert.equal((await request('me', owner.token)).player.coins, 14659);
+  // 跨夜停满 8h（含 7h 落入 00:00–08:00），均衡车叠加夜间巡航补贴 floor(15933 * 7/8 * 0.26) = 3624
+  assert.equal((await request('me', owner.token)).player.coins, 14659 + 3624);
   assert.equal((await request('slots', owner.token)).lotCooldowns[host.player.id], valetAt + hour);
   assert.equal((await request('parking-history', host.token)).list.length, 1);
 });

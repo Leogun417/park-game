@@ -22,7 +22,7 @@ export interface InactiveScanResult {
 export function createInactiveArchive(services: Pick<GameServices,
   'INACTIVE_ARCHIVE_MS' | 'LEDGER_MAX_ROWS' | 'carsWithContext' | 'crypto' | 'db' | 'localDayKey'
   | 'modelOf' | 'movement' | 'ok' | 'pokedexBonusPct' | 'purgeExpiredCars' | 'pushFeed'
-  | 'recordParkingHistory' | 'releaseCar' | 'requireAdmin' | 'sendSse' | 'settleToWallet'
+  | 'recordParkingHistory' | 'releaseCar' | 'requireAdmin' | 'sendSse' | 'settleToWallet' | 'settleNightCruiseBonus'
   | 'streams' | 'trimHistory' | 'uid'
 > & {
   settleSafeExitPerks: SettleSafeExitPerks;
@@ -32,7 +32,7 @@ export function createInactiveArchive(services: Pick<GameServices,
   const {
     INACTIVE_ARCHIVE_MS, LEDGER_MAX_ROWS, carsWithContext, crypto, db, localDayKey,
     modelOf, movement, ok, pokedexBonusPct, purgeExpiredCars, pushFeed,
-    recordParkingHistory, releaseCar, requireAdmin, sendSse, settleToWallet,
+    recordParkingHistory, releaseCar, requireAdmin, sendSse, settleToWallet, settleNightCruiseBonus,
     streams, trimHistory, uid, settleSafeExitPerks
   } = services;
 
@@ -155,7 +155,8 @@ export function createInactiveArchive(services: Pick<GameServices,
           const gross = settleToWallet(car, now);
           if (slot && slot.playerId !== car.playerId) {
             const perks = settleSafeExitPerks(car, slot, gross, now, p.username);
-            recordParkingHistory(slot, car, p.username, now, gross + perks.visitorBonus, 0, 'admin');
+            const nightBonus = settleNightCruiseBonus(car, slot, gross, now);
+            recordParkingHistory(slot, car, p.username, now, gross + perks.visitorBonus + nightBonus, 0, 'admin');
           }
           releaseCar(car.id);
           if (slot) moveEvents.push({ ...movement(slot, car, 'out', 'archive'), by: '系统' });
@@ -178,7 +179,8 @@ export function createInactiveArchive(services: Pick<GameServices,
           const modelName = modelOf(car).name;
           const gross = settleToWallet(car, now);
           const perks = settleSafeExitPerks(car, slot, gross, now, ownerName);
-          const totalIncome = gross + perks.visitorBonus;
+          const nightBonus = settleNightCruiseBonus(car, slot, gross, now);
+          const totalIncome = gross + perks.visitorBonus + nightBonus;
           recordParkingHistory(slot, car, ownerName, now, totalIncome, 0, 'admin');
           releaseCar(car.id);
           moveEvents.push({ ...movement(slot, car, 'out', 'archive'), by: '系统' });
