@@ -190,6 +190,7 @@ test('体验车先回库或先到期都只结算一次', async t => {
 });
 
 test('均衡车 20 分钟落位保护、贴条 15% 市政税与每日 6 次全额上限', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a, b], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 200000 });
   const aCar = (await request('cars', a.token)).cars[0];
@@ -561,6 +562,7 @@ test('25 万均衡车普通位 4 小时分段计息和一次结清均为 14570',
 });
 
 test('激进车贴条止损按本次收入封顶，报价、分成、钱包与流水一致', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a,b], db, adminToken } = await game(t);
   await request('admin/players/' + a.player.id + '/adjust', adminToken, { amount: 3000000 });
   await request('cars/buy', a.token, { modelId: 'm26' });
@@ -616,6 +618,7 @@ test('路人免费举报与随手拍按止损后金额扣款，现场奖励以�
 });
 
 test('同车重停后旧页面的取车、执法和加急单均不能操作新停放', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-11T12:00:00+08:00'));
   const { request, players: [a,b,c], db, adminToken } = await game(t);
   const carId = (await request('cars', a.token)).cars[0].id;
   const slotId = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id).id;

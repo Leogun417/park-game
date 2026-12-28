@@ -14,7 +14,7 @@ import {
   PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
   TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE,
   REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
-  holdIncentiveQuote, incomeCurveForStyle, incomeCurveRates, parkingHourlyRateAt,
+  holdIncentiveQuote, incomeCurveForStyle, incomeCurveRates, nightCruiseBonusAmount, parkingHourlyRateAt,
   parkingIncomeAt, daylightMinutes, enforcementQuote, reportThresholds, safeParkMinutes, ticketHostReward
 } from './shared/economy.js';
 
@@ -872,6 +872,25 @@ export function createParkingUi({
     if (car.driftUntil && car.driftUntil > now) facts.push(['💨', '甩尾免疫还有 **' + fmtDuration(car.driftUntil - now) + '**']);
     if (car.hiddenUntil && car.hiddenUntil > now) facts.push(['🫥', '隐匿还有 **' + fmtDuration(car.hiddenUntil - now) + '**']);
     if (car.ticketPenalty?.insured) facts.push(['🧾', '投保中 · 罚单 **-60%**']);
+    if (slot.ownerId !== car.playerId && !slot.isPublic && car.parkedAt && (car.model.style === 'S' || car.model.style === 'B')) {
+      const isTempOrSpecial = Boolean((car.expiresAt && car.expiresAt > 0) || car.model.special);
+      const curIncomeEst = Math.max(car.accruedCoin, parkingIncomeAt(baseInc8h, boostBps, Math.min(CAP_MINUTES, Math.floor(parkedMs / MINUTE_MS)), car.model.style));
+      const curNight = nightCruiseBonusAmount({
+        style: car.model.style, income: curIncomeEst, parkedAt: car.parkedAt, exitTime: now, isPublic: false, isTempOrSpecial
+      });
+      const fullNight = nightCruiseBonusAmount({
+        style: car.model.style, income: est8h, parkedAt: car.parkedAt, exitTime: car.parkedAt + CAP_MINUTES * MINUTE_MS, isPublic: false, isTempOrSpecial
+      });
+      if (fullNight.amount > 0) {
+        if (curNight.amount > 0 && curNight.amount < fullNight.amount) {
+          facts.push(['🌙', '夜间巡航补贴：当前 **+' + money(curNight.amount) + '** · 满 8h 预计 **+' + money(fullNight.amount) + '**（离场必发）']);
+        } else if (curNight.amount > 0) {
+          facts.push(['🌙', '夜间巡航补贴 **+' + money(curNight.amount) + '**（离场必发）']);
+        } else {
+          facts.push(['🌙', '夜间巡航补贴：夜间满 1h 起发 · 满 8h 预计 **+' + money(fullNight.amount) + '**（离场必发）']);
+        }
+      }
+    }
     if (slot.ownerId !== car.playerId && car.model.id === 'sp06') {
       const stinkOn = isStinkActive(car.parkedAt || 0, now);
       facts.push(['🗑️', stinkOn ? '臭气 **生效中**（同院他车早 30m 被报 / 洗车费 +15%）' : '臭气光环 **' + Math.max(1, Math.ceil((20 * MINUTE_MS - parkedMs) / MINUTE_MS)) + 'm 后生效**']);
