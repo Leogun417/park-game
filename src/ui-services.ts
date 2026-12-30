@@ -9,6 +9,10 @@ export interface FriendLot {
   name: string;
   parkName: string;
   displayParkName: string;
+  /** 车位主图鉴进度（拜访名牌展示）：称号、已解锁车型数与当前图鉴总数 */
+  pokedexTitle: string;
+  pokedexCount: number;
+  pokedexTotal: number;
   initial: string;
   spots: GameSlot[];
   available: number;
