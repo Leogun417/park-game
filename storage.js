@@ -319,8 +319,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 24) throw new Error('数据库版本比当前程序更新');
-      if (version === 24) return;
+      if (version < 0 || version > 25) throw new Error('数据库版本比当前程序更新');
+      if (version === 25) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -689,6 +689,24 @@ function openStore(dir) {
           CREATE INDEX IF NOT EXISTS event_vouchers_player_event ON event_vouchers(playerId, eventId, status);
         `);
       }
+      function upgradeV25(fromVersion) {
+        if (fromVersion >= 25 && hasTable('security_events')) return;
+        connection.exec(`
+          CREATE TABLE IF NOT EXISTS security_events (
+            id TEXT PRIMARY KEY,
+            playerId TEXT,
+            eventType TEXT NOT NULL,
+            riskDelta INTEGER NOT NULL DEFAULT 0,
+            ip TEXT NOT NULL DEFAULT '',
+            userAgent TEXT NOT NULL DEFAULT '',
+            path TEXT NOT NULL DEFAULT '',
+            detailJson TEXT NOT NULL DEFAULT '{}',
+            createdAt INTEGER NOT NULL
+          ) STRICT;
+          CREATE INDEX IF NOT EXISTS security_events_created ON security_events(createdAt);
+          CREATE INDEX IF NOT EXISTS security_events_player ON security_events(playerId, createdAt);
+        `);
+      }
       function runAllUpgrades(fromVersion) {
         upgradeSpecialCars(fromVersion);
         upgradeV18(fromVersion);
@@ -704,7 +722,8 @@ function openStore(dir) {
         upgradeV22(fromVersion);
         upgradeV23(fromVersion);
         upgradeV24(fromVersion);
-        connection.exec('PRAGMA user_version = 24');
+        upgradeV25(fromVersion);
+        connection.exec('PRAGMA user_version = 25');
       }
       if (version >= 10) {
         runAllUpgrades(version);

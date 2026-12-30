@@ -21,6 +21,9 @@ export function createAdminUi({
     { id: 'renew', label: '体验车时间重设', hint: '为所选玩家现有的限时体验车重新设置截止时间（可提前也可延后）；可指定车型，新截止时间需晚于当前时间。' },
     { id: 'settle', label: '立即结算', hint: '立即更新这些玩家的停车挂账收益。车辆离场时收益进入钱包。' },
     { id: 'reset-pin', label: '重置 PIN', hint: '玩家下次登录时需要重新设置 PIN。' },
+    { id: 'kick', label: '强制踢下线', hint: '立即吊销该玩家全部登录态并断开实时连接，不影响账号数据。' },
+    { id: 'ban', label: '封禁账号', hint: '彻底暂停账号（结算回库并吊销登录态），玩家无法通过重新登录自动解封，仅管理员可解封。' },
+    { id: 'unban', label: '解除封禁', hint: '将已封禁账号恢复为正常状态，允许玩家重新登录。' },
     { id: 'archive', label: '封存账号', hint: '封存后保留该玩家全部数据，但其他玩家将无法访问其车场与榜单；该玩家重新登录上线后会自动解封恢复正常。' },
     { id: 'unarchive', label: '解封账号', hint: '立即解除封存状态，恢复其他玩家对该账号的正常访问。' },
     { id: 'reset', label: '重置玩家', hint: '清空所选玩家的金币、车辆和流水，重新发放初始车辆与车位。' },
@@ -35,12 +38,21 @@ export function createAdminUi({
   };
   let wxTplState: { ok?: boolean; types?: string[]; templates?: Record<string, string>;
     credentials?: { callbackToken: string; appId: string; appSecret: string; gameUrl: string } } | null = null;
+  let securityState: {
+    suspects: { playerId: string; username: string; status: string; score: number; tier: string; lastIp: string; lastUa: string; sseConnected: boolean; recentSignals: { type: string; at: number; delta: number }[] }[];
+    events: { id: string; username: string; eventType: string; riskDelta: number; ip: string; path: string; detailJson: string; createdAt: number }[];
+  } | null = null;
 
   async function loadAdmin() {
     try {
       state.overview = await api('/api/admin/overview');
     } catch (e) {
       state.overview = null;
+    }
+    try {
+      securityState = await api('/api/admin/security') as typeof securityState;
+    } catch (e) {
+      securityState = null;
     }
     try {
       wxTplState = await api('/api/admin/wx-templates');
@@ -173,9 +185,48 @@ export function createAdminUi({
     }).join('');
   }
 
+  function renderAdminSecurity() {
+    const box = $('#adm-security');
+    if (!box) return;
+    if (!securityState) {
+      box.innerHTML = '<div class="empty-state">安全监控数据不可用</div>';
+      return;
+    }
+    const { suspects, events } = securityState;
+    const suspectHtml = suspects.length
+      ? '<table><thead><tr><th>玩家</th><th>风险分/等级</th><th>SSE</th><th>最近 IP / UA</th><th>命中信号</th><th>处置</th></tr></thead><tbody>' +
+        suspects.map(s => {
+          const sigs = s.recentSignals.map(x => esc(x.type) + '(+' + x.delta + ')').join('、') || '-';
+          return '<tr><td><strong>' + esc(s.username) + '</strong></td>' +
+            '<td><span class="badge">' + s.score + ' · ' + esc(s.tier) + '</span></td>' +
+            '<td>' + (s.sseConnected ? '在线' : '离线') + '</td>' +
+            '<td><small>' + esc(s.lastIp || '-') + '<br>' + esc((s.lastUa || '-').slice(0, 48)) + '</small></td>' +
+            '<td><small>' + sigs + '</small></td>' +
+            '<td><button type="button" class="btn" data-sec-act="kick" data-sec-pid="' + esc(s.playerId) + '">踢下线</button> ' +
+            '<button type="button" class="btn danger" data-sec-act="ban" data-sec-pid="' + esc(s.playerId) + '">封禁</button> ' +
+            '<button type="button" class="btn" data-sec-act="clear" data-sec-pid="' + esc(s.playerId) + '">清零</button></td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<div class="sub">当前无异常风险账号。</div>';
+
+    const eventHtml = events.length
+      ? '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">最近安全审计事件（' + events.length + ' 条）</summary>' +
+        '<div style="max-height:260px;overflow:auto;margin-top:6px"><table><thead><tr><th>时间</th><th>玩家</th><th>事件</th><th>风险变化</th><th>IP</th><th>路径</th></tr></thead><tbody>' +
+        events.slice(0, 30).map(ev =>
+          '<tr><td><small>' + esc(formatDateTime(ev.createdAt)) + '</small></td>' +
+          '<td>' + esc(ev.username) + '</td>' +
+          '<td><small>' + esc(ev.eventType) + '</small></td>' +
+          '<td>' + (ev.riskDelta > 0 ? '+' + ev.riskDelta : String(ev.riskDelta)) + '</td>' +
+          '<td><small>' + esc(ev.ip || '-') + '</small></td>' +
+          '<td><small>' + esc(ev.path || '-') + '</small></td></tr>'
+        ).join('') + '</tbody></table></div></details>'
+      : '';
+    box.innerHTML = suspectHtml + eventHtml;
+  }
+
   function renderAdminPage() {
     const codesBox = $('#adm-codes');
     const playersBox = $('#adm-players');
+    renderAdminSecurity();
     renderWxTemplates();
     renderAdminEvents();
     if (!state.overview) {
@@ -214,10 +265,11 @@ export function createAdminUi({
         '<th>昵称</th><th>状态</th><th>金币</th><th>车辆</th><th>占车位</th><th>操作</th></tr></thead><tbody>' +
         players.map(p => {
           const archived = p.status === 'archived';
-          return '<tr' + (archived ? ' class="adm-row-archived"' : '') + '><td><input type="checkbox" data-admin-player="' + esc(p.id) +
+          const banned = p.status === 'banned';
+          return '<tr' + ((archived || banned) ? ' class="adm-row-archived"' : '') + '><td><input type="checkbox" data-admin-player="' + esc(p.id) +
             '" aria-label="选择 ' + esc(p.nickname) + '"' + (state.adminSelected.has(p.id) ? ' checked' : '') + '></td>' +
             '<td>' + esc(p.nickname) + '</td><td>' +
-            (archived ? '<span class="badge">已封存</span>' : '<span class="hint">正常</span>') +
+            (banned ? '<span class="badge danger">已封禁</span>' : archived ? '<span class="badge">已封存</span>' : '<span class="hint">正常</span>') +
             '</td><td>' + p.coins.toLocaleString('zh-CN') + '</td><td>' +
             p.carCount + (p.tempCarCount ? ' <small>(含' + p.tempCarCount + '体验)</small>' : '') + '</td><td>' + p.usedSlots + '/3</td>' +
             '<td><select class="admin-row-action" data-admin-row="' + esc(p.id) + '" aria-label="' +
@@ -413,6 +465,28 @@ export function createAdminUi({
     };
 
     $('#btn-admin-back').onclick = hideAdminPage;
+
+    $('#adm-security').onclick = async (event) => {
+      const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-sec-act]');
+      if (!btn) return;
+      const act = btn.dataset.secAct;
+      const pid = btn.dataset.secPid;
+      if (!act || !pid) return;
+      btn.disabled = true;
+      try {
+        if (act === 'clear') {
+          await api('/api/admin/security/clear', { method: 'POST', body: { playerId: pid } });
+          toast('已清零风险分');
+        } else {
+          await api('/api/admin/players/batch', { method: 'POST', body: { action: act, playerIds: [pid] } });
+          toast(act === 'ban' ? '已封禁该账号' : '已强制踢下线');
+        }
+        await loadAdmin();
+      } catch (err) {
+        btn.disabled = false;
+        toast(errorMessage(err), true);
+      }
+    };
 
     $('#btn-admin-logout').onclick = async () => {
       state.adminSelected.clear();

@@ -487,10 +487,67 @@ interface RequestOptions { method?: string; body?: object }
 let initialBuild: string | null = null;
 let updateNotified = false;
 let updateHandler: (() => void) | null = null;
+let actionNonce = '';
+let pendingChallenge: Promise<boolean> | null = null;
 
 export function onAppUpdate(handler: () => void): void {
   updateHandler = handler;
   if (updateNotified) handler();
+}
+
+interface SecurityChallenge {
+  id: string;
+  question: string;
+  expiresAt: number;
+}
+
+function promptSecurityChallenge(challenge: SecurityChallenge, verify: (id: string, answer: string) => Promise<void>): Promise<boolean> {
+  if (pendingChallenge) return pendingChallenge;
+  pendingChallenge = new Promise<boolean>((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve(false);
+      return;
+    }
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.62);display:flex;align-items:center;justify-content:center;padding:16px;';
+    overlay.innerHTML =
+      '<div style="background:#fff;color:#0f172a;border-radius:14px;padding:18px 20px;max-width:320px;width:100%;box-shadow:0 16px 40px rgba(0,0,0,.28);">' +
+      '<div style="font-weight:700;font-size:16px;margin-bottom:6px">安全验证</div>' +
+      '<div style="font-size:13px;color:#475569;margin-bottom:12px">检测到操作频率异常，请输入下方算式结果以继续：</div>' +
+      '<div style="font-size:22px;font-weight:700;text-align:center;letter-spacing:1px;padding:10px;background:#f1f5f9;border-radius:10px;margin-bottom:12px">' +
+      challenge.question.replace(/[<>&"]/g, '') + '</div>' +
+      '<form id="sec-chl-form">' +
+      '<input id="sec-chl-input" type="number" inputmode="numeric" required placeholder="输入计算结果" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;margin-bottom:8px">' +
+      '<div id="sec-chl-err" style="font-size:12px;color:#dc2626;min-height:18px;margin-bottom:8px"></div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+      '<button type="button" id="sec-chl-cancel" class="btn">取消</button>' +
+      '<button type="submit" id="sec-chl-ok" class="btn primary">验证</button>' +
+      '</div></form></div>';
+    document.body.appendChild(overlay);
+    const input = overlay.querySelector<HTMLInputElement>('#sec-chl-input')!;
+    const errEl = overlay.querySelector<HTMLElement>('#sec-chl-err')!;
+    const okBtn = overlay.querySelector<HTMLButtonElement>('#sec-chl-ok')!;
+    const cleanup = (passed: boolean) => {
+      overlay.remove();
+      resolve(passed);
+    };
+    overlay.querySelector<HTMLButtonElement>('#sec-chl-cancel')!.onclick = () => cleanup(false);
+    overlay.querySelector<HTMLFormElement>('#sec-chl-form')!.onsubmit = async (ev) => {
+      ev.preventDefault();
+      errEl.textContent = '';
+      okBtn.disabled = true;
+      try {
+        await verify(challenge.id, input.value.trim());
+        cleanup(true);
+      } catch (e) {
+        okBtn.disabled = false;
+        errEl.textContent = e instanceof Error ? e.message : '验证失败';
+        input.focus();
+      }
+    };
+    input.focus();
+  }).finally(() => { pendingChallenge = null; });
+  return pendingChallenge;
 }
 
 export function createGameApi(
@@ -499,17 +556,26 @@ export function createGameApi(
 ) {
   function request<Path extends keyof ApiResponses>(path: Path, options?: RequestOptions): Promise<ApiResponses[Path]>;
   function request(path: string, options?: RequestOptions): Promise<unknown>;
-  async function request(path: string, options: RequestOptions = {}): Promise<unknown> {
+  function request(path: string, options: RequestOptions = {}): Promise<unknown> {
+    return sendRequest(path, options, 0);
+  }
+  async function sendRequest(path: string, options: RequestOptions = {}, _attempt = 0): Promise<unknown> {
+    const method = options.method || 'GET';
     const headers = new Headers({ 'Content-Type': 'application/json' });
     const { token, adminToken } = getTokens();
     const useAdmin = path.startsWith('/api/admin/') && path !== '/api/admin/login';
     const credential = useAdmin ? adminToken : token;
     if (credential) headers.set('Authorization', 'Bearer ' + credential);
+    if (!useAdmin && method === 'POST' && actionNonce && !path.startsWith('/api/auth/')) {
+      headers.set('X-Action-Nonce', actionNonce);
+    }
     const response = await fetch(path, {
-      method: options.method || 'GET',
+      method,
       headers,
       body: options.body ? JSON.stringify(options.body) : undefined
     });
+    const nextNonce = response.headers?.get?.('X-Action-Nonce');
+    if (nextNonce) actionNonce = nextNonce;
     const build = response.headers?.get?.('X-App-Build');
     if (build) {
       if (initialBuild === null) initialBuild = build;
@@ -521,8 +587,20 @@ export function createGameApi(
     let data: unknown = {};
     try { data = await response.json(); } catch { /* Some responses have no body. */ }
     if (!response.ok) {
-      const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-        ? data.error : '请求失败 ' + response.status;
+      const rec = data && typeof data === 'object' ? data as Record<string, unknown> : null;
+      if (response.status === 403 && rec?.code === 'NONCE_EXPIRED' && !useAdmin && _attempt === 0 && path !== '/api/me') {
+        await sendRequest('/api/me', {}, 1);
+        return sendRequest(path, options, 1);
+      }
+      if (response.status === 428 && rec?.code === 'CHALLENGE_REQUIRED' && rec.challenge && _attempt === 0) {
+        const ch = rec.challenge as SecurityChallenge;
+        const passed = await promptSecurityChallenge(ch, async (challengeId, answer) => {
+          await sendRequest('/api/security/verify', { method: 'POST', body: { challengeId, answer } }, 1);
+        });
+        if (passed) return sendRequest(path, options, 1);
+      }
+      const message = rec && typeof rec.error === 'string'
+        ? rec.error : '请求失败 ' + response.status;
       throw new Error(message);
     }
     return data;
