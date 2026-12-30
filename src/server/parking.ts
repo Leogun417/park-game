@@ -133,6 +133,7 @@ interface ParkingDependencies {
   recordMunicipalIncome(sourceType: 'TICKET_TAX' | 'REPORT_TAX' | 'BOUNTY_TAX' | 'REPORT_FAIL_PENALTY', amount: number, actorId: string | null, refId: string | null, time: number, note?: string): void;
   pushFeed(type: string, actorId: string, actorName: string, targetId: string | null, targetName: string | null, text: string, time: number): void;
   syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
+  onFastEvictRepark?: (playerId: string, deltaMs: number, now: number) => void;
 }
 
 function reject(status: number, message: string): never {
@@ -143,7 +144,7 @@ export function createParkingActions({
   db, limits, fleetEconomyIndex, uid, randomInt, purgeExpiredCars, getActiveSlotCone, hasActiveEscort, maybeTriggerEscort, settleSafeExitPerks, nextFleetExpansion, playerPokedexBonus, isHotspotHost, getHotspotIds, findValetRelocateSlot,
   settleToWallet, settleNightCruiseBonus, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, modelOf,
-  getTopRival, pushLedger, recordMunicipalIncome, pushFeed, syncPublicLots
+  getTopRival, pushLedger, recordMunicipalIncome, pushFeed, syncPublicLots, onFastEvictRepark
 }: ParkingDependencies) {
   function maybeNightRelocate(car: CarRow, oldSlot: SlotRow, time: number, hotspotIds?: ReadonlySet<string>) {
     const night = nightReportProfile(time);
@@ -390,6 +391,15 @@ export function createParkingActions({
       return { income, outEvent };
     });
     const event = { ...movement(slot, { ...car, parkingId, valetAt, valetMode, valetFree }, 'in', 'park'), by: player.username, message: !self ? msg : '' };
+    if (!isMove && onFastEvictRepark) {
+      const prevEvict = db.get<{ leftAt: number }>(
+        "SELECT leftAt FROM parking_history WHERE carId = ? AND visitorId = ? AND exitReason IN ('ticket', 'report') ORDER BY leftAt DESC LIMIT 1",
+        car.id, player.id
+      );
+      if (prevEvict && time >= prevEvict.leftAt && time - prevEvict.leftAt <= 5000) {
+        onFastEvictRepark(player.id, time - prevEvict.leftAt, time);
+      }
+    }
     sendSse(event);
     if (settled.outEvent) sendSse(settled.outEvent);
     syncPublicLots?.(time);

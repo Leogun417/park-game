@@ -181,6 +181,15 @@ export function createCommunity(services: Pick<GameServices,
         player.id, dayKey
       )?.c ?? 0;
       const actorReward = actorUsed < REACTION_DAILY_ACTOR_LIMIT ? reactionRewardFor(player.id) : 0;
+      if (actorReward === 0) {
+        const unpaidCount = db.get<{ c: number }>(
+          'SELECT count(*) AS c FROM feed_reactions WHERE playerId = ? AND dayKey = ? AND rewardedActor = 0',
+          player.id, dayKey
+        )?.c ?? 0;
+        if (unpaidCount >= 15) {
+          throw Object.assign(new Error('今日免费表态次数已达上限，明天再来吧'), { status: 429 });
+        }
+      }
 
       let targetReward = 0;
       let targetActive = false;

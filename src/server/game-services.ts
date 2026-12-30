@@ -20,6 +20,7 @@ import { createPublicLots } from './public-lots';
 import { createNotices } from './notices';
 import { createParkingActions } from './parking';
 import { createWechatChannel } from './wechat';
+import { createAntiBot } from './anti-bot';
 import { PUBLIC_LOT_STATUS_CLOSED, PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN } from '../shared/public-lots';
 import * as rules from './rules';
 import type { GameServices } from './service-types';
@@ -82,10 +83,12 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
   });
   const events = createEvents({ ...base, ...fleet, ...shop });
   eventsRef = events;
+  const antiBot = createAntiBot({ db, crypto, uid: infra.uid, streams: infra.streams });
   const dispatch = createDispatch({
     ...base, ...vehicles, ...fleet, ...shop,
     activeEvent: events.activeEvent,
-    grantEventVoucher: events.grantEventVoucher
+    grantEventVoucher: events.grantEventVoucher,
+    onFastDispatchClaim: antiBot.recordSuperhumanDispatchClaim
   });
   dispatchRef = dispatch;
   const items = createItemEffects({ ...base, ...vehicles, ...shop, syncPublicLots: publicLots.syncPublicLots });
@@ -101,7 +104,9 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     ...base, ...fleet, purgeExpiredCars: vehicles.purgeExpiredCars, getTopRival: views.getTopRival,
     getAdminPin: () => startup.pin, eventPayloadForPlayer: events.eventPayloadForPlayer,
     friendlyLotStatus: community.friendlyLotStatus,
-    syncPublicLots: publicLots.syncPublicLots
+    syncPublicLots: publicLots.syncPublicLots,
+    maxSessionsPerUser: antiBot.MAX_SESSIONS_PER_USER,
+    onAuthSuccess: antiBot.recordLogin
   });
   const admin = createPlayerAdmin({
     ...base, ...vehicles, ...fleet, ...views, ...accounts,
@@ -156,8 +161,9 @@ export function createGameServices(infra: Infrastructure, adminPin: string | und
     playerPokedexBonus: unlocked => pokedexBonusPct(fleet.parseUnlocked(unlocked).length),
     isHotspotHost: (playerId, time) => views.getDailyHotspots(time).some(host => host.id === playerId),
     getHotspotIds: (time) => new Set(views.getDailyHotspots(time).map(host => host.id)),
-    syncPublicLots: publicLots.syncPublicLots
+    syncPublicLots: publicLots.syncPublicLots,
+    onFastEvictRepark: antiBot.recordSuperhumanEvictRepark
   });
 
-  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, publicLots, notices, parking, startup, wechat };
+  return { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, publicLots, notices, parking, startup, wechat, antiBot };
 }
