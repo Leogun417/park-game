@@ -2997,15 +2997,17 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   box-shadow: var(--inset-hi), 0 2px 5px rgba(64, 48, 20, .16);
 }
 
-/* 玩家身份条：头像 + 双行主体（上行完整展示长车场名/昵称，下行头衔与空位） + 右侧在途收益 */
+/* 玩家身份条：上行 头像 + 车场名/昵称 + 在途收益；下行整行铺开身份/图鉴/空位胶囊，避免窄屏文字缩略 */
 .player-strip {
   grid-column: 1 / -1;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: 6px;
   min-width: 0;
   margin-top: 2px;
-  padding: 6px 8px 6px 7px;
+  padding: 7px 9px 8px 8px;
   border-radius: 18px;
   border: 1px solid rgba(214, 178, 102, .65);
   background: linear-gradient(180deg, rgba(255, 251, 234, .9), rgba(246, 233, 200, .86));
@@ -3017,8 +3019,8 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   display: grid;
   place-items: center;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
   background: linear-gradient(180deg, #fdf4dd, #f2e7cb);
   border: 2px solid #decfa8;
@@ -3034,13 +3036,8 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   background: linear-gradient(180deg, #f0f3da, #e9eecb);
   color: #4d6119;
 }
-.strip-id {
-  display: grid;
-  gap: 3px;
+.strip-nick {
   min-width: 0;
-  flex: 1 1 0;
-}
-.strip-id b {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -3052,26 +3049,29 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   color: var(--ink);
 }
 .strip-meta {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
 }
 .strip-title {
   flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 7px;
+  padding: 2px 9px;
   border-radius: 999px;
   border: 1px solid rgba(206, 150, 44, .65);
   background: linear-gradient(180deg, #fff6dd, #f5e2b2);
   color: #5e3f0e;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 750;
-  line-height: 1.6;
+  line-height: 1.45;
   white-space: nowrap;
   transition: background var(--t-med), color var(--t-med), border-color var(--t-med);
 }
@@ -3081,20 +3081,24 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   background: linear-gradient(180deg, #f0f3da, #e9eecb);
   color: #4d6119;
 }
-/* 空位 P 芯片：当前车场空闲车位（自己家/拜访时都是「这家」的空位） */
+/* 空位 P / 好友图鉴芯片：与 .strip-title 保持一致的胶囊高度与字阶 */
 .strip-p {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   border: 1px solid rgba(151, 176, 96, .55);
   background: linear-gradient(180deg, #f2f5dd, #e9eecb);
   color: #4d6119;
   font-size: var(--fs-xs);
-  font-weight: 800;
+  font-weight: 750;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .strip-p .chip-p {
   display: inline-grid;
@@ -3116,15 +3120,16 @@ p.hint-fold.is-open .hint-body { top: calc(100% + 4px); }
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid rgba(151, 176, 96, .6);
   border-radius: 999px;
   background: linear-gradient(180deg, #f2f5dd, #e8edca);
   color: #4d6119;
-  padding: 5px 11px;
-  min-height: 36px;
+  padding: 4px 10px;
+  min-height: 34px;
   font-size: var(--fs-xs);
   font-weight: 750;
+  white-space: nowrap;
   box-shadow: var(--inset-hi);
   transition: transform var(--t-fast) var(--ease), filter var(--t-fast);
 }
@@ -6509,10 +6514,10 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   }
   .brand { font-size: var(--fs-lg); }
   .brand-icon { width: var(--icon-lg); height: var(--icon-lg); }
-  .strip-avatar { width: var(--ctrl-md); height: var(--ctrl-md); font-size: var(--fs-lg); }
-  .strip-id b { font-size: var(--fs-base); font-weight: 700; }
+  .strip-avatar { width: 36px; height: 36px; font-size: var(--fs-lg); }
+  .strip-nick { font-size: var(--fs-base); font-weight: 750; }
   .strip-title, .strip-p { font-size: var(--fs-xs); }
-  .strip-income { min-height: 36px; font-size: var(--fs-sm); }
+  .strip-income { min-height: 34px; font-size: var(--fs-sm); }
   .strip-income .icon { width: var(--icon-sm); height: var(--icon-sm); }
 
   /* 朋友卡片标准字号阶梯：库名 15px / 车位车型 13px / 车主与辅助信息 12px / 徽标 11px */

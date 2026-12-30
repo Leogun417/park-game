@@ -242,16 +242,17 @@ export function createLotsUi({
         if (stripNick) stripNick.textContent = lotName;
         if (stripTitle) {
           stripTitle.classList.add('is-visiting');
-          // 车场名未改（与车主同名）时芯片只标状态，避免重复；好友车场追加图鉴称号
+          // 车场名未改（与车主同名）时芯片只标状态，避免重复；图鉴称号归入独立芯片避免拼接过长缩略
           stripTitle.textContent = isLotPublic
             ? ('🏛️ 公共车场 · ' + PUBLIC_SLOT_MULTIPLIER + '×')
-            : (lotName === visited.name ? '拜访中' : '车场主 · ' + visited.name) +
-              (visited.pokedexTitle ? ' · 📖 ' + visited.pokedexTitle : '');
+            : (lotName === visited.name ? '拜访中' : '车场主 · ' + visited.name);
         }
         if (stripP) {
-          // 好友车场：图鉴数量芯片（公共车场为系统车位，无图鉴可看）
+          // 好友车场：独立图鉴芯片（称号 + 进度合为一枚，与车场主芯片并排占满底行）
           if (!isLotPublic && visited.pokedexTotal) {
-            stripP.textContent = '图鉴 ' + visited.pokedexCount + ' / ' + visited.pokedexTotal;
+            stripP.textContent = visited.pokedexTitle
+              ? ('📖 ' + visited.pokedexTitle + ' · ' + visited.pokedexCount + '/' + visited.pokedexTotal)
+              : ('📖 图鉴 ' + visited.pokedexCount + '/' + visited.pokedexTotal);
             stripP.setAttribute('aria-label', '车位主图鉴进度');
             stripP.classList.remove('hidden');
           } else {
