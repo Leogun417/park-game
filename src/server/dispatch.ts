@@ -36,6 +36,7 @@ export function createDispatch(services: Pick<GameServices,
     opts: { boosted?: boolean; source: string },
     time?: number
   ) => { id: string; tier: string; tierName: string; icon: string; label: string } | null;
+  onFastDispatchClaim?: (playerId: string, deltaMs: number, now: number) => void;
 }) {
   const {
     ITEM_MAP, LEDGER_MAX_ROWS, MAX_PER_MODEL, MODELS, countCars, createCar, crypto, db, fail,
@@ -371,6 +372,9 @@ export function createDispatch(services: Pick<GameServices,
       if (time < row.endsAt) {
         const leftMin = Math.ceil((row.endsAt - time) / 60_000);
         throw Object.assign(new Error(`还在干活中，还剩约 ${leftMin} 分钟收工`), { status: 409 });
+      }
+      if (time - row.endsAt <= 3000) {
+        services.onFastDispatchClaim?.(player.id, time - row.endsAt, time);
       }
 
       const car = db.get<{ id: string; modelId: string; effectivePrice?: number }>('SELECT id, modelId, effectivePrice FROM cars WHERE id = ?', row.carId);

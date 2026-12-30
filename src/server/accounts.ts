@@ -11,6 +11,8 @@ export function createAccounts(services: Pick<GameServices,
   eventPayloadForPlayer?: (playerId: string, time?: number) => unknown;
   friendlyLotStatus?: (playerId: string, time?: number) => unknown;
   syncPublicLots?: (now?: number, options?: { broadcast?: boolean }) => unknown;
+  maxSessionsPerUser?: number;
+  onAuthSuccess?: (playerId: string, req: Request, eventType: 'LOGIN' | 'REGISTER', time: number) => void;
 }) {
   const {
     MAX_ACTIVE_CARS_LIMIT, MODELS, PARK_NAME_COOLDOWN, SLOT3_PRICE, TICKET_DAILY_FULL_LIMIT, TOKEN_TTL,
@@ -36,6 +38,20 @@ export function createAccounts(services: Pick<GameServices,
 
   function newSession(role: 'user' | 'admin', playerId: string | null, time: number) {
     db.run('DELETE FROM sessions WHERE expiresAt <= ?', time);
+    const maxSessions = services.maxSessionsPerUser ?? 3;
+    if (role === 'user' && playerId && maxSessions > 0) {
+      const existing = db.all<{ token: string }>(
+        "SELECT token FROM sessions WHERE role = 'user' AND playerId = ? ORDER BY createdAt ASC, rowid ASC",
+        playerId
+      );
+      if (existing.length >= maxSessions) {
+        const evict = existing.slice(0, existing.length - maxSessions + 1);
+        for (const row of evict) {
+          db.run('DELETE FROM sessions WHERE token = ?', row.token);
+          closeStream(row.token);
+        }
+      }
+    }
     const token = uid(role === 'admin' ? 'a' : 't');
     db.run('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)', token, role, playerId, time, time + TOKEN_TTL);
     return token;
@@ -124,6 +140,7 @@ export function createAccounts(services: Pick<GameServices,
       return newSession('user', id, time);
     });
     const player = publicPlayer(db.get<PlayerRow>('SELECT * FROM players WHERE id = ?', id)!);
+    services.onAuthSuccess?.(id, req, 'REGISTER', time);
     services.syncPublicLots?.(time, { broadcast: false });
     sendSse({ type: 'refresh' });
     return ok(res, { token, player });
@@ -133,8 +150,9 @@ export function createAccounts(services: Pick<GameServices,
     const b = await readBody(req);
     const username = String(b.username ?? b.nickname ?? '').trim();
     if (!username) return fail(res, 400, '请输入用户名');
-    const player = db.get("SELECT * FROM players WHERE username = ? AND status IN ('active', 'archived')", username);
+    const player = db.get("SELECT * FROM players WHERE username = ? AND status IN ('active', 'archived', 'banned')", username);
     if (!player) return fail(res, 401, '没有这个用户名，新朋友请填邀请码注册');
+    if (player.status === 'banned') return fail(res, 403, '该账号已被暂停使用，请联系管理员');
     const time = Date.now();
     // 老玩家（PIN 上线前注册）首次在新环境登录：先补设 PIN
     if (!player.pinHash) return fail(res, 409, 'NEED_PIN_SETUP');
@@ -154,6 +172,7 @@ export function createAccounts(services: Pick<GameServices,
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
+    services.onAuthSuccess?.(player.id, req, 'LOGIN', time);
     if (wasArchived) {
       services.syncPublicLots?.(time, { broadcast: false });
       sendSse({ type: 'refresh' });
@@ -180,6 +199,7 @@ export function createAccounts(services: Pick<GameServices,
       return newSession('user', player.id, time);
     });
     purgeExpiredCars(time);
+    services.onAuthSuccess?.(player.id, req, 'LOGIN', time);
     if (wasArchived) {
       services.syncPublicLots?.(time, { broadcast: false });
       sendSse({ type: 'refresh' });

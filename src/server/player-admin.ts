@@ -48,7 +48,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
   }
 
   function managePlayers(res: Response, action: unknown, playerIds: unknown, body: RequestBody) {
-    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'renew', 'rename', 'archive', 'unarchive'].includes(action)) {
+    if (typeof action !== 'string' || !['adjust', 'reset-pin', 'reset', 'delete', 'settle', 'gift', 'renew', 'rename', 'archive', 'unarchive', 'kick', 'ban', 'unban'].includes(action)) {
       return fail(res, 400, '请选择有效的管理操作');
     }
     if (!Array.isArray(playerIds) || !playerIds.length || playerIds.some(id => typeof id !== 'string' || !id)) {
@@ -170,6 +170,22 @@ export function createPlayerAdmin(services: Pick<GameServices,
           db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
         } else if (action === 'unarchive') {
           db.run("UPDATE players SET status = 'active', lastActionAt = ? WHERE id = ?", time, player.id);
+        } else if (action === 'kick') {
+          db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
+        } else if (action === 'ban') {
+          for (const car of db.all(`SELECT c.* FROM cars c JOIN slots s ON c.parkedSlotId = s.id
+            WHERE s.playerId = ? AND c.playerId != ?`, player.id, player.id)) {
+            settleToWallet(car, time);
+            releaseCar(car.id);
+          }
+          for (const car of db.all('SELECT * FROM cars WHERE playerId = ? AND parkedSlotId IS NOT NULL', player.id)) {
+            settleToWallet(car, time);
+            releaseCar(car.id);
+          }
+          db.run("UPDATE players SET status = 'banned' WHERE id = ?", player.id);
+          db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
+        } else if (action === 'unban') {
+          db.run("UPDATE players SET status = 'active', lastActionAt = ? WHERE id = ? AND status = 'banned'", time, player.id);
         } else {
           clearPlayerAssets(player.id, time, ids);
           if (action === 'reset') {
@@ -184,6 +200,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
             db.run('DELETE FROM sessions WHERE playerId = ?', player.id);
             db.run('DELETE FROM reports WHERE reporterId = ?', player.id);
             db.run('DELETE FROM wx_bind_codes WHERE playerId = ?', player.id);
+            db.run('DELETE FROM security_events WHERE playerId = ?', player.id);
             db.run('DELETE FROM meta WHERE key = ? OR key = ? OR key = ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?',
               'releaseSeen:' + player.id, 'featuredSeen:' + player.id, 'wxPrefs:' + player.id,
               'eventGift:%:' + player.id, 'partyGiftRecv:' + player.id + ':%',
@@ -196,7 +213,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
           }
         }
       }
-      if (['adjust', 'reset', 'delete', 'archive'].includes(action)) trimHistory('ledger', LEDGER_MAX_ROWS);
+      if (['adjust', 'reset', 'delete', 'archive', 'ban'].includes(action)) trimHistory('ledger', LEDGER_MAX_ROWS);
     });
 
     if (action === 'adjust') {
@@ -228,12 +245,12 @@ export function createPlayerAdmin(services: Pick<GameServices,
       result.nickname = newUsername;
       result.oldUsername = targets[0].username;
       return ok(res, result);
-    } else if (action === 'reset' || action === 'delete' || action === 'archive' || action === 'unarchive' || action === 'reset-pin') {
-      if (action !== 'reset-pin') {
+    } else if (action === 'reset' || action === 'delete' || action === 'archive' || action === 'unarchive' || action === 'reset-pin' || action === 'kick' || action === 'ban' || action === 'unban') {
+      if (action !== 'reset-pin' && action !== 'kick') {
         services.syncPublicLots?.(time, { broadcast: false });
         sendSse({ type: 'refresh' });
       }
-      if (action === 'delete' || action === 'archive' || action === 'reset-pin') {
+      if (action === 'delete' || action === 'archive' || action === 'reset-pin' || action === 'kick' || action === 'ban') {
         for (const [res, client] of streams) {
           if (ids.has(client.playerId)) {
             streams.delete(res);

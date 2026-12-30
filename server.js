@@ -41,10 +41,17 @@ function uid(prefix) {
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
-  'Referrer-Policy': 'no-referrer'
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
 };
 
-function json(res, status, obj) {
+function json(res, status, obj, extraHeaders) {
+  const dynamicHeaders = Object.assign({}, SECURITY_HEADERS, extraHeaders || {});
+  if (typeof antiBot !== 'undefined' && antiBot) {
+    const issuedToken = obj && typeof obj === 'object' && typeof obj.token === 'string' && obj.token.startsWith('t_') ? obj.token : null;
+    if (issuedToken) dynamicHeaders['X-Action-Nonce'] = antiBot.issueNonce(issuedToken);
+    else if (res._actionNonce) dynamicHeaders['X-Action-Nonce'] = res._actionNonce;
+  }
   const raw = Buffer.from(JSON.stringify(obj), 'utf8');
   if (raw.length >= 1024 && res._acceptGzip) {
     const gz = zlib.gzipSync(raw, { level: 4 });
@@ -55,7 +62,7 @@ function json(res, status, obj) {
       'Cache-Control': 'no-store',
       'X-App-Build': CLIENT_BUILD_HASH,
       Vary: 'Accept-Encoding'
-    }, SECURITY_HEADERS));
+    }, dynamicHeaders));
     res.end(gz);
     return;
   }
@@ -64,7 +71,7 @@ function json(res, status, obj) {
     'Content-Length': raw.length,
     'Cache-Control': 'no-store',
     'X-App-Build': CLIENT_BUILD_HASH
-  }, SECURITY_HEADERS));
+  }, dynamicHeaders));
   res.end(raw);
 }
 
@@ -129,8 +136,17 @@ function requireUser(req, url, res) {
     purgeExpiredCars();
     const player = db.get("SELECT * FROM players WHERE id = ? AND status = 'active'", s.playerId);
     if (player) {
+      const now = Date.now();
+      res._actionNonce = antiBot.issueNonce(s.token, now);
+      const guard = antiBot.guardPlayerRequest(req, url.pathname, req.method, player, s.token, now);
+      if (!guard.allowed) {
+        const body = { ok: false, error: guard.error || '请求受限' };
+        if (guard.code) body.code = guard.code;
+        if (guard.challenge) body.challenge = guard.challenge;
+        json(res, guard.status || 429, body, guard.retryAfterSec ? { 'Retry-After': String(guard.retryAfterSec) } : undefined);
+        return null;
+      }
       if (req.method === 'POST' && url.pathname !== '/api/me/seen') {
-        const now = Date.now();
         if (now - Number(player.lastActionAt || 0) >= 60000) {
           db.run('UPDATE players SET lastActionAt = ? WHERE id = ?', now, player.id);
           db.run('INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)',
@@ -205,7 +221,7 @@ function closeStream(token) {
 
 // ---------------- 路由 ----------------
 
-const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, publicLots, notices, parking, startup, wechat } = createGameServices({
+const { vehicles, fleet, dispatch, events, shop, items, views, community, accounts, admin, inactiveArchive, publicLots, notices, parking, startup, wechat, antiBot } = createGameServices({
   db, crypto, uid, ok, fail, readBody, getToken, requireUser, requireAdmin, closeStream, streams, sendSse, RELEASES,
   wxCallbackToken: process.env.WXP_TOKEN,
   wxAppId: process.env.WXP_APPID,
@@ -329,7 +345,27 @@ const routes = new Map([
   ['GET /api/admin/wx-templates', wechat.adminWxTemplates],
   ['POST /api/admin/wx-templates', wechat.adminWxTemplatesSave],
   ['POST /api/admin/wx-qrcode', wechat.adminGenerateQr],
-  ['GET /api/wx-qr', wechat.qrImage]
+  ['GET /api/wx-qr', wechat.qrImage],
+  ['POST /api/security/verify', async (req, res, url) => {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    const b = await readBody(req);
+    const vr = antiBot.verifyChallenge(player.id, String(b.challengeId || ''), b.answer, req, Date.now());
+    if (!vr.ok) return fail(res, 400, vr.error || '验证失败');
+    return ok(res, { verified: true, score: vr.score });
+  }],
+  ['GET /api/admin/security', (req, res, url) => {
+    if (!requireAdmin(req, url, res)) return;
+    return ok(res, antiBot.getSecurityOverview(Date.now()));
+  }],
+  ['POST /api/admin/security/clear', async (req, res, url) => {
+    if (!requireAdmin(req, url, res)) return;
+    const b = await readBody(req);
+    const pid = String(b.playerId || '').trim();
+    if (!pid) return fail(res, 400, '请提供玩家 ID');
+    antiBot.clearPlayerRisk(pid, req, Date.now());
+    return ok(res, { cleared: true, playerId: pid });
+  }]
 ]);
 
 async function handleApi(req, res, url) {
@@ -356,6 +392,14 @@ async function handleApi(req, res, url) {
       return;
     }
     return fail(res, 405, '方法不支持');
+  }
+
+  if (method === 'POST' && (pathname === '/api/auth/login' || pathname === '/api/auth/register' || pathname === '/api/admin/login')) {
+    const authGuard = antiBot.checkAuthRateLimit(req, pathname, Date.now());
+    if (!authGuard.allowed) {
+      return json(res, authGuard.status || 429, { ok: false, error: authGuard.error },
+        authGuard.retryAfterSec ? { 'Retry-After': String(authGuard.retryAfterSec) } : undefined);
+    }
   }
 
   const route = routes.get(method + ' ' + pathname);
@@ -422,7 +466,7 @@ async function handleApi(req, res, url) {
     return;
   }
 
-  const adminPlayerMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)\/(reset|delete|adjust|gift|rename|archive|unarchive)$/);
+  const adminPlayerMatch = pathname.match(/^\/api\/admin\/players\/([^/]+)\/(reset|delete|adjust|gift|rename|archive|unarchive|kick|ban|unban)$/);
   if (method === 'POST' && (pathname === '/api/admin/players/batch' || pathname === '/api/admin/reset-pin' || adminPlayerMatch)) {
     return admin.playerActions(req, res, url, adminPlayerMatch);
   }
