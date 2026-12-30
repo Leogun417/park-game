@@ -982,8 +982,11 @@ export function createParkingUi({
     }
     if (q.failureRate > 0) {
       const cdMin = q.failCooldownMinutes || 30;
-      const tierText = !q.isBigFish && (q.failTier || 1) > 1
-        ? `（今日第 ${q.failTier} 档 ${q.failMultiplier}× 加罚）`
+      // 次数用真实累计值持续往上加；次数超过封顶档位（第 4 档）后罚款/冷却不再递增，文案注明封顶
+      const failCount = q.failCountToday || 0;
+      const capped = failCount > (q.failTier || 1);
+      const tierText = !q.isBigFish && failCount > 0
+        ? `（今日已翻车 ${failCount} 次 · 第 ${q.failTier || 1} 档 ${q.failMultiplier}× 加罚${capped ? '，档位已封顶' : ''}）`
         : '';
       const creditText = !q.isBigFish && (q.failCreditPenaltyRate || 0) > 0
         ? `，并扣当日分红贡献 ${pct(q.failCreditPenaltyRate)}`

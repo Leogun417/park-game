@@ -147,3 +147,63 @@ test('流水时段查询：列表限量 200 条并标记 truncated，summary 不
   assert.equal(res.summary.incomeCount, 205);
   assert.equal(res.summary.incomeTotal, 205);
 });
+
+// 带车辆 ref 的流水插入（insertLedger 固定 ref 为空，这里要按车归因）
+function insertLedgerRef(db, playerId, id, type, amount, ref, createdAt) {
+  db.run('INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    id, playerId, type, amount, ref, createdAt, null);
+}
+
+test('资产涨跌统计：期末总资产 + 净盈亏回补买车/扩执照，窗口前卖车按折价计损失', async t => {
+  const { request, player, db } = await game(t);
+  const now = Date.now();
+  const todayStart = beijingDayStartMs(now);
+  const me = player.player.id;
+  const catalog = createRequire(path.join(__dirname, '..', 'server.js'))('./runtime/server/catalog');
+  const models = catalog.MODELS.slice(0, 2);
+  const SELL_REFUND_RATE = 0.6; // 与 src/server/rules.ts 一致
+
+  db.run('UPDATE players SET coins = 12345, maxActiveCars = 3 WHERE id = ?', me);
+  // 两辆永久车今日买入（createdAt = now，在今日窗内 → 买车现金转资产要回补）；一辆体验车不计资产
+  db.run('INSERT INTO cars (id, playerId, modelId, createdAt) VALUES (?, ?, ?, ?)', 'car_a0', me, models[0].id, now);
+  db.run('INSERT INTO cars (id, playerId, modelId, createdAt) VALUES (?, ?, ?, ?)', 'car_a1', me, models[1].id, now);
+  db.run('INSERT INTO cars (id, playerId, modelId, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)',
+    'car_tmp', me, catalog.MODELS[3].id, now, now + DAY_MS);
+  insertLedgerRef(db, me, 'la_a', 'PARK_INCOME', 300, 'car_a0', now);
+  insertLedgerRef(db, me, 'la_b', 'NIGHT_CRUISE_BONUS', 50, 'car_a0', now);
+  insertLedgerRef(db, me, 'la_c', 'PARK_INCOME', 700, 'car_a1', todayStart - 3600e3); // 昨日
+  insertLedgerRef(db, me, 'la_d', 'PARK_INCOME', -5, 'car_a0', now); // 支出
+  insertLedger(db, me, 'la_e', 'DISPATCH_REWARD', 999, now);
+  insertLedgerRef(db, me, 'la_g', 'SELL_CAR', 600, 'gone_old', now); // 窗口前买入、今日卖掉 → 按折价计资产缩水
+  insertLedgerRef(db, me, 'la_h', 'EXPAND_FLEET', -120000, 'active-3', now); // 扩执照：现金转资产
+
+  const today = await request('ledger?period=today', player.token);
+  const starterPrice = catalog.MODELS.find(m => m.id === 'm01').price; // 注册送的新手车也是今日入账
+  const expectedVehicles = starterPrice + models[0].price + models[1].price;
+  const expectedLicense = catalog.nextFleetExpansion(2).price;
+  const ac = today.summary.assetChange;
+  assert.ok(ac, '窗口查询应带 assetChange');
+  // 期末总资产 = 现金 12345 + 车辆估值 + 执照（同财富榜口径）
+  assert.equal(ac.endTotal, 12345 + expectedVehicles + expectedLicense);
+  // 变动 = 净盈亏(1949-120005) + 买车回补 expectedVehicles + 扩执照回补 120000 - 卖车缩水 600/0.6
+  const net = today.summary.net;
+  assert.equal(net, 1949 - 120005);
+  assert.equal(ac.change, net + expectedVehicles + 120000 - Math.round(600 / SELL_REFUND_RATE));
+  // 扩执照回补后净效果为 0：现金转执照不改变总资产
+  assert.equal(today.summary.assetChange.change - expectedVehicles,
+    1949 - 120005 + 120000 - Math.round(600 / SELL_REFUND_RATE));
+
+  // 昨日窗：只有 700 停车收入，无买车（今日买的不在窗内）→ 变动就是净盈亏 700
+  const yesterday = await request('ledger?period=yesterday', player.token);
+  assert.equal(yesterday.summary.assetChange.change, 700);
+  assert.equal(yesterday.summary.assetChange.endTotal, 12345 + expectedVehicles + expectedLicense);
+
+  // 累计窗：期初为 0，现存车全部回补
+  const all = await request('ledger?period=all', player.token);
+  assert.equal(all.summary.assetChange.change,
+    all.summary.net + expectedVehicles + 120000 - Math.round(600 / SELL_REFUND_RATE));
+
+  // 旧无参调用（bootstrap 快照）保持轻量，summary 为 null 不带 assetChange
+  const legacy = await request('ledger', player.token);
+  assert.equal(legacy.summary, null);
+});

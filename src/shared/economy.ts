@@ -437,6 +437,8 @@ export function enforcementQuote(params: EnforcementParams) {
     failMultiplier: failTier.fineMultiplier,
     failCooldownMinutes: failTier.cooldownMinutes,
     failCreditPenaltyRate: failTier.creditPenaltyRate,
+    // 今日已累计失败次数（真实累计、不随封顶停走；预览弹窗展示用）
+    failCountToday: Math.max(0, Math.round(params.dailyEarlyFailCount ?? 0)),
     estimatedDividendDelta: 0, reportable,
     ...reportRewards(fine, Math.round(quote.instantRewardRate * denominator),
       Math.round(quote.creditMultiplier * denominator), denominator)

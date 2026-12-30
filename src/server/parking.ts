@@ -859,7 +859,10 @@ export function createParkingActions({
             }
           }
         }
-        const tierTag = !isBigFish && !useWaiver && previewQuote.failTier > 1 ? `（今日第 ${previewQuote.failTier} 次早报翻车 · ${previewQuote.failMultiplier}× 罚金）` : '';
+        // 处罚封顶第 4 档后罚款/冷却不再递增，但「今日第 N 次」播报继续用真实累计次数往上加
+        const tierTag = !isBigFish && !useWaiver && previewQuote.failTier > 1
+          ? `（今日第 ${nextFailCount} 次早报翻车 · ${previewQuote.failMultiplier}× 罚金${nextFailCount > previewQuote.failTier ? `，已封顶第 ${previewQuote.failTier} 档` : ''}）`
+          : '';
         const creditTag = creditPenalty > 0 ? `，并扣减当日分红贡献 ${creditPenalty.toLocaleString('zh-CN')}` : '';
         const feedText = useWaiver
           ? `🪪 ${player.username} 亮出「执法免责券」早举报 ${ownerName} 的${carModel.name}失手，免除罚款与梯度惩罚（冷却减半至 ${effectiveFailCdMin} 分钟）。`
@@ -885,7 +888,7 @@ export function createParkingActions({
         reportCooldownUntil: failUntil,
         message: useWaiver
           ? `🪪 执法免责券生效！本次早举报未中，免除罚款且不计翻车档位，冷却减半至 ${effectiveFailCdMin} 分钟。` + (hiddenUntil ? '车辆隐匿 60 分钟。' : '')
-          : `举报失败${!isBigFish && previewQuote.failTier > 1 ? `（今日第 ${previewQuote.failTier} 档 ${previewQuote.failMultiplier}×）` : ''}，扣除 ${actualFailureFine}，补偿车主 ${compensation}，入池 ${poolDeposit}` +
+          : `举报失败${!isBigFish && previewQuote.failTier > 1 ? `（今日第 ${nextFailCount} 次 · 第 ${previewQuote.failTier} 档 ${previewQuote.failMultiplier}×）` : ''}，扣除 ${actualFailureFine}，补偿车主 ${compensation}，入池 ${poolDeposit}` +
             (creditPenalty > 0 ? `，扣减当日分红贡献 ${creditPenalty.toLocaleString('zh-CN')}` : '') +
             `，冷却 ${effectiveFailCdMin} 分钟。` + (hiddenUntil ? '车辆隐匿 60 分钟。' : '未触发隐匿。')
       };

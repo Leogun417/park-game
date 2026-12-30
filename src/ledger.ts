@@ -61,6 +61,13 @@ export interface LedgerSummaryTypeStat {
   count: number;
 }
 
+// 资产涨跌：期末总资产 + 本时段变动。变动 = 净盈亏 回补 窗口内买车/扩执照（现金转资产），
+// 扣除窗口前买入、窗口内卖掉的车按目录折价率反推的原价（真·资产缩水）
+export interface LedgerAssetChange {
+  change: number;
+  endTotal: number;
+}
+
 export interface LedgerSummary {
   incomeTotal: number;
   incomeCount: number;
@@ -69,6 +76,7 @@ export interface LedgerSummary {
   net: number;
   incomeTop: LedgerSummaryTypeStat[];
   expenseTop: LedgerSummaryTypeStat[];
+  assetChange?: LedgerAssetChange | null; // 旧服务端不带此字段，渲染时判空
 }
 
 // 流水页数据视图：列表限量展示，summary 对全时间窗聚合（不受列表条数限制）
@@ -119,6 +127,13 @@ function renderLedgerSummary(summary: LedgerSummary, periodLabel: string): strin
     (stats.length ? stats.map(breakRow).join('') : '<span class="ledger-break-empty">暂无</span>') +
     '</div>';
   const scopeHint = periodLabel === '累计' ? '按当前留存流水统计' : '仅统计「' + periodLabel + '」内流水（北京时间）';
+  const ac = summary.assetChange;
+  const assetLine = ac
+    ? '<div class="ledger-summary-asset' + (ac.change > 0 ? ' is-in' : ac.change < 0 ? ' is-out' : '') + '">' +
+      '<b>🏦 本时段资产' + (ac.change > 0 ? '上涨' : ac.change < 0 ? '下跌' : '持平') +
+      ' <span>' + (ac.change > 0 ? '+' : '') + fmt(ac.change) + '</span></b>' +
+      '<small>期末总资产 ' + fmt(ac.endTotal) + ' · 买车/扩执照算转资产不算跌，卖车按目录折价计损失</small></div>'
+    : '';
   return '<div class="ledger-summary">' +
     '<div class="ledger-summary-head"><b>📊 盈亏分析<span class="ledger-summary-scope"> · ' + esc(periodLabel) + '</span></b>' +
     '<span class="hint">' + esc(scopeHint) + '</span></div>' +
@@ -130,7 +145,7 @@ function renderLedgerSummary(summary: LedgerSummary, periodLabel: string): strin
     '<div class="ledger-summary-breakdown">' +
     breakCol('收入大头', summary.incomeTop) +
     breakCol('支出大头', summary.expenseTop) +
-    '</div></div>';
+    '</div>' + assetLine + '</div>';
 }
 
 function renderLedgerPeriods(period: LedgerPeriod): string {

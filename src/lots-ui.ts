@@ -242,20 +242,32 @@ export function createLotsUi({
         if (stripNick) stripNick.textContent = lotName;
         if (stripTitle) {
           stripTitle.classList.add('is-visiting');
-          // 车场名未改（与车主同名）时芯片只标状态，避免重复
+          // 车场名未改（与车主同名）时芯片只标状态，避免重复；好友车场追加图鉴称号
           stripTitle.textContent = isLotPublic
             ? ('🏛️ 公共车场 · ' + PUBLIC_SLOT_MULTIPLIER + '×')
-            : (lotName === visited.name ? '拜访中' : '车场主 · ' + visited.name);
+            : (lotName === visited.name ? '拜访中' : '车场主 · ' + visited.name) +
+              (visited.pokedexTitle ? ' · 📖 ' + visited.pokedexTitle : '');
         }
-        if (stripP) stripP.classList.add('hidden');
+        if (stripP) {
+          // 好友车场：图鉴数量芯片（公共车场为系统车位，无图鉴可看）
+          if (!isLotPublic && visited.pokedexTotal) {
+            stripP.textContent = '图鉴 ' + visited.pokedexCount + ' / ' + visited.pokedexTotal;
+            stripP.setAttribute('aria-label', '车位主图鉴进度');
+            stripP.classList.remove('hidden');
+          } else {
+            stripP.classList.add('hidden');
+          }
+        }
       }
     } else {
-      // PC：沿用 main 的标题与统计文案
+      // PC：沿用 main 的标题与统计文案；拜访好友时在车场主后追加图鉴称号与数量
       $('#lot-title').textContent = (isMine ? myTitle : visited.displayParkName) +
         (isLotPublic ? ' 🏛️' + PUBLIC_SLOT_MULTIPLIER + '×' : isLotHot ? ' 🔥' + HOTSPOT_MULTIPLIER + '×' : '');
       $('#lot-count').textContent = (isMine ? '' : isLotPublic
         ? ('公共车位 · 无贴条 · 3h起公开举报 · ')
-        : ('车场主：' + visited.name + ' · ')) + lotCount(shown);
+        : ('车场主：' + visited.name + ' · ' +
+          (visited.pokedexTitle ? '📖 ' + visited.pokedexTitle + ' · 图鉴 ' + visited.pokedexCount + '/' + visited.pokedexTotal + ' · ' : ''))) +
+        lotCount(shown);
     }
     $('#lot-navigation').textContent = isMine ? '拜访车场' : '返回我的';
     $<HTMLButtonElement>('#lot-next-smart').disabled = !friends.length;
@@ -489,6 +501,9 @@ export function createLotsUi({
       const isTopRival = !isPublic && Boolean(state.topRival && state.topRival.id === id);
       return {
         id, name, parkName, displayParkName, initial, spots, available, primeVacant, myParked,
+        pokedexTitle: spots[0].ownerPokedexTitle || '',
+        pokedexCount: spots[0].ownerPokedexCount || 0,
+        pokedexTotal: state.models.length || 26,
         reportable, isPublic, isDraining, isHotspot, isTopRival, isRevenge: !isPublic && revenge.has(name), isReportedMe: !isPublic && reportedMe.has(id)
       };
     });

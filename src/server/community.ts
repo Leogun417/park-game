@@ -6,6 +6,7 @@ export function createCommunity(services: Pick<GameServices,
   | 'FRIENDLY_REWARD_PER_VISITOR_MULT' | 'LEDGER_MAX_ROWS' | 'MODELS' | 'REACTION_DAILY_ACTOR_LIMIT'
   | 'REACTION_DAILY_TARGET_LIMIT' | 'REACTION_REWARD_MIN' | 'REACTION_REWARD_MULT' | 'REPORT_POOL_FLOOR'
   | 'WEEKLY_REPORT_PIN_MS' | 'beijingDayStartMs' | 'beijingWeekStartMs' | 'beijingMonthStartMs' | 'beijingYearStartMs' | 'db' | 'fail'
+  | 'SELL_REFUND_RATE'
   | 'fleetEconomyIndex' | 'fleetLicenseAssetValue' | 'localDayKey' | 'localWeekKey' | 'modelOf'
   | 'ok' | 'purgeExpiredCars' | 'pushFeed' | 'pushLedger' | 'readBody' | 'requireUser' | 'sendSse'
   | 'trimHistory' | 'uid'
@@ -14,7 +15,7 @@ export function createCommunity(services: Pick<GameServices,
     FRIENDLY_BADGE_TTL_MS, FRIENDLY_MAX_VISITORS, FRIENDLY_MIN_DURATION_MIN, FRIENDLY_MIN_VISITORS,
     FRIENDLY_REWARD_PER_VISITOR_MULT, LEDGER_MAX_ROWS, MODELS, REACTION_DAILY_ACTOR_LIMIT,
     REACTION_DAILY_TARGET_LIMIT, REACTION_REWARD_MIN, REACTION_REWARD_MULT, REPORT_POOL_FLOOR,
-    WEEKLY_REPORT_PIN_MS, beijingDayStartMs, beijingWeekStartMs, beijingMonthStartMs, beijingYearStartMs, db, fail,
+    WEEKLY_REPORT_PIN_MS, SELL_REFUND_RATE, beijingDayStartMs, beijingWeekStartMs, beijingMonthStartMs, beijingYearStartMs, db, fail,
     fleetEconomyIndex, fleetLicenseAssetValue, localDayKey, localWeekKey, modelOf,
     ok, purgeExpiredCars, pushFeed, pushLedger, readBody, requireUser, sendSse, trimHistory, uid
   } = services;
@@ -637,6 +638,35 @@ export function createCommunity(services: Pick<GameServices,
       .sort((a, b) => a.outTotal - b.outTotal).slice(0, 3)
       .map(r => ({ type: r.type, total: r.outTotal, count: r.outCount }));
 
+    // 资产涨跌：期末总资产（现金 + 永久车估值 + 名额执照，同财富榜口径）与时段变动。
+    // 变动 = 净盈亏 回补 窗口内买车/扩执照（现金转资产，不算下跌），
+    // 扣除「窗口前买入、窗口内卖掉」的车按目录折价率反推的原价（真·资产缩水）；
+    // 窗口内一买一卖的车互抵不计（NOT EXISTS 排除），卖车折扣券与极老流水裁剪会带来少量估算误差。
+    const permCars = db.all<{ modelId: string; effectivePrice?: number; createdAt: number }>(
+      'SELECT modelId, effectivePrice, createdAt FROM cars WHERE playerId = ? AND expiresAt = 0', player.id);
+    const vehicleValue = permCars.reduce((sum, c) => sum + modelOf(c).price, 0);
+    const licenseValue = fleetLicenseAssetValue(player.maxActiveCars);
+    const endTotal = player.coins + vehicleValue + licenseValue;
+    const windowBought = start > -Infinity
+      ? permCars.filter(c => c.createdAt >= start && (end === Infinity || c.createdAt < end))
+      : permCars; // 累计窗期初为 0，现存车全部回补
+    const boughtVehicle = windowBought.reduce((sum, c) => sum + modelOf(c).price, 0);
+    const licenseGain = db.get<{ total: number }>(
+      `SELECT COALESCE(SUM(-amount), 0) AS total FROM ledger WHERE ${where} AND type = 'EXPAND_FLEET' AND amount < 0`, ...args)!.total;
+    let preSoldSql = `SELECT COALESCE(SUM(l.amount), 0) AS total
+      FROM ledger l WHERE l.playerId = ? AND l.type = 'SELL_CAR' AND l.amount > 0`;
+    const preArgs: (string | number)[] = [player.id];
+    if (start > -Infinity) { preSoldSql += ' AND l.createdAt >= ?'; preArgs.push(start); }
+    else { preSoldSql += ' AND l.createdAt >= ?'; preArgs.push(-8640000000000000); }
+    if (end < Infinity) { preSoldSql += ' AND l.createdAt < ?'; preArgs.push(end); }
+    else { preSoldSql += ' AND l.createdAt < ?'; preArgs.push(8640000000000000); }
+    preSoldSql += ` AND NOT EXISTS (SELECT 1 FROM ledger b WHERE b.playerId = l.playerId
+      AND b.type = 'BUY_CAR' AND b.ref = l.ref AND b.createdAt >= ? AND b.createdAt < ?)`;
+    preArgs.push(start > -Infinity ? start : -8640000000000000, end < Infinity ? end : 8640000000000000);
+    const preSoldRefund = db.get<{ total: number }>(preSoldSql, ...preArgs)!.total;
+    const assetChange = Math.round(summary.incomeTotal + summary.expenseTotal + boughtVehicle + licenseGain
+      - preSoldRefund / SELL_REFUND_RATE);
+
     const list = db.all(`SELECT id, type, amount, createdAt, counterpartyNickname FROM ledger
       WHERE ${where} ORDER BY createdAt DESC, rowid DESC LIMIT ${LEDGER_PAGE_SIZE}`, ...args);
     const total = db.get<{ c: number }>(`SELECT count(*) AS c FROM ledger WHERE ${where}`, ...args)?.c ?? 0;
@@ -649,7 +679,8 @@ export function createCommunity(services: Pick<GameServices,
         incomeTotal: summary.incomeTotal, incomeCount: summary.incomeCount,
         expenseTotal: summary.expenseTotal, expenseCount: summary.expenseCount,
         net: summary.incomeTotal + summary.expenseTotal,
-        incomeTop, expenseTop
+        incomeTop, expenseTop,
+        assetChange: { change: assetChange, endTotal }
       }
     });
   }

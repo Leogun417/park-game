@@ -1093,6 +1093,32 @@ test('早举报 4 档梯度惩罚：罚款与冷却递增、溢价入市政金�
     await request('unpark', a.token, target);
   }
 
+  // 处罚封顶第 4 档：第 5 次失败罚款/冷却/扣贡献不再递增，但失败次数继续累计并在文案中体现
+  db.run('DELETE FROM lot_cooldowns');
+  db.run('DELETE FROM report_hides');
+  db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");
+  db.run('UPDATE reports SET createdAt = createdAt - 3600000 WHERE reporterId = ?', c.player.id);
+  await request('park', a.token, target);
+  const tEarly5 = Date.now() - 285 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', tEarly5, tEarly5, carA.id);
+  const quote5 = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.report;
+  assert.equal(quote5.failTier, 4);
+  assert.equal(quote5.failCountToday, 4);
+  assert.equal(quote5.failMultiplier, 4.0);
+  assert.equal(quote5.failCooldownMinutes, 120);
+  const fail5 = await request('report', c.token, target);
+  assert.equal(fail5.failed, true);
+  assert.equal(fail5.failTier, 4);
+  assert.equal(fail5.failMultiplier, 4.0);
+  assert.equal(fail5.failCooldownMinutes, 120);
+  assert.equal(fail5.dailyEarlyFailCount, 5, '失败次数应继续累计到 5');
+  assert.ok(fail5.message.includes('今日第 5 次'), '失败提示应显示真实累计次数: ' + fail5.message);
+  const fail5Feed = db.get("SELECT text FROM feed WHERE type = 'REPORT_FAIL' ORDER BY rowid DESC LIMIT 1");
+  assert.ok(fail5Feed && fail5Feed.text.includes('今日第 5 次早报翻车'), '播报应显示真实累计次数: ' + (fail5Feed || {}).text);
+  assert.ok(fail5Feed.text.includes('已封顶第 4 档'), '播报应注明档位封顶: ' + (fail5Feed || {}).text);
+  totalMunicipalPenalty += Math.max(0, quote5.failureFine - quote5.baseFailureFine);
+  await request('unpark', a.token, target);
+
   // 验证梯度溢价全部进入市政金库
   const penaltyRow = db.get("SELECT sum(amount) AS total FROM municipal_treasury WHERE sourceType = 'REPORT_FAIL_PENALTY'");
   assert.equal(penaltyRow.total, totalMunicipalPenalty);

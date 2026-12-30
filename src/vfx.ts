@@ -224,7 +224,7 @@ export function showCarReveal(opts: {
   );
 
   const overlay = document.createElement('div');
-  overlay.className = 'vfx-overlay' + (isLuxury ? ' is-luxury' : '');
+  overlay.className = 'vfx-overlay is-modal' + (isLuxury ? ' is-luxury' : '');
   overlay.innerHTML =
     '<div class="vfx-reveal-stage">' +
       '<div class="vfx-sunburst" aria-hidden="true"></div>' +
@@ -236,7 +236,7 @@ export function showCarReveal(opts: {
         '</div>' +
         '<h3 class="vfx-reveal-title">' + esc(opts.name) + '</h3>' +
         (opts.priceText ? '<p class="vfx-reveal-sub">' + esc(opts.priceText) + '</p>' : '') +
-        '<span class="vfx-reveal-tap">点击任意处关闭</span>' +
+        '<button type="button" class="vfx-reveal-close">' + esc(isLuxury ? '👑 收下新车' : '收下新车') + '</button>' +
       '</div>' +
     '</div>';
 
@@ -254,9 +254,9 @@ export function showCarReveal(opts: {
     overlay.classList.add('is-leaving');
     setTimeout(() => overlay.remove(), 220);
   };
-  overlay.addEventListener('click', close, { once: true });
+  // 只能通过「收下新车」按钮手动关闭：不自动消失，也不响应点击遮罩
+  overlay.querySelector<HTMLButtonElement>('.vfx-reveal-close')?.addEventListener('click', close);
   document.body.appendChild(overlay);
-  setTimeout(close, isLuxury ? 3200 : 2400);
 }
 
 // ---------------- 5. 抽券 / 合成 / 派遣出特殊车 翻牌闪光 ----------------

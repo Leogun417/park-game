@@ -1,4 +1,4 @@
-import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, enforcementQuote, MINUTE_MS, nightReportProfile, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
+import { BOUNTY_EARLY_RATE, PUBLIC_SLOT_MULTIPLIER, RECENT_ENFORCEMENT_WINDOW_MS, enforcementQuote, MINUTE_MS, nightReportProfile, pokedexProgress, REPORT_BIG_FISH_BONUS_MAX, REPORT_BIG_FISH_BONUS_START, REPORT_SUCCESS_RATE_3H } from '../shared/economy';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import { isStinkActive, specialModsForCar } from '../shared/special-cars';
 import type { PublicLotSummary } from './public-lots';
@@ -6,7 +6,7 @@ import type { GameServices, Request, Response } from './service-types';
 
 export function createParkingViews(services: Pick<GameServices,
   'BOUNTY_INFORMANT_SHARE' | 'BOUNTY_MIN_PARKED_MS' | 'CAP_MINUTES' | 'EXIT_LOT_COOLDOWN_MS' | 'HOTSPOT_COUNT'
-  | 'HOTSPOT_MULTIPLIER' | 'HOTSPOT_REFRESH_HOUR' | 'OVERTIME_CAP_MINUTES' | 'PRIME_SLOT_INDEX'
+  | 'HOTSPOT_MULTIPLIER' | 'HOTSPOT_REFRESH_HOUR' | 'MODELS' | 'OVERTIME_CAP_MINUTES' | 'PRIME_SLOT_INDEX'
   | 'PRIME_SLOT_MULTIPLIER' | 'REPORT_BIG_FISH_MS' | 'REPORT_COOLDOWN_MS' | 'REPORT_EARLY_FINE_RATE'
   | 'REPORT_FAIL_COOLDOWN_MS' | 'REPORT_MIN_PARKED' | 'SAFE_PARK_MINUTES' | 'TICKET_COOLDOWN'
   | 'TICKET_DAILY_FULL_LIMIT' | 'TICKET_EXTRA_SHARE' | 'TICKET_HOST_SHARE' | 'carView' | 'carsWithContext'
@@ -19,7 +19,7 @@ export function createParkingViews(services: Pick<GameServices,
 }) {
   const {
     BOUNTY_INFORMANT_SHARE, BOUNTY_MIN_PARKED_MS, CAP_MINUTES, EXIT_LOT_COOLDOWN_MS, HOTSPOT_COUNT,
-    HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
+    HOTSPOT_MULTIPLIER, HOTSPOT_REFRESH_HOUR, MODELS, OVERTIME_CAP_MINUTES, PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER,
     REPORT_BIG_FISH_MS, REPORT_COOLDOWN_MS, REPORT_EARLY_FINE_RATE, REPORT_FAIL_COOLDOWN_MS, REPORT_MIN_PARKED,
     SAFE_PARK_MINUTES, TICKET_COOLDOWN, TICKET_DAILY_FULL_LIMIT, TICKET_EXTRA_SHARE, TICKET_HOST_SHARE,
     carView, carsWithContext, crypto, db, displayParkName, localDayKey, modelOf, ok, purgeExpiredCars,
@@ -213,13 +213,24 @@ export function createParkingViews(services: Pick<GameServices,
         myCarEffects.set(row.targetId, { type: row.effectType, expiresAt: row.expiresAt });
       }
     }
-    const rawSlots = db.all<{ id: string; index: number; ownerId: string; ownerUsername: string; ownerParkName: string; ownerStatus: string }>(
-      `SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName, p.status AS ownerStatus
+    const rawSlots = db.all<{ id: string; index: number; ownerId: string; ownerUsername: string; ownerParkName: string; ownerStatus: string; ownerUnlockedModels: string }>(
+      `SELECT s.id, s."index", p.id AS ownerId, p.username AS ownerUsername, p.parkName AS ownerParkName, p.status AS ownerStatus, p.unlockedModels AS ownerUnlockedModels
        FROM slots s JOIN players p ON p.id = s.playerId
        WHERE p.status IN ('active', ?, ?)
        ORDER BY p.username, s."index"`,
       PUBLIC_LOT_STATUS_OPEN, PUBLIC_LOT_STATUS_DRAINING
     );
+    // 车位主的图鉴进度（称号 + 已解锁车型数）：拜访好友时名牌下方展示，按车位主去重计算
+    const ownerPokedexMap = new Map<string, { title: string; count: number }>();
+    const ownerPokedexFor = (ownerId: string, rawUnlocked: string) => {
+      let info = ownerPokedexMap.get(ownerId);
+      if (!info) {
+        const count = [...new Set(String(rawUnlocked || '').split(',').filter(Boolean))].length;
+        info = { count, title: pokedexProgress(count, MODELS.length, []).current?.title || '新玩家' };
+        ownerPokedexMap.set(ownerId, info);
+      }
+      return info;
+    };
     // 正在收缩中的公共车场仅在仍有在停车辆时保留展示，全部离开后立即隐藏
     const drainingWithCars = new Set<string>();
     for (const slot of rawSlots) {
@@ -261,6 +272,7 @@ export function createParkingViews(services: Pick<GameServices,
         }
         const isHotspot = !isPublic && hSet.has(slot.ownerId);
         const isPrime = !isPublic && slot.index === PRIME_SLOT_INDEX;
+        const ownerPdx = isPublic ? null : ownerPokedexFor(slot.ownerId, slot.ownerUnlockedModels);
         return {
           id: slot.id,
           index: slot.index,
@@ -269,6 +281,8 @@ export function createParkingViews(services: Pick<GameServices,
           ownerParkName: slot.ownerParkName,
           ownerNickname: slot.ownerUsername,
           ownerDisplayParkName: isPublic ? slot.ownerUsername : displayParkName(slot.ownerUsername, slot.ownerParkName),
+          ownerPokedexTitle: ownerPdx?.title || '',
+          ownerPokedexCount: ownerPdx?.count ?? 0,
           isPublic,
           isDraining,
           isHotspot,
