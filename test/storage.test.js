@@ -125,7 +125,7 @@ test('旧 SQLite v3 升级至 v7：保留原金额、重命名 username、补充
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const entry = upgraded.get("SELECT amount, ref, counterpartyNickname FROM ledger WHERE id = 'l_a'");
     assert.equal(entry.amount, 58);
     assert.equal(entry.ref, 'car_a');
@@ -186,7 +186,7 @@ test('v5 升级到 v7：超 2 辆车按原价回收最贵车并现金返还、�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const pA = upgraded.get("SELECT username, coins, unlockedModels, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -231,7 +231,7 @@ test('v6 升级到 v7：无损补齐 pinSalt 与 usernameChanged 字段', t => {
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const pA = upgraded.get("SELECT username, pinSalt, usernameChanged FROM players WHERE id = 'p_a'");
     assert.equal(pA.username, '甲');
     assert.equal(pA.pinSalt, '甲');
@@ -261,7 +261,7 @@ test('v7 升级到 v8：无损补齐 cars.expiresAt 字段默认 0（永久车�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const car = upgraded.get("SELECT id, expiresAt FROM cars WHERE id = 'car_a'");
     assert.equal(car.expiresAt, 0);
     assert.equal(upgraded.all('PRAGMA foreign_key_check').length, 0);
@@ -289,7 +289,7 @@ test('v8 升级到 v11：无损补齐 reports.poolCredit 与 players.pokedexClai
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const rep = upgraded.get("SELECT fineAmount, poolCredit FROM reports WHERE id = 'r_old'");
     assert.equal(rep.fineAmount, 4321);
     assert.equal(rep.poolCredit, 4321);
@@ -358,7 +358,7 @@ test('v10 升级及重启保留旧分红完成日期和新增的入池流水', t
     db.run("INSERT INTO report_pool_deposits(id, createdAt, amount) VALUES ('failure', 1, 101)");
     db.close();
     db = openStore(dir);
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     assert.equal(db.get("SELECT value FROM meta WHERE key='reportRewardDay'").value, '2026-03-04');
     assert.equal(db.get('SELECT amount FROM report_pool_deposits').amount, 101);
     assert.equal(db.get('SELECT count(*) AS n FROM report_pool_days').n, 0);
@@ -383,7 +383,7 @@ test('v15 累计榜迁移：存量罚单与分红播种进 player_stats，触发
   } finally { db.close(); }
   db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     assert.deepEqual(db.all('SELECT playerId, ticketsReceived, fineTotal, reportRewards FROM player_stats ORDER BY playerId').map(Object.values),
       [['p_a', 1, 500, 1200], ['p_b', 1, 500, 0]]);
     // 后续入账由触发器累加（此后流水可被裁剪，累计不丢）
@@ -435,7 +435,7 @@ test('版本 10 统一回库补计 6696，重启保留重新停入的身份、�
     assert.equal(store.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
     assert.equal(store.get('SELECT token FROM sessions').token, 'legacy-session');
     assert.deepEqual(store.all('SELECT amount FROM ledger ORDER BY rowid').map(r => r.amount), [58, 16696]);
-    assert.equal(store.get('PRAGMA user_version').user_version, 27);
+    assert.equal(store.get('PRAGMA user_version').user_version, 28);
   } finally { store.close(); }
 });
 
@@ -446,7 +446,7 @@ test('版本 9 老库升级同样执行统一回库', t => {
   previous.close();
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     assert.equal(db.get("SELECT value FROM meta WHERE key='economy43CutoverAt'").value, String(time));
     assert.equal(db.get("SELECT coins FROM players WHERE id='p_a'").coins, 16797);
     assert.equal(db.get('SELECT count(*) n FROM cars WHERE parkedSlotId IS NOT NULL').n, 0);
@@ -619,7 +619,7 @@ test('v10 存档平滑迁移到 v13：新增 wxOpenid、绑定码表与提醒开
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     assert.equal(db.get("SELECT coins FROM players WHERE id = 'p_x'").coins, 777);
     assert.equal(db.get("SELECT username FROM players WHERE id = 'p_x'").username, '老玩家');
     assert.equal(db.get("SELECT wxOpenid FROM players WHERE id = 'p_x'").wxOpenid, '');
@@ -654,7 +654,7 @@ test('v15 升级到 v16：无损新建 car_dispatches 表并支持派遣记录�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     assert.equal(upgraded.get("SELECT coins FROM players WHERE id = 'p_a'").coins, coinsBefore);
     upgraded.run(
       "INSERT INTO car_dispatches (id, playerId, carId, missionId, dayKey, status, startedAt, endsAt) VALUES ('d1', 'p_a', 'car_a', 'freight', '2026-12-19', 'ACTIVE', ?, ?)",
@@ -680,7 +680,7 @@ test('v16 升级到 v17：无损新增 effectivePrice、driftCount 与 specialUn
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const car = upgraded.get("SELECT effectivePrice, driftCount FROM cars WHERE id = 'car_a'");
     assert.deepEqual({ ...car }, { effectivePrice: 0, driftCount: 0 });
     const p = upgraded.get("SELECT specialUnlocked FROM players WHERE id = 'p_a'");
@@ -712,7 +712,7 @@ test('v17 升级到 v18：无损新增护航、代驾模式、实扣罚金、互
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     assert.equal(upgraded.get("SELECT actualFine FROM reports WHERE id = 'r_old'").actualFine, 2400);
     const car = upgraded.get("SELECT valetMode, valetFree FROM cars WHERE id = 'car_a'");
     assert.deepEqual({ ...car }, { valetMode: 'return', valetFree: 0 });
@@ -739,7 +739,7 @@ test('v18 升级到 v19：无损新增 lastActionAt 字段并按历史活动时�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const a = upgraded.get("SELECT lastActionAt FROM players WHERE id = 'p_a'");
     const b = upgraded.get("SELECT lastActionAt FROM players WHERE id = 'p_b'");
     assert.equal(a.lastActionAt, time - 2 * 3600000);
@@ -762,7 +762,7 @@ test('v19 升级到 v20：无损新增早报失误档位字段、分红贡献扣
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const p = upgraded.get("SELECT reportFailDay, reportFailCount FROM players WHERE id = 'p_a'");
     assert.deepEqual({ ...p }, { reportFailDay: '', reportFailCount: 0 });
     assert.ok(upgraded.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'report_credit_penalties'"));
@@ -784,7 +784,7 @@ test('v20 升级到 v21：无损新增金牌代驾折扣、举报冷却清零时
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     const car = upgraded.get("SELECT valetDiscount FROM cars WHERE id = 'car_a'");
     const player = upgraded.get("SELECT reportCdClearedAt FROM players WHERE id = 'p_a'");
     const dspCols = upgraded.all('PRAGMA table_info(car_dispatches)').map(c => c.name);
@@ -837,7 +837,7 @@ test('v21 升级到 v22：新增 cars.source 回填礼包车，并为今日因�
 
   const upgraded = openStore(dir);
   try {
-    assert.equal(upgraded.get('PRAGMA user_version').user_version, 27);
+    assert.equal(upgraded.get('PRAGMA user_version').user_version, 28);
     // 1. 圣诞雪橇车已回填 source = 'event_gift'
     assert.equal(upgraded.get("SELECT source FROM cars WHERE id = 'car_xmas_a'").source, 'event_gift');
     assert.equal(upgraded.get("SELECT source FROM cars WHERE id = 'car_xmas_b'").source, 'event_gift');
@@ -889,7 +889,7 @@ test('v22 升级到 v23：补建高频索引、启用 WAL、支持嵌套 SAVEPOI
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     assert.equal(String(db.get('PRAGMA journal_mode').journal_mode).toLowerCase(), 'wal');
     const idxNames = new Set(db.all("SELECT name FROM sqlite_master WHERE type = 'index'").map(r => r.name));
     for (const idx of [
@@ -945,7 +945,7 @@ test('v23 升级到 v24：无损补建 event_vouchers 表与索引', t => {
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     const tbl = db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'event_vouchers'");
     assert.ok(tbl, '缺少 event_vouchers 表');
     const idx = db.get("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'event_vouchers_player_event'");
@@ -965,7 +965,7 @@ test('v24 升级到 v25：无损补建 security_events 安全审计表与索引'
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     const tbl = db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'security_events'");
     assert.ok(tbl, '缺少 security_events 表');
     const idx1 = db.get("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'security_events_created'");
@@ -986,7 +986,7 @@ test('v25 升级到 v26：无损新增 players.reportLuckBps 字段并兼容升�
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     const cols = db.all('PRAGMA table_info(players)').map(c => c.name);
     assert.ok(cols.includes('reportLuckBps'), '缺少 players.reportLuckBps 字段');
     const secTbl = db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'security_events'");
@@ -1024,7 +1024,7 @@ test('v26 升级到 v27：新建贴条对账表并按有效留存停车记录回
 
   const db = openStore(dir);
   try {
-    assert.equal(db.get('PRAGMA user_version').user_version, 27);
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
     const rows = db.all('SELECT hostId, visitorId, tickets, fineTotal, lastAt FROM ticket_pairs ORDER BY hostId, visitorId')
       .map(r => ({ ...r })); // node:sqlite 行对象非普通原型，摊开后再深比较
     assert.deepEqual(rows, [
@@ -1039,5 +1039,89 @@ test('v26 升级到 v27：新建贴条对账表并按有效留存停车记录回
   try {
     assert.equal(reopened.get("SELECT tickets FROM ticket_pairs WHERE hostId = 'p_x'").tickets, 2);
     assert.equal(reopened.get("SELECT fineTotal FROM ticket_pairs WHERE hostId = 'p_y'").fineTotal, 9200);
+  } finally { reopened.close(); }
+});
+
+test('v27 升级到 v28：按当日停放历史与失败流水时间线回溯 reportLuckBps，跳过昨日、随手拍与白天大肥鱼且重启不重复执行', t => {
+  const now = Date.parse('2026-12-31T14:00:00+08:00');
+  t.mock.method(Date, 'now', () => now);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-v28-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const v27 = openStore(dir);
+  try {
+    v27.run("DELETE FROM meta WHERE key = 'reportPrdTodayBackfilledAt'");
+    for (const id of ['p_lucky', 'p_unlucky', 'p_neutral', 'p_host', 'p_owner']) {
+      v27.run('INSERT INTO players (id, username, coins, status, createdAt, lastLoginAt) VALUES (?, ?, 10000, \'active\', ?, ?)', id, '友' + id, now, now);
+    }
+    v27.run('INSERT INTO slots (id, playerId, "index", lastTicketAt) VALUES (\'slot_h0\', \'p_host\', 0, 0)');
+    // p_unlucky 失败目标：停在 1 号旺位、仍在停的均衡车 m01（停满 4.5h = 270m）
+    v27.run(`INSERT INTO cars (id, playerId, modelId, parkedSlotId, parkedAt, lastSettleAt, settledMinutes, accruedCoin, factor, createdAt)
+      VALUES ('car_bal', 'p_owner', 'm01', 'slot_h0', ?, ?, 270, 5000, 10000, ?)`,
+    now - 270 * 60000, now - 60000, now - 270 * 60000);
+
+    // 1) p_lucky：今日 3 次 3h 激进车（m02 为 A 型）早报成功 -> 每次 -1700，封顶 -2000
+    //    （先用 m02 确认车型 style === 'A'）
+    const { MODELS } = require('../runtime/server/catalog');
+    const aggModel = MODELS.find(m => m.style === 'A');
+    const balModel = MODELS.find(m => m.id === 'm01');
+    assert.ok(aggModel && balModel);
+    for (let i = 0; i < 3; i++) {
+      const leftAt = now - (3 - i) * 3600000;
+      const parkedAt = leftAt - 180 * 60000;
+      v27.run(`INSERT INTO parking_history (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
+        VALUES (?, 'p_host', 'slot_h0', 0, 'p_owner', '车主', 'car_agg', ?, ?, ?, 180, 5000, 2000, 'report')`,
+      'ph_l' + i, aggModel.id, parkedAt, leftAt);
+      v27.run(`INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine)
+        VALUES (?, 'p_lucky', 'p_owner', 'p_host', 'slot_h0', ?, 2000, 0, 2000)`,
+      'r_l' + i, leftAt);
+    }
+
+    // 2) p_unlucky：今日 1 次 m01 4.5h 早报失败（记录在 ledger REPORT_FAILURE，ref = car_bal）
+    v27.run(`INSERT INTO ledger (id, playerId, type, amount, ref, createdAt, counterpartyNickname)
+      VALUES ('lf_u1', 'p_unlucky', 'REPORT_FAILURE', -500, 'car_bal', ?, '友p_owner')`, now);
+
+    // 3) p_neutral：昨日早报成功 + 今日白天大肥鱼成功 + 今日随手拍(rb_)成功 -> 应保持 0
+    const yLeft = now - 24 * 3600000;
+    v27.run(`INSERT INTO parking_history (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
+      VALUES ('ph_y', 'p_host', 'slot_h0', 0, 'p_owner', '车主', 'car_y', 'm01', ?, ?, 180, 5000, 2000, 'report')`, yLeft - 180 * 60000, yLeft);
+    v27.run(`INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine)
+      VALUES ('r_y', 'p_neutral', 'p_owner', 'p_host', 'slot_h0', ?, 2000, 0, 2000)`, yLeft);
+
+    const bigLeft = now - 2 * 3600000;
+    v27.run(`INSERT INTO parking_history (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
+      VALUES ('ph_big', 'p_host', 'slot_h0', 0, 'p_owner', '车主', 'car_big', 'm01', ?, ?, 360, 8000, 4000, 'report')`, bigLeft - 360 * 60000, bigLeft);
+    v27.run(`INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine)
+      VALUES ('r_big', 'p_neutral', 'p_owner', 'p_host', 'slot_h0', ?, 4000, 4800, 4000)`, bigLeft);
+
+    const rbLeft = now - 3600000;
+    v27.run(`INSERT INTO parking_history (id, hostId, slotId, slotIndex, visitorId, visitorUsername, carId, modelId, parkedAt, leftAt, durationMin, earnedCoin, fineAmount, exitReason)
+      VALUES ('ph_rb', 'p_host', 'slot_h0', 0, 'p_owner', '车主', 'car_rb', 'm01', ?, ?, 180, 5000, 2000, 'report')`, rbLeft - 180 * 60000, rbLeft);
+    v27.run(`INSERT INTO reports (id, reporterId, carOwnerId, hostId, slotId, createdAt, fineAmount, poolCredit, actualFine)
+      VALUES ('rb_n', 'p_neutral', 'p_owner', 'p_host', 'slot_h0', ?, 2000, 0, 2000)`, rbLeft);
+
+    v27.run('PRAGMA user_version = 27');
+  } finally { v27.close(); }
+
+  const db = openStore(dir);
+  let unluckyLuck = 0;
+  try {
+    assert.equal(db.get('PRAGMA user_version').user_version, 28);
+    assert.equal(db.get("SELECT reportLuckBps FROM players WHERE id = 'p_lucky'").reportLuckBps, -2000);
+    unluckyLuck = db.get("SELECT reportLuckBps FROM players WHERE id = 'p_unlucky'").reportLuckBps;
+    const { enforcementQuote, nextReportLuckBps, nightReportProfile } = require('../runtime/shared/economy');
+    const { MODELS } = require('../runtime/server/catalog');
+    const bal = MODELS.find(m => m.id === 'm01');
+    const q = enforcementQuote({ ...bal, parkedMs: 270 * 60000, boostBps: 10000, isPrime: true, nightProfile: nightReportProfile(now) }).report;
+    assert.equal(unluckyLuck, nextReportLuckBps(0, q.successRate, false));
+    assert.ok(unluckyLuck > 0);
+    assert.equal(db.get("SELECT reportLuckBps FROM players WHERE id = 'p_neutral'").reportLuckBps, 0);
+    assert.ok(db.get("SELECT value FROM meta WHERE key = 'reportPrdTodayBackfilledAt'"));
+  } finally { db.close(); }
+
+  // 重启不重复回溯
+  const reopened = openStore(dir);
+  try {
+    assert.equal(reopened.get("SELECT reportLuckBps FROM players WHERE id = 'p_lucky'").reportLuckBps, -2000);
+    assert.equal(reopened.get("SELECT reportLuckBps FROM players WHERE id = 'p_unlucky'").reportLuckBps, unluckyLuck);
   } finally { reopened.close(); }
 });

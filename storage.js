@@ -319,8 +319,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 27) throw new Error('数据库版本比当前程序更新');
-      if (version === 27) return;
+      if (version < 0 || version > 28) throw new Error('数据库版本比当前程序更新');
+      if (version === 28) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -744,6 +744,18 @@ function openStore(dir) {
             GROUP BY hostId, visitorId`);
         }
       }
+      function upgradeV28(fromVersion) {
+        if (fromVersion >= 28) return;
+        if (fromVersion > 0 && !db.get("SELECT 1 FROM meta WHERE key = 'reportPrdTodayBackfilledAt'")) {
+          const time = Date.now();
+          const { backfillTodayReportLuck } = require('./runtime/server/economy-cutover');
+          const summary = backfillTodayReportLuck(db, time);
+          db.run(
+            "INSERT INTO meta (key, value) VALUES ('reportPrdTodayBackfilledAt', ?)",
+            JSON.stringify({ at: time, ...summary })
+          );
+        }
+      }
       function runAllUpgrades(fromVersion) {
         upgradeSpecialCars(fromVersion);
         upgradeV18(fromVersion);
@@ -762,7 +774,8 @@ function openStore(dir) {
         upgradeV25(fromVersion);
         upgradeV26(fromVersion);
         upgradeV27(fromVersion);
-        connection.exec('PRAGMA user_version = 27');
+        upgradeV28(fromVersion);
+        connection.exec('PRAGMA user_version = 28');
       }
       if (version >= 10) {
         runAllUpgrades(version);
