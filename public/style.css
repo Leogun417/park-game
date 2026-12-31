@@ -7222,11 +7222,7 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
   background: var(--card);
   color: var(--ink);
   box-shadow: var(--shadow);
-  cursor: pointer;
-  transition: border-color .15s, box-shadow .15s;
 }
-.dispute-card:hover, .dispute-card:focus-visible { border-color: var(--brand); }
-.dispute-card:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .dispute-card.is-quiet { opacity: .82; }
 .dispute-head {
   display: flex;
@@ -7317,8 +7313,7 @@ button.primary:disabled, .btn.primary:disabled, .dialog-action:disabled, .dialog
 .dispute-net.is-calm { color: var(--muted); background: rgba(0, 0, 0, .05); font-weight: 600; }
 .dispute-lines {
   display: grid;
-  grid-template-columns: 1fr 1fr; /* 移动端也双列并排：贴条/举报各占半卡，压卡片高度 */
-  gap: 8px;
+  gap: 9px;
   margin-top: 9px;
 }
 .dispute-line { min-width: 0; }
@@ -7333,30 +7328,30 @@ button.primary:disabled, .btn.primary:disabled, .dialog-action:disabled, .dialog
 }
 .dispute-bar-seg.is-out { background: linear-gradient(180deg, var(--brand), var(--brand-dark, var(--brand))); }
 .dispute-bar-seg.is-in { background: linear-gradient(180deg, #c05a45, #9d4232); }
-/* legend 竖排（我方上/TA方下），半卡宽度内不换行 */
+/* legend 横排一行：我方在左、TA 方在右，与条两端对齐 */
 .dispute-bar-legend {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin-top: 3px;
-  font-size: 11px;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11.5px;
   font-weight: 700;
 }
-.dispute-bar-legend span { white-space: nowrap; }
+.dispute-bar-legend span {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .dispute-bar-legend .is-out { color: var(--brand-dark, var(--brand)); }
 .dispute-bar-legend .is-in { color: #9d4232; }
 .dispute-bar-legend .is-zero { color: var(--muted); font-weight: 600; }
 /* 领先方：深色底胶囊 + ✌️ 前缀；落后方：灰化降调——接近的数据也能一眼定占优方 */
 .dispute-bar-legend .is-leading {
-  padding: 0 8px;
+  padding: 1px 9px;
   border-radius: 999px;
 }
 .dispute-bar-legend .is-leading.is-out { background: rgba(93, 110, 42, .24); }
 .dispute-bar-legend .is-leading.is-in { background: rgba(180, 83, 56, .22); }
 .dispute-bar-legend .is-trailing { color: var(--muted); font-weight: 600; }
-@media (min-width: 701px) {
-  .dispute-lines { gap: 14px; }
-  .dispute-bar-legend { font-size: 11px; gap: 2px; }
-  .dispute-bar-legend .is-leading { padding: 0 7px; }
-}

@@ -369,9 +369,7 @@ export function createCommunityUi({
           '</div>'
         : '';
       const mood = !hasDispute ? ' is-quiet' : net > 0 ? ' is-owe' : net < 0 ? ' is-fierce' : ' is-even';
-      // 整卡可点：点卡片任意处拜访对方车场（data-visit-player 走全局委托）
-      return '<div class="dispute-card' + mood + '" data-visit-player="' + esc(r.id) + '" role="button" tabindex="0">' +
-        head + lines + '</div>';
+      return '<div class="dispute-card' + mood + '">' + head + lines + '</div>';
     }).join('');
     return summary + '<div class="dispute-cards">' + cards + '</div>' +
       '<p class="dispute-scope-note">⚖️ 举报金额按车主实扣罚金累计（开服以来全量）；贴条金额按罚金全额累计，自本版本上线起逐笔永久记录，更早历史按系统留存的停车记录回填。翻车的早举报不算成功举报。</p>';
