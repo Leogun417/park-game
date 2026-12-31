@@ -102,6 +102,25 @@ interface RankedVictim {
 
 interface List<T> { list: T[] }
 
+export interface DisputeStat { count: number; fine: number }
+export interface DisputeRow {
+  id: string;
+  username: string;
+  parkName: string;
+  /** 我贴TA：TA 停在我车位被我贴条的累计次数与罚金总额 */
+  myTickets: DisputeStat;
+  /** TA贴我：我的车停在 TA 车位被贴条的累计次数与罚金总额 */
+  theirTickets: DisputeStat;
+  /** 我举报TA：我成功举报 TA 车辆的累计次数与 TA 实扣罚金总额 */
+  myReports: DisputeStat;
+  /** TA举报我：TA 成功举报我车辆的累计次数与我实扣罚金总额 */
+  theirReports: DisputeStat;
+  /** 最近一次双方任一冲突事件的时间戳（无冲突为 0） */
+  lastAt: number;
+  /** 四向罚金合计，用于列表排序（客户端可复算） */
+  total: number;
+}
+
 export interface TicketRule {
   safeMinutes: number;
   capMinutes: number;
@@ -363,6 +382,7 @@ export interface ApiResponses {
     truncated?: boolean;
     summary?: LedgerSummary | null;
   };
+  '/api/disputes': List<DisputeRow>;
   '/api/messages': List<Message>;
   '/api/feed': List<{
     id: string; type: string; actorId: string | null; actorNickname: string;

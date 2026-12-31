@@ -694,6 +694,49 @@ export function createCommunity(services: Pick<GameServices,
     });
   }
 
+  // 经济纠纷页：我与每位好友的四向对账（我贴TA / TA贴我 / 我举报TA / TA举报我）。
+  // 贴条取 ticket_pairs 累计表（v26 起实时累加，存量按留存记录回填）；
+  // 举报直接聚合 reports 全量（该表从不清理，开服以来精确），金额口径为车主实扣罚金 actualFine。
+  function disputes(req: Request, res: Response, url: URL) {
+    const player = requireUser(req, url, res);
+    if (!player) return;
+    type PairStat = { count: number; fine: number; lastAt: number };
+    const statOf = (r?: PairStat): { count: number; fine: number } => ({ count: r?.count || 0, fine: r?.fine || 0 });
+    const ticketsGiven = new Map(db.all<PairStat & { id: string }>(
+      'SELECT visitorId AS id, tickets AS count, fineTotal AS fine, lastAt FROM ticket_pairs WHERE hostId = ?', player.id
+    ).map(r => [r.id, r]));
+    const ticketsTaken = new Map(db.all<PairStat & { id: string }>(
+      'SELECT hostId AS id, tickets AS count, fineTotal AS fine, lastAt FROM ticket_pairs WHERE visitorId = ?', player.id
+    ).map(r => [r.id, r]));
+    const reportsMade = new Map(db.all<PairStat & { id: string }>(
+      `SELECT carOwnerId AS id, count(*) AS count, coalesce(sum(actualFine), 0) AS fine, max(createdAt) AS lastAt
+       FROM reports WHERE reporterId = ? GROUP BY carOwnerId`, player.id
+    ).map(r => [r.id, r]));
+    const reportsTaken = new Map(db.all<PairStat & { id: string }>(
+      `SELECT reporterId AS id, count(*) AS count, coalesce(sum(actualFine), 0) AS fine, max(createdAt) AS lastAt
+       FROM reports WHERE carOwnerId = ? GROUP BY reporterId`, player.id
+    ).map(r => [r.id, r]));
+    const totalOf = (row: { myTickets: { fine: number }; theirTickets: { fine: number }; myReports: { fine: number }; theirReports: { fine: number } }) =>
+      row.myTickets.fine + row.theirTickets.fine + row.myReports.fine + row.theirReports.fine;
+    const list = db.all<{ id: string; username: string; parkName: string }>(
+      "SELECT id, username, parkName FROM players WHERE status = 'active' AND id != ?", player.id
+    ).map(f => {
+      const given = ticketsGiven.get(f.id);
+      const taken = ticketsTaken.get(f.id);
+      const made = reportsMade.get(f.id);
+      const recv = reportsTaken.get(f.id);
+      const row = {
+        id: f.id, username: f.username, parkName: f.parkName || '',
+        myTickets: statOf(given), theirTickets: statOf(taken),
+        myReports: statOf(made), theirReports: statOf(recv),
+        lastAt: Math.max(given?.lastAt || 0, taken?.lastAt || 0, made?.lastAt || 0, recv?.lastAt || 0)
+      };
+      return { ...row, total: totalOf(row) };
+    })
+      .sort((a, b) => b.total - a.total || b.lastAt - a.lastAt || a.username.localeCompare(b.username, 'zh'));
+    return ok(res, { list });
+  }
+
   function messagesData(player: { id: string }) {
     const list = db.all(`SELECT m.id, m."from" AS fromId, p.username AS "from", m.text, m.createdAt
       FROM messages m JOIN players p ON p.id = m."from" WHERE m."to" = ? ORDER BY m.createdAt DESC, m.rowid DESC LIMIT 20`, player.id);
@@ -720,5 +763,5 @@ export function createCommunity(services: Pick<GameServices,
     });
   }
 
-  return { dividendEstimate, settleReportRewards, settleWeeklyReport, friendlyLotStatus, claimFriendlyReward, reactFeed, leaderboard, feedData, feed, ledger, messagesData, messages, cleanupExpiredData };
+  return { dividendEstimate, settleReportRewards, settleWeeklyReport, friendlyLotStatus, claimFriendlyReward, reactFeed, leaderboard, feedData, feed, ledger, disputes, messagesData, messages, cleanupExpiredData };
 }

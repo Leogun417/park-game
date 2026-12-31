@@ -27,6 +27,8 @@ export interface UiState {
   reportCooldownUntil: number;
   reportCoffeeActive: boolean;
   rank: ApiResponses['/api/leaderboard'] | null;
+  disputes: ApiResponses['/api/disputes']['list'];
+  disputesLoading: boolean;
   ledger: ApiResponses['/api/ledger']['list'];
   messages: ApiResponses['/api/messages']['list'];
   parkingHistory: ApiResponses['/api/parking-history']['list'];
@@ -90,6 +92,8 @@ export function createUiState(): UiState {
     reportCooldownUntil: 0,
     reportCoffeeActive: false,
     rank: null,
+    disputes: [],
+    disputesLoading: false,
     ledger: [],
     messages: [],
     parkingHistory: [],

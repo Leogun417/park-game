@@ -131,11 +131,13 @@ test('支持 showFrom 定时公告：未到时间自动隐藏，到点后自动�
   await request('announcement/seen', p0.token, { version: before.latest.version });
   assert.equal((await request('announcement', p0.token)).shouldShow, false);
 
-  // 2. 到达 2027-01-01 00:00:00：v4.13.0 自动生效并弹出一次
+  // 2. 到达 2027-01-01 00:00:00：v4.13.0 自动生效——进入历史并作为置顶活动公告弹出；
+  //    latest 仍由更新时间更晚的常规公告占据（4.13.0 只带 showFrom，不抢 latest 位）
   setTime(Date.parse('2027-01-01T00:00:00+08:00'));
   const atStart = await request('announcement', p0.token);
-  assert.equal(atStart.latest.version, '4.13.0');
-  assert.equal(atStart.latestShouldShow, true);
-  assert.equal(atStart.shouldShow, true);
   assert.equal(atStart.history.some(r => r.version === '4.13.0'), true);
+  assert.equal(atStart.featured.version, '4.13.0');
+  assert.equal(atStart.featuredShouldShow, true);
+  assert.equal(atStart.shouldShow, true);
+  assert.equal(atStart.initialTab, 'featured');
 });

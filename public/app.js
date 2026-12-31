@@ -37,9 +37,21 @@ const sync = createGameSync({
   onCore: snapshot => snapshots.renderCoreSnapshot(snapshot),
   onFull: snapshot => {
     snapshots.renderGameSnapshot(snapshot);
-    if (state.currentTab === 'ledger') void loadLedgerView(false);
+    if (state.currentTab === 'ledger') {
+      void loadLedgerView(false);
+      if (state.ledgerTab === 'disputes') void ensureTabData('disputes');
+    }
   },
-  onEvent: event => liveUi.handleGameEvent(event),
+  onEvent: event => {
+    if (
+      event.type === 'ticketed' ||
+      event.type === 'feed' ||
+      (event.type === 'movement' && (event.reason === 'ticket' || event.reason === 'report'))
+    ) {
+      lazyLoadedAt.disputes = 0;
+    }
+    liveUi.handleGameEvent(event);
+  },
   onError: error => {
     if (error instanceof Error && error.message.includes('登录')) {
       accountUi.localLogout();
@@ -48,16 +60,21 @@ const sync = createGameSync({
   }
 });
 const { scheduleRefresh, loadAll } = sync;
-const lazyLoadedAt = { rank: 0, ledger: 0, ledgerView: 0, history: 0 };
+const lazyLoadedAt = { rank: 0, ledger: 0, ledgerView: 0, history: 0, disputes: 0 };
 let ledgerReqSeq = 0;
 let feedReqSeq = 0;
+let disputesReqSeq = 0;
 function resetLazyCache() {
   lazyLoadedAt.rank = 0;
   lazyLoadedAt.ledger = 0;
   lazyLoadedAt.ledgerView = 0;
   lazyLoadedAt.history = 0;
+  lazyLoadedAt.disputes = 0;
   ledgerReqSeq++;
   feedReqSeq++;
+  disputesReqSeq++;
+  state.disputes = [];
+  state.disputesLoading = false;
   state.feedCategory = 'all';
   state.feedHasMore = false;
   state.feedNextBefore = 0;
@@ -154,6 +171,23 @@ async function ensureTabData(kind) {
       state.parkingHistory = (await api('/api/parking-history')).list || [];
       if (state.currentTab === 'home') lotsUi.renderParkingLot(lotsUi.friendLots());
       if (state.currentTab === 'ledger') communityUi.renderLedger();
+    } else if (kind === 'disputes') {
+      const seq = ++disputesReqSeq;
+      state.disputesLoading = true;
+      if (state.ledgerTab === 'disputes' && state.currentTab === 'ledger') communityUi.renderLedger();
+      try {
+        const d = await api('/api/disputes');
+        if (seq !== disputesReqSeq) return;
+        state.disputes = d.list || [];
+      } catch {
+        if (seq !== disputesReqSeq) return;
+        lazyLoadedAt.disputes = 0;
+      } finally {
+        if (seq === disputesReqSeq) {
+          state.disputesLoading = false;
+          if (state.ledgerTab === 'disputes' && state.currentTab === 'ledger') communityUi.renderLedger();
+        }
+      }
     }
   } catch { lazyLoadedAt[kind] = 0; }
 }
@@ -169,6 +203,8 @@ const shell = createUiShell(state, parkingScene, () => parkingUi.closeDetails(),
     void loadLedgerView();
     // 「停我家记录」页签的条数角标需要访客数据，进面板就预取，不必先点过去
     void ensureTabData('history');
+    // 「经济纠纷」页签同理预取对账数据
+    void ensureTabData('disputes');
   }
 });
 const { openModal, closeModal, switchTab, syncMuteUi, updateHeader } = shell;
@@ -182,6 +218,7 @@ const { nickAction, isActiveOther, revengeNicknames } = lotsUi;
 const communityUi = createCommunityUi({
   api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll,
   onOpenHistory: () => { void ensureTabData('history'); },
+  onOpenDisputes: () => { void ensureTabData('disputes'); },
   reloadLedger: loadLedgerView,
   reloadFeed: loadFeedView
 });

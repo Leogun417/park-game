@@ -3,14 +3,14 @@ import { escapeMarkup as esc } from './parking-scene.js';
 import { renderHistoryTable } from './parking-history.js';
 import { renderLedgerEntries } from './ledger.js';
 import type { LedgerFilter, LedgerPeriod } from './ledger.js';
-import type { ApiResponses } from './game-api.js';
+import type { ApiResponses, DisputeRow } from './game-api.js';
 import type { UiServices } from './ui-services.js';
 
 export function createCommunityUi({
-  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory, reloadLedger, reloadFeed
+  api, fmt, isActiveOther, nickAction, state, toast, updateHeader, loadAll, onOpenHistory, onOpenDisputes, reloadLedger, reloadFeed
 }: Pick<UiServices,
   'api' | 'fmt' | 'isActiveOther' | 'nickAction' | 'state' | 'toast' | 'updateHeader' | 'loadAll'
-> & { onOpenHistory?: () => void; reloadLedger?: (force?: boolean) => void; reloadFeed?: (append?: boolean) => void }) {
+> & { onOpenHistory?: () => void; onOpenDisputes?: () => void; reloadLedger?: (force?: boolean) => void; reloadFeed?: (append?: boolean) => void }) {
   const refreshLedger = reloadLedger || (() => {});
   const refreshFeed = reloadFeed || (() => {});
   const FEED_CATEGORIES: readonly { id: string; label: string }[] = [
@@ -287,19 +287,120 @@ export function createCommunityUi({
       '<div class="sheet-scroll">' + bodyHtml + note + '</div>';
   }
 
+  // ---- 经济纠纷：与每位好友的四向对账（贴条/举报 × 我方/对方），流水页第三页签 ----
+  // 累计罚金可能到七位数以上：≥10 万缩写为「12.3 万」、≥1 亿为「1.2 亿」，保证胶囊与 legend 长度恒定
+  function disputeAmount(n: number) {
+    if (n >= 1e8) return (Math.round(n / 1e7) / 10) + ' 亿';
+    if (n >= 1e5) return (Math.round(n / 1e4) / 10) + ' 万';
+    return n.toLocaleString('zh-CN');
+  }
+  function disputeRelative(ts: number) {
+    if (!ts) return '';
+    const diff = Date.now() - ts;
+    if (diff < 60000) return '刚刚';
+    if (diff < 3600000) return Math.max(1, Math.floor(diff / 60000)) + ' 分钟前';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前';
+    if (diff < 2 * 86400000) return '昨天';
+    if (diff < 30 * 86400000) return Math.floor(diff / 86400000) + ' 天前';
+    return new Date(ts).toLocaleDateString('zh-CN');
+  }
+
+  // 单条对垒进度条：主题色段=我方金额，陶土红段=TA方金额，两端标注金额与次数
+  // （仅在双方均 > 0 时各留 10% 下限保证窄段可辨，单边为 0 时真实画满 100% / 0%；领先一侧加胶囊+✌️）
+  function disputeLine(icon: string, label: string, mine: { count: number; fine: number }, theirs: { count: number; fine: number }) {
+    const total = mine.fine + theirs.fine;
+    const pct = total <= 0
+      ? 50
+      : mine.fine <= 0
+        ? 0
+        : theirs.fine <= 0
+          ? 100
+          : Math.round(Math.min(90, Math.max(10, mine.fine / total * 100)));
+    const leadOut = mine.fine > theirs.fine;
+    const leadIn = theirs.fine > mine.fine;
+    const legend = total > 0
+      ? '<span class="is-out' + (leadOut ? ' is-leading' : ' is-trailing') + '">' + (leadOut ? '✌️ ' : '') + '我 ' + disputeAmount(mine.fine) + ' · ' + mine.count + '次</span>' +
+        '<span class="is-in' + (leadIn ? ' is-leading' : ' is-trailing') + '">' + (leadIn ? '✌️ ' : '') + 'TA ' + disputeAmount(theirs.fine) + ' · ' + theirs.count + '次</span>'
+      : '<span class="is-zero">无交手记录</span>';
+    return '<div class="dispute-line' + (total > 0 ? '' : ' is-empty') + '">' +
+      '<div class="dispute-line-title">' + icon + ' ' + esc(label) + '</div>' +
+      '<div class="dispute-bar" role="img" aria-label="我方' + esc(label) + '合计 ' + mine.fine + '，对方合计 ' + theirs.fine + '">' +
+      '<div class="dispute-bar-seg is-out" style="width:' + pct + '%"></div>' +
+      '<div class="dispute-bar-seg is-in" style="width:' + (100 - pct) + '%"></div>' +
+      '</div>' +
+      '<div class="dispute-bar-legend">' + legend + '</div>' +
+      '</div>';
+  }
+
+  function renderDisputesHtml(): string {
+    if (!state.disputes.length) {
+      return state.disputesLoading
+        ? '<div class="empty-state">正在翻旧账…</div>'
+        : '<div class="empty-state">还没有与其他朋友的纠纷记录。</div>';
+    }
+    const rows = state.disputes;
+    const withDispute = rows.filter(r => r.myTickets.count + r.theirTickets.count + r.myReports.count + r.theirReports.count > 0);
+    const totalFine = withDispute.reduce((sum, r) =>
+      sum + r.myTickets.fine + r.theirTickets.fine + r.myReports.fine + r.theirReports.fine, 0);
+    const summary = '<div class="dispute-summary">与 <b>' + rows.length + '</b> 位朋友共 <b>' + withDispute.length +
+      '</b> 人有旧账 · 涉案 <b>' + disputeAmount(totalFine) + '</b> 金币</div>';
+    const cards = rows.map((r: DisputeRow) => {
+      const initial = [...(r.parkName || r.username)][0] || '友';
+      const outFine = r.myTickets.fine + r.myReports.fine;
+      const inFine = r.theirTickets.fine + r.theirReports.fine;
+      const net = inFine - outFine;
+      const hasDispute = outFine + inFine > 0;
+      const netHtml = !hasDispute
+        ? '<span class="dispute-net is-calm">🕊️ 无恩怨 · 和气生财</span>'
+        : net > 0
+          ? '<span class="dispute-net is-owe" title="贴条+举报双向罚金差值：' + net.toLocaleString('zh-CN') + '">😤 TA 扣你多 ' + disputeAmount(net) + '</span>'
+          : net < 0
+            ? '<span class="dispute-net is-fierce" title="贴条+举报双向罚金差值：' + (-net).toLocaleString('zh-CN') + '">😎 你扣 TA 多 ' + disputeAmount(-net) + '</span>'
+            : '<span class="dispute-net is-calm">🤝 谁也没占到便宜</span>';
+      const lastHtml = r.lastAt
+        ? '<span class="dispute-last">最近冲突 ' + esc(disputeRelative(r.lastAt)) + '</span>'
+        : '<span class="dispute-last">尚无交手</span>';
+      const head = '<div class="dispute-head">' +
+        '<span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
+        '<span class="friend-identity"><strong>' + esc(r.parkName || r.username) + '</strong>' +
+        (r.parkName && r.parkName !== r.username ? '<span class="park-sub-owner">' + esc(r.username) + '</span>' : '') +
+        '</span>' +
+        '<span class="dispute-head-side">' + netHtml + lastHtml + '</span>' +
+        '</div>';
+      // 两条对垒进度条（贴条/举报各一条）；无恩怨卡不渲染，靠「尚无交手」标记
+      const lines = hasDispute
+        ? '<div class="dispute-lines">' +
+          disputeLine('🎫', '贴条', r.myTickets, r.theirTickets) +
+          disputeLine('📸', '举报', r.myReports, r.theirReports) +
+          '</div>'
+        : '';
+      const mood = !hasDispute ? ' is-quiet' : net > 0 ? ' is-owe' : net < 0 ? ' is-fierce' : ' is-even';
+      return '<div class="dispute-card' + mood + '">' + head + lines + '</div>';
+    }).join('');
+    return summary + '<div class="dispute-cards">' + cards + '</div>' +
+      '<p class="dispute-scope-note">⚖️ 举报金额按车主实扣罚金累计（开服以来全量）；贴条金额按罚金全额累计，自本版本上线起逐笔永久记录，更早历史按系统留存的停车记录回填。翻车的早举报不算成功举报，仅展示当前活跃好友。</p>';
+  }
+
   function renderLedger() {
+    // 经济纠纷页签角标：有旧账的好友数（数据懒加载完成前不显示）
+    const disputeCount = state.disputes.length
+      ? state.disputes.filter(r => r.myTickets.count + r.theirTickets.count + r.myReports.count + r.theirReports.count > 0).length
+      : 0;
     const tabsHtml = '<div class="sub-tabs" role="tablist" aria-label="记录切换">' +
       '<button type="button" class="sub-tab' + (state.ledgerTab === 'ledger' ? ' active' : '') + '" data-ledger-tab="ledger" role="tab" aria-selected="' + String(state.ledgerTab === 'ledger') + '">📜 金币流水</button>' +
       '<button type="button" class="sub-tab' + (state.ledgerTab === 'history' ? ' active' : '') + '" data-ledger-tab="history" role="tab" aria-selected="' + String(state.ledgerTab === 'history') + '">🚗 停我家记录 (' + state.parkingHistory.length + ')</button>' +
+      '<button type="button" class="sub-tab' + (state.ledgerTab === 'disputes' ? ' active' : '') + '" data-ledger-tab="disputes" role="tab" aria-selected="' + String(state.ledgerTab === 'disputes') + '">⚖️ 经济纠纷' + (disputeCount > 0 ? ' (' + disputeCount + ')' : '') + '</button>' +
       '</div>';
-    const content = state.ledgerTab === 'history'
-      ? renderHistoryTable(state.parkingHistory, fmt, nickAction)
-      : renderLedgerEntries(state.ledgerView, {
-          period: state.ledgerPeriod as LedgerPeriod,
-          filter: state.ledgerFilter as LedgerFilter,
-          customStart: state.ledgerCustomStart,
-          customEnd: state.ledgerCustomEnd
-        }, fmt, nickAction);
+    const content = state.ledgerTab === 'disputes'
+      ? renderDisputesHtml()
+      : state.ledgerTab === 'history'
+        ? renderHistoryTable(state.parkingHistory, fmt, nickAction)
+        : renderLedgerEntries(state.ledgerView, {
+            period: state.ledgerPeriod as LedgerPeriod,
+            filter: state.ledgerFilter as LedgerFilter,
+            customStart: state.ledgerCustomStart,
+            customEnd: state.ledgerCustomEnd
+          }, fmt, nickAction);
     $('#tab-ledger').innerHTML = '<div class="sheet-fixed">' + tabsHtml + '</div>' +
       '<div class="sheet-scroll">' + content + '</div>';
   }
@@ -323,6 +424,7 @@ export function createCommunityUi({
         state.ledgerTab = ledgerTabBtn.dataset.ledgerTab!;
         renderLedger();
         if (state.ledgerTab === 'history') onOpenHistory?.();
+        else if (state.ledgerTab === 'disputes') onOpenDisputes?.();
 
     } },
     { selector: '[data-ledger-filter]', run: (filterBtn: HTMLButtonElement) => {

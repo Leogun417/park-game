@@ -319,8 +319,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 26) throw new Error('数据库版本比当前程序更新');
-      if (version === 26) return;
+      if (version < 0 || version > 27) throw new Error('数据库版本比当前程序更新');
+      if (version === 27) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -714,6 +714,36 @@ function openStore(dir) {
           connection.exec('ALTER TABLE players ADD COLUMN reportLuckBps INTEGER NOT NULL DEFAULT 0');
         }
       }
+      // 经济纠纷页：贴条 pairwise 累计表。举报方向直接查 reports 全量（该表从不清理），
+      // 贴条方向 parking_history 只留最近 HISTORY_MAX_ROWS，无法支撑累计口径，
+      // 故新建 ticket_pairs 由贴条事件实时累加；存量老库按留存记录一次性回填（仅回填仍在 players 中的有效 ID）。
+      function upgradeV27(fromVersion) {
+        if (fromVersion >= 27) return;
+        connection.exec(`
+          CREATE TABLE IF NOT EXISTS ticket_pairs (
+            hostId TEXT NOT NULL REFERENCES players(id),
+            visitorId TEXT NOT NULL REFERENCES players(id),
+            tickets INTEGER NOT NULL DEFAULT 0,
+            fineTotal INTEGER NOT NULL DEFAULT 0,
+            lastAt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (hostId, visitorId)
+          ) STRICT;
+          CREATE INDEX IF NOT EXISTS ticket_pairs_visitor ON ticket_pairs(visitorId);
+        `);
+        const hasParkingHistory = db.all("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'parking_history'").length > 0;
+        // 极老简表存档的 parking_history 可能还是 (id, playerId, createdAt) 老形状，没有贴条维度可回填，直接跳过
+        const historyCols = hasParkingHistory ? db.all('PRAGMA table_info(parking_history)').map(c => c.name) : [];
+        const hasTicketColumns = historyCols.includes('hostId') && historyCols.includes('exitReason') && historyCols.includes('visitorId');
+        if (fromVersion > 0 && hasTicketColumns) {
+          db.run(`INSERT INTO ticket_pairs (hostId, visitorId, tickets, fineTotal, lastAt)
+            SELECT hostId, visitorId, count(*), sum(fineAmount), max(leftAt)
+            FROM parking_history
+            WHERE exitReason = 'ticket' AND fineAmount > 0 AND visitorId IS NOT NULL AND hostId != visitorId
+              AND EXISTS (SELECT 1 FROM players p WHERE p.id = parking_history.hostId)
+              AND EXISTS (SELECT 1 FROM players p WHERE p.id = parking_history.visitorId)
+            GROUP BY hostId, visitorId`);
+        }
+      }
       function runAllUpgrades(fromVersion) {
         upgradeSpecialCars(fromVersion);
         upgradeV18(fromVersion);
@@ -731,7 +761,8 @@ function openStore(dir) {
         upgradeV24(fromVersion);
         upgradeV25(fromVersion);
         upgradeV26(fromVersion);
-        connection.exec('PRAGMA user_version = 26');
+        upgradeV27(fromVersion);
+        connection.exec('PRAGMA user_version = 27');
       }
       if (version >= 10) {
         runAllUpgrades(version);

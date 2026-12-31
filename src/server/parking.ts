@@ -119,6 +119,7 @@ interface ParkingDependencies {
   trimHistory(table: 'messages' | 'ledger' | 'parking_history', maxRows: number): void;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
   recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: ExitReason, skipTrim?: boolean): void;
+  recordTicketFine(hostId: string, visitorId: string, fine: number, time: number): void;
   releaseCar(carId: string): void;
   movement(slot: SlotRow, car: CarRow, direction: Movement['direction'], reason: Movement['reason']): Movement;
   sendSse(event: ParkingEvent, playerId?: string): void;
@@ -142,7 +143,7 @@ function reject(status: number, message: string): never {
 
 export function createParkingActions({
   db, limits, fleetEconomyIndex, uid, randomInt, purgeExpiredCars, getActiveSlotCone, hasActiveEscort, maybeTriggerEscort, settleSafeExitPerks, nextFleetExpansion, playerPokedexBonus, isHotspotHost, getHotspotIds, findValetRelocateSlot,
-  settleToWallet, settleNightCruiseBonus, trimHistory, recordExitCooldown, recordParkingHistory, releaseCar, movement, sendSse,
+  settleToWallet, settleNightCruiseBonus, trimHistory, recordExitCooldown, recordParkingHistory, recordTicketFine, releaseCar, movement, sendSse,
   localDayKey, beijingDayStartMs, triggerShieldEscape, getActiveCarEffect, modelOf,
   getTopRival, pushLedger, recordMunicipalIncome, pushFeed, syncPublicLots, onFastEvictRepark
 }: ParkingDependencies) {
@@ -558,6 +559,7 @@ export function createParkingActions({
       if (amount > 0) {
         db.run('UPDATE players SET dailyTicketCount = ?, dailyTicketDay = ? WHERE id = ?',
           prevTicketCount + 1, todayKey, player.id);
+        recordTicketFine(player.id, car.playerId, amount, time);
       }
       if (msg) {
         db.run('INSERT INTO messages VALUES (?, ?, ?, ?, ?)', uid('m'), player.id, car.playerId, msg, time);
