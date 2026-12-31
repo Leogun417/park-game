@@ -332,6 +332,7 @@ const routes = new Map([
   ['POST /api/feed/react', community.reactFeed],
   ['POST /api/friendly/claim', community.claimFriendlyReward],
   ['GET /api/ledger', community.ledger],
+  ['GET /api/disputes', community.disputes],
   ['GET /api/messages', community.messages],
   ['POST /api/admin/invites', admin.adminInvites],
   ['GET /api/admin/overview', admin.adminOverview],

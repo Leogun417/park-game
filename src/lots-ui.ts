@@ -526,6 +526,7 @@ export function createLotsUi({
     scheduleRefresh();
   }
 
+
   function renderFriends(allFriends = friendLots()) {
     $$('[data-friends-filter]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.friendsFilter === state.friendsFilter));

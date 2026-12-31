@@ -286,6 +286,7 @@ export interface GameServices {
   readBody(req: Request): Promise<RequestBody>;
   recordExitCooldown(playerId: string, hostId: string, time: number): void;
   recordParkingHistory(slot: SlotRow, car: CarRow, username: string, time: number, income: number, fine: number, reason: string, skipTrim?: boolean, valetFee?: number): void;
+  recordTicketFine(hostId: string, visitorId: string, fine: number, time: number): void;
   releaseCar(carId: string): void;
   renamePlayerAccount(player: Pick<PlayerRow, 'id' | 'username' | 'pinSalt'>, username: string, options: { consumeSelfQuota: boolean; time: number }): void;
   requireAdmin(req: Request, url: URL, res: Response): object | undefined;
