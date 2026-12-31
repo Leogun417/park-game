@@ -319,8 +319,8 @@ function openStore(dir) {
   try {
     db.transaction(() => {
       const { user_version: version } = db.get('PRAGMA user_version');
-      if (version < 0 || version > 28) throw new Error('数据库版本比当前程序更新');
-      if (version === 28) return;
+      if (version < 0 || version > 29) throw new Error('数据库版本比当前程序更新');
+      if (version === 29) return;
       connection.exec(`
         CREATE TABLE IF NOT EXISTS report_hides (
           parkingId TEXT NOT NULL, reporterId TEXT NOT NULL, ownerId TEXT NOT NULL,
@@ -756,6 +756,71 @@ function openStore(dir) {
           );
         }
       }
+      // 与头号宿敌并轨：补齐尚在 ledger 中、但已滚出 parking_history 的早期贴条对账记录，
+      // 并修正尚有对应 REPORT_FINE 流水可核对的早期 reports.actualFine。
+      function upgradeV29(fromVersion) {
+        if (fromVersion >= 29) return;
+        if (fromVersion <= 0) return;
+        const tables = new Set(db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(r => r.name));
+        if (!tables.has('ledger') || !tables.has('players')) return;
+        const ledgerCols = db.all('PRAGMA table_info(ledger)').map(c => c.name);
+        if (tables.has('reports')) {
+          const reportCols = db.all('PRAGMA table_info(reports)').map(c => c.name);
+          if (reportCols.includes('actualFine') && reportCols.includes('fineAmount')) {
+            db.run(`UPDATE reports
+              SET actualFine = (
+                SELECT -l.amount FROM ledger l
+                WHERE l.playerId = reports.carOwnerId
+                  AND l.type = 'REPORT_FINE'
+                  AND l.amount < 0
+                  AND l.createdAt = reports.createdAt
+                ORDER BY l.rowid DESC
+                LIMIT 1
+              )
+              WHERE actualFine <= fineAmount
+                AND EXISTS (
+                  SELECT 1 FROM ledger l
+                  WHERE l.playerId = reports.carOwnerId
+                    AND l.type = 'REPORT_FINE'
+                    AND l.amount < 0
+                    AND l.createdAt = reports.createdAt
+                    AND -l.amount > reports.actualFine
+                )`);
+          }
+        }
+        if (tables.has('ticket_pairs') && ledgerCols.includes('counterpartyNickname')) {
+          const historyCols = tables.has('parking_history')
+            ? db.all('PRAGMA table_info(parking_history)').map(c => c.name)
+            : [];
+          const hasTicketHistory =
+            historyCols.includes('hostId') &&
+            historyCols.includes('visitorId') &&
+            historyCols.includes('leftAt') &&
+            historyCols.includes('exitReason');
+          const notInHistoryClause = hasTicketHistory
+            ? `AND NOT EXISTS (
+                SELECT 1 FROM parking_history ph
+                WHERE ph.hostId = host.id
+                  AND ph.visitorId = l.playerId
+                  AND ph.leftAt = l.createdAt
+                  AND ph.exitReason = 'ticket'
+              )`
+            : '';
+          db.run(`INSERT INTO ticket_pairs (hostId, visitorId, tickets, fineTotal, lastAt)
+            SELECT host.id, l.playerId, count(*), sum(-l.amount), max(l.createdAt)
+            FROM ledger l
+            JOIN players visitor ON visitor.id = l.playerId
+            JOIN players host ON host.username = l.counterpartyNickname
+            WHERE l.type = 'TICKET_FINE' AND l.amount < 0 AND l.counterpartyNickname IS NOT NULL
+              AND host.id != l.playerId
+              ${notInHistoryClause}
+            GROUP BY host.id, l.playerId
+            ON CONFLICT(hostId, visitorId) DO UPDATE SET
+              tickets = ticket_pairs.tickets + excluded.tickets,
+              fineTotal = ticket_pairs.fineTotal + excluded.fineTotal,
+              lastAt = MAX(ticket_pairs.lastAt, excluded.lastAt)`);
+        }
+      }
       function runAllUpgrades(fromVersion) {
         upgradeSpecialCars(fromVersion);
         upgradeV18(fromVersion);
@@ -775,7 +840,8 @@ function openStore(dir) {
         upgradeV26(fromVersion);
         upgradeV27(fromVersion);
         upgradeV28(fromVersion);
-        connection.exec('PRAGMA user_version = 28');
+        upgradeV29(fromVersion);
+        connection.exec('PRAGMA user_version = 29');
       }
       if (version >= 10) {
         runAllUpgrades(version);

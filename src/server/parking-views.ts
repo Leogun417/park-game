@@ -113,44 +113,50 @@ export function createParkingViews(services: Pick<GameServices,
   }
 
   function getTopRival(playerId: string) {
-    const self = db.get<{ username: string }>('SELECT username FROM players WHERE id = ?', playerId);
-    if (!self) return null;
     const row = db.get<{
       id: string; username: string; parkName: string;
       count: number; ticketCount: number; reportCount: number;
       receivedFine: number; dealtFine: number; revengeCount: number; netFine: number;
     }>(
-      `WITH received AS (
-         SELECT counterpartyNickname AS username,
-           count(*) AS count,
-           sum(CASE WHEN type = 'TICKET_FINE' THEN 1 ELSE 0 END) AS ticketCount,
-           sum(CASE WHEN type = 'REPORT_FINE' THEN 1 ELSE 0 END) AS reportCount,
-           sum(-amount) AS receivedFine
-         FROM ledger
-         WHERE playerId = ? AND type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0 AND counterpartyNickname IS NOT NULL
-         GROUP BY counterpartyNickname
+      `WITH their_tickets AS (
+         SELECT hostId AS peerId, tickets AS cnt, fineTotal AS fine
+         FROM ticket_pairs WHERE visitorId = ?
        ),
-       dealt AS (
-         SELECT playerId AS targetId,
-           count(*) AS revengeCount,
-           sum(-amount) AS dealtFine
-         FROM ledger
-         WHERE counterpartyNickname = ? AND type IN ('TICKET_FINE', 'REPORT_FINE') AND amount < 0
-         GROUP BY playerId
+       their_reports AS (
+         SELECT reporterId AS peerId, count(*) AS cnt, coalesce(sum(actualFine), 0) AS fine
+         FROM reports WHERE carOwnerId = ? GROUP BY reporterId
+       ),
+       my_tickets AS (
+         SELECT visitorId AS peerId, tickets AS cnt, fineTotal AS fine
+         FROM ticket_pairs WHERE hostId = ?
+       ),
+       my_reports AS (
+         SELECT carOwnerId AS peerId, count(*) AS cnt, coalesce(sum(actualFine), 0) AS fine
+         FROM reports WHERE reporterId = ? GROUP BY carOwnerId
+       ),
+       peers AS (
+         SELECT peerId FROM their_tickets
+         UNION
+         SELECT peerId FROM their_reports
        )
        SELECT p.id, p.username, p.parkName,
-         r.count, r.ticketCount, r.reportCount,
-         r.receivedFine,
-         coalesce(d.dealtFine, 0) AS dealtFine,
-         coalesce(d.revengeCount, 0) AS revengeCount,
-         (r.receivedFine - coalesce(d.dealtFine, 0)) AS netFine
-       FROM received r
-       JOIN players p ON p.username = r.username AND p.status = 'active' AND p.id != ?
-       LEFT JOIN dealt d ON d.targetId = p.id
-       WHERE r.receivedFine - coalesce(d.dealtFine, 0) > 0
-       ORDER BY netFine DESC, r.receivedFine DESC, r.count DESC
+         coalesce(tt.cnt, 0) AS ticketCount,
+         coalesce(tr.cnt, 0) AS reportCount,
+         (coalesce(tt.cnt, 0) + coalesce(tr.cnt, 0)) AS count,
+         (coalesce(tt.fine, 0) + coalesce(tr.fine, 0)) AS receivedFine,
+         (coalesce(mt.cnt, 0) + coalesce(mr.cnt, 0)) AS revengeCount,
+         (coalesce(mt.fine, 0) + coalesce(mr.fine, 0)) AS dealtFine,
+         (coalesce(tt.fine, 0) + coalesce(tr.fine, 0) - coalesce(mt.fine, 0) - coalesce(mr.fine, 0)) AS netFine
+       FROM peers pr
+       JOIN players p ON p.id = pr.peerId AND p.status = 'active' AND p.id != ?
+       LEFT JOIN their_tickets tt ON tt.peerId = p.id
+       LEFT JOIN their_reports tr ON tr.peerId = p.id
+       LEFT JOIN my_tickets mt ON mt.peerId = p.id
+       LEFT JOIN my_reports mr ON mr.peerId = p.id
+       WHERE (coalesce(tt.fine, 0) + coalesce(tr.fine, 0) - coalesce(mt.fine, 0) - coalesce(mr.fine, 0)) > 0
+       ORDER BY netFine DESC, receivedFine DESC, count DESC, p.username ASC
        LIMIT 1`,
-      playerId, self.username, playerId
+      playerId, playerId, playerId, playerId, playerId
     );
     if (!row) return null;
     return {

@@ -73,7 +73,7 @@ const hour = 60 * minute;
 test('经济纠纷页：贴条与举报按好友四向累计，重置后归零', async t => {
   let now = Date.parse('2026-11-01T06:30:00+08:00');
   t.mock.method(Date, 'now', () => now);
-  const { request, players: [me, pal, far, quiet], adminToken } = await game(t);
+  const { request, players: [me, pal, far, quiet], adminToken, db } = await game(t);
 
   // 1) pal 停进我家，4 小时后我贴条：myTickets[pal] = 1
   const palCar = (await request('cars', pal.token)).cars[0];
@@ -138,6 +138,33 @@ test('经济纠纷页：贴条与举报按好友四向累计，重置后归零',
   assert.equal(quietRow.myTickets.count + quietRow.theirTickets.count + quietRow.myReports.count + quietRow.theirReports.count, 0);
   const first = list[0];
   assert.ok(first.myTickets.count + first.theirTickets.count + first.myReports.count + first.theirReports.count > 0, '有纠纷的排前面');
+
+  // 头号宿敌与 /api/disputes 同源核对：清空 ledger（模拟超过 5000 条滚动裁剪）后双方口径依然完全一致
+  db.run('DELETE FROM ledger');
+  const disputesBeforeReset = (await request('disputes', me.token)).list;
+  const expectedRival = disputesBeforeReset
+    .map(r => ({
+      id: r.id,
+      net: r.theirTickets.fine + r.theirReports.fine - r.myTickets.fine - r.myReports.fine,
+      received: r.theirTickets.fine + r.theirReports.fine,
+      dealt: r.myTickets.fine + r.myReports.fine,
+      theirTickets: r.theirTickets.count,
+      theirReports: r.theirReports.count
+    }))
+    .filter(x => x.net > 0)
+    .sort((a, b) => b.net - a.net || b.received - a.received)[0];
+  const meAfterLedgerWipe = await request('me', me.token);
+  if (expectedRival) {
+    assert.ok(meAfterLedgerWipe.topRival);
+    assert.equal(meAfterLedgerWipe.topRival.id, expectedRival.id);
+    assert.equal(meAfterLedgerWipe.topRival.totalFine, expectedRival.net);
+    assert.equal(meAfterLedgerWipe.topRival.receivedFine, expectedRival.received);
+    assert.equal(meAfterLedgerWipe.topRival.dealtFine, expectedRival.dealt);
+    assert.equal(meAfterLedgerWipe.topRival.ticketCount, expectedRival.theirTickets);
+    assert.equal(meAfterLedgerWipe.topRival.reportCount, expectedRival.theirReports);
+  } else {
+    assert.equal(meAfterLedgerWipe.topRival, null);
+  }
 
   // 管理台重置 pal：与 pal 的贴条对账清零（reports 方向 pal 未涉及）
   await request('admin/players/batch', adminToken, { action: 'reset', playerIds: [pal.player.id] });

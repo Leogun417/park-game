@@ -342,13 +342,27 @@ export function createCommunityUi({
     const withDispute = rows.filter(r => r.myTickets.count + r.theirTickets.count + r.myReports.count + r.theirReports.count > 0);
     const totalFine = withDispute.reduce((sum, r) =>
       sum + r.myTickets.fine + r.theirTickets.fine + r.myReports.fine + r.theirReports.fine, 0);
+    const rivalCandidate = rows
+      .map(r => {
+        const inFine = r.theirTickets.fine + r.theirReports.fine;
+        const outFine = r.myTickets.fine + r.myReports.fine;
+        const inCount = r.theirTickets.count + r.theirReports.count;
+        return { id: r.id, username: r.username, net: inFine - outFine, inFine, inCount };
+      })
+      .filter(x => x.net > 0)
+      .sort((a, b) => b.net - a.net || b.inFine - a.inFine || b.inCount - a.inCount || a.username.localeCompare(b.username, 'zh'))[0];
+    const topRivalId = rivalCandidate?.id || '';
+    const displayRows = topRivalId
+      ? [...rows].sort((a, b) => Number(b.id === topRivalId) - Number(a.id === topRivalId))
+      : rows;
     const summary = '<div class="dispute-summary">与 <b>' + rows.length + '</b> 位朋友共 <b>' + withDispute.length +
       '</b> 人有旧账 · 涉案 <b>' + disputeAmount(totalFine) + '</b> 金币</div>';
-    const cards = rows.map((r: DisputeRow) => {
+    const cards = displayRows.map((r: DisputeRow) => {
       const initial = [...(r.parkName || r.username)][0] || '友';
       const outFine = r.myTickets.fine + r.myReports.fine;
       const inFine = r.theirTickets.fine + r.theirReports.fine;
       const net = inFine - outFine;
+      const isRival = r.id === topRivalId;
       const hasDispute = outFine + inFine > 0;
       const netHtml = !hasDispute
         ? '<span class="dispute-net is-calm">🕊️ 无恩怨 · 和气生财</span>'
@@ -362,7 +376,8 @@ export function createCommunityUi({
         : '<span class="dispute-last">尚无交手</span>';
       const head = '<div class="dispute-head">' +
         '<span class="friend-avatar" aria-hidden="true">' + esc(initial) + '</span>' +
-        '<span class="friend-identity"><strong>' + esc(r.parkName || r.username) + '</strong>' +
+        '<span class="friend-identity"><span class="dispute-title-row"><strong>' + esc(r.parkName || r.username) + '</strong>' +
+        (isRival ? '<span class="badge rival">⚔️ 头号宿敌</span>' : '') + '</span>' +
         (r.parkName && r.parkName !== r.username ? '<span class="park-sub-owner">' + esc(r.username) + '</span>' : '') +
         '</span>' +
         '<span class="dispute-head-side">' + netHtml + lastHtml + '</span>' +
@@ -375,10 +390,10 @@ export function createCommunityUi({
           '</div>'
         : '';
       const mood = !hasDispute ? ' is-quiet' : net > 0 ? ' is-owe' : net < 0 ? ' is-fierce' : ' is-even';
-      return '<div class="dispute-card' + mood + '">' + head + lines + '</div>';
+      return '<div class="dispute-card' + mood + (isRival ? ' is-rival' : '') + '">' + head + lines + '</div>';
     }).join('');
     return summary + '<div class="dispute-cards">' + cards + '</div>' +
-      '<p class="dispute-scope-note">⚖️ 举报金额按车主实扣罚金累计（开服以来全量）；贴条金额按罚金全额累计，自本版本上线起逐笔永久记录，更早历史按系统留存的停车记录回填。翻车的早举报不算成功举报，仅展示当前活跃好友。</p>';
+      '<p class="dispute-scope-note">⚖️ 与「头号宿敌」同源永久对账：举报按车主实扣罚金累计（开服以来全量），贴条按罚金全额累计（含留存流水与停车记录回填）。翻车的早举报不算成功举报，仅展示当前活跃好友。</p>';
   }
 
   function renderLedger() {

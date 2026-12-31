@@ -7232,11 +7232,18 @@ ol.rank-list { margin: 0; padding: 0; list-style: none; display: flex; flex-dire
 }
 .dispute-head .friend-avatar { width: 34px; height: 34px; font-size: 17px; }
 .dispute-head .friend-identity { flex: 1; min-width: 0; display: grid; }
-.dispute-head .friend-identity strong {
+.dispute-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dispute-title-row strong {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 15px;
+}
+.dispute-title-row .badge { flex: none; }
+.dispute-card.is-rival {
+  border-color: #d9826c;
+  box-shadow: 0 3px 10px rgba(180, 83, 56, .16);
 }
 .dispute-head-side {
   display: grid;
