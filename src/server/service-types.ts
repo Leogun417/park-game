@@ -84,6 +84,7 @@ export interface PlayerRow {
   dailyTicketCount: number;
   reportFailDay?: string;
   reportFailCount?: number;
+  reportLuckBps?: number;
   reportCdClearedAt?: number;
   unlockedModels: string;
   pokedexClaimed?: string;

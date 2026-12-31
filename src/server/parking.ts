@@ -1,16 +1,15 @@
 import { VALET_HOURS, VALET_LIMIT, VALET_MODES, valetRemaining, type ValetMode } from '../shared/valet';
 import {
   INSURE_REPORT_IMMUNE_MINUTES, MINUTE_MS, PRIME_SLOT_INDEX, TICKET_DAILY_FULL_LIMIT,
-  enforcementQuote, nightReportProfile, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
+  applyReportPrd, coffeeReportSuccessRate, enforcementQuote, nextReportLuckBps,
+  nightReportProfile, parkingBoostBps, reportThresholds, safeParkMinutes, slotMultiplier, ticketHostReward
 } from '../shared/economy';
 import { poolCoins } from '../shared/report-pool';
 import { PUBLIC_LOT_STATUS_DRAINING, PUBLIC_LOT_STATUS_OPEN, isPublicLotId } from '../shared/public-lots';
 import {
   SPECIAL_MODEL_MAP, isNoiseTaxActive, isStinkActive, specialModsForCar
 } from '../shared/special-cars';
-import {
-  DRIFT_CHARM_IMMUNE_MINUTES, REPORT_COFFEE_BONUS_RATE, REPORT_COFFEE_MAX_SUCCESS_RATE
-} from './rules';
+import { DRIFT_CHARM_IMMUNE_MINUTES } from './rules';
 
 import type { CarRow, SlotRow } from './service-types';
 
@@ -29,6 +28,7 @@ interface PlayerRow {
   dailyTicketCount: number;
   reportFailDay?: string;
   reportFailCount?: number;
+  reportLuckBps?: number;
   reportCdClearedAt?: number;
 }
 
@@ -725,11 +725,12 @@ export function createParkingActions({
       "SELECT 1 FROM active_effects WHERE scopeType = 'pair' AND targetId = ? AND effectType = 'REPORT_COFFEE' AND expiresAt > ?",
       coffeeKey, time
     ));
-    const coffeeCap = Math.min(REPORT_COFFEE_MAX_SUCCESS_RATE, (1 - previewQuote.driftRate) * previewQuote.nightSuccessCap);
-    const effectiveSuccessRate = hasCoffee
-      ? Math.min(coffeeCap, previewQuote.successRate + REPORT_COFFEE_BONUS_RATE)
+    const nominalSuccessRate = hasCoffee
+      ? coffeeReportSuccessRate(previewQuote.successRate, previewQuote.driftRate, previewQuote.nightSuccessCap)
       : previewQuote.successRate;
-    const effectiveFailureRate = Math.max(0, 1 - effectiveSuccessRate - previewQuote.driftRate);
+    const prd = applyReportPrd(nominalSuccessRate, previewQuote.driftRate, player.reportLuckBps ?? 0);
+    const effectiveSuccessRate = prd.successRate;
+    const effectiveFailureRate = prd.failureRate;
     const { failureFine } = previewQuote;
     const pendingShield = activeEffect?.effectType === 'SHIELD';
     const hasDriftCharm = !pendingShield && activeEffect?.effectType === 'DRIFT_CHARM';
@@ -869,6 +870,13 @@ export function createParkingActions({
             }
           }
         }
+        if (prd.active && !useWaiver) {
+          const latestLuck = db.get<{ reportLuckBps: number }>(
+            'SELECT reportLuckBps FROM players WHERE id = ?', player.id
+          )?.reportLuckBps ?? 0;
+          const nextLuck = nextReportLuckBps(latestLuck, prd.baseCond, false, { waived: useWaiver });
+          db.run('UPDATE players SET reportLuckBps = ? WHERE id = ?', nextLuck, player.id);
+        }
         // 处罚封顶第 4 档后罚款/冷却不再递增，但「今日第 N 次」播报继续用真实累计次数往上加
         const tierTag = !isBigFish && !useWaiver && previewQuote.failTier > 1
           ? `（今日第 ${nextFailCount} 次早报翻车 · ${previewQuote.failMultiplier}× 罚金${nextFailCount > previewQuote.failTier ? `，已封顶第 ${previewQuote.failTier} 档` : ''}）`
@@ -890,7 +898,7 @@ export function createParkingActions({
       sendSse({ type: 'refresh' });
       return {
         failed: true, waiverApplied: useWaiver, hiddenUntil, shielded: false, fine: 0, instantReward: 0, income: 0,
-        isBigFish, successRate: effectiveSuccessRate, baseFailureFine, failureFine: actualFailureFine, compensation, poolDeposit,
+        isBigFish, successRate: nominalSuccessRate, baseFailureFine, failureFine: actualFailureFine, compensation, poolDeposit,
         failTier: previewQuote.failTier, failMultiplier: previewQuote.failMultiplier,
         failCooldownMinutes: effectiveFailCdMin, creditPenalty,
         dailyEarlyFailCount: (isBigFish || useWaiver) ? prevEarlyFailCount : nextFailCount,
@@ -916,6 +924,13 @@ export function createParkingActions({
       const shieldRes = triggerShieldEscape(slot, car, player, time, 'report');
       if (shieldRes) {
         return { shielded: true as const, ...shieldRes };
+      }
+      if (prd.active) {
+        const latestLuck = db.get<{ reportLuckBps: number }>(
+          'SELECT reportLuckBps FROM players WHERE id = ?', player.id
+        )?.reportLuckBps ?? 0;
+        const nextLuck = nextReportLuckBps(latestLuck, prd.baseCond, true);
+        db.run('UPDATE players SET reportLuckBps = ? WHERE id = ?', nextLuck, player.id);
       }
       const income = settleToWallet(car, time);
       const { report: quote, insured } = enforcementQuote({ ...quoteOpts, income });

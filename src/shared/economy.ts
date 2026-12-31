@@ -42,6 +42,55 @@ export const REPORT_BIG_FISH_BONUS_START = 1.20;
 export const REPORT_BIG_FISH_BONUS_MAX = 1.65;
 export const REPORT_COOLDOWN_MINUTES = 30;
 export const REPORT_FAIL_COOLDOWN_MINUTES = 30;
+export const REPORT_COFFEE_BONUS_RATE = 0.10;
+export const REPORT_COFFEE_MAX_SUCCESS_RATE = 0.85;
+export const REPORT_PRD_ALPHA = 0.25;
+export const REPORT_PRD_MAX_BPS = 2000;
+export const REPORT_PRD_MIN_COND_RATE = 0.08;
+export const REPORT_PRD_MAX_COND_RATE = 0.92;
+
+export function coffeeReportSuccessRate(successRate: number, driftRate: number, nightSuccessCap = 1): number {
+  const cap = Math.min(REPORT_COFFEE_MAX_SUCCESS_RATE, Math.max(0, 1 - driftRate) * nightSuccessCap);
+  return Math.max(0, Math.min(cap, successRate + REPORT_COFFEE_BONUS_RATE));
+}
+
+export function applyReportPrd(nominalSuccessRate: number, driftRate: number, luckBps = 0) {
+  const nonDriftRoom = Math.max(0, 1 - driftRate);
+  const nominalFailureRate = Math.max(0, nonDriftRoom - nominalSuccessRate);
+  if (nonDriftRoom <= 1e-9 || nominalSuccessRate <= 1e-9 || nominalFailureRate <= 1e-9) {
+    const cond = nonDriftRoom > 1e-9 ? Math.min(1, Math.max(0, nominalSuccessRate / nonDriftRoom)) : 0;
+    return {
+      active: false,
+      baseCond: cond,
+      adjustedCond: cond,
+      successRate: nominalSuccessRate,
+      failureRate: nominalFailureRate
+    };
+  }
+  const baseCond = nominalSuccessRate / nonDriftRoom;
+  const clampedBps = Math.max(-REPORT_PRD_MAX_BPS, Math.min(REPORT_PRD_MAX_BPS, Math.round(luckBps || 0)));
+  const floor = Math.min(REPORT_PRD_MIN_COND_RATE, baseCond);
+  const ceil = Math.max(REPORT_PRD_MAX_COND_RATE, baseCond);
+  const adjustedCond = Math.max(floor, Math.min(ceil, baseCond + clampedBps / BOOST_BPS));
+  const successRate = adjustedCond * nonDriftRoom;
+  const failureRate = Math.max(0, nonDriftRoom - successRate);
+  return { active: true, baseCond, adjustedCond, successRate, failureRate };
+}
+
+export function nextReportLuckBps(
+  currentLuckBps: number,
+  baseCondRate: number,
+  succeeded: boolean,
+  options?: { waived?: boolean }
+): number {
+  const cur = Math.max(-REPORT_PRD_MAX_BPS, Math.min(REPORT_PRD_MAX_BPS, Math.round(currentLuckBps || 0)));
+  const p = Math.max(0, Math.min(1, baseCondRate));
+  if (!succeeded && options?.waived) return cur;
+  const delta = succeeded
+    ? -Math.round(BOOST_BPS * REPORT_PRD_ALPHA * (1 - p))
+    : Math.round(BOOST_BPS * REPORT_PRD_ALPHA * p);
+  return Math.max(-REPORT_PRD_MAX_BPS, Math.min(REPORT_PRD_MAX_BPS, cur + delta));
+}
 
 // 稳健(S)/均衡(B) 夜间（00:00–08:00）雾夜隐匿概率（0 罚金、15m 冷却，不推高普通失败罚款率）
 export const NIGHT_STEALTH_RATES = {

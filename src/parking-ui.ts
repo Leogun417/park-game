@@ -13,7 +13,7 @@ import {
   BOOST_BPS, MINUTE_MS, CAP_MINUTES, OVERTIME_CAP_MINUTES,
   PRIME_SLOT_INDEX, PRIME_SLOT_MULTIPLIER, HOTSPOT_MULTIPLIER, PUBLIC_SLOT_MULTIPLIER, TICKET_DAILY_FULL_LIMIT,
   TICKET_HOST_SHARE, TICKET_EXTRA_SHARE, FINE_CURVE,
-  REPORT_COOLDOWN_MINUTES, slotMultiplier, parkingBoostBps,
+  REPORT_COOLDOWN_MINUTES, coffeeReportSuccessRate, slotMultiplier, parkingBoostBps,
   holdIncentiveQuote, incomeCurveForStyle, incomeCurveRates, nightCruiseBonusAmount, parkingHourlyRateAt,
   parkingIncomeAt, daylightMinutes, enforcementQuote, reportThresholds, safeParkMinutes, ticketHostReward
 } from './shared/economy.js';
@@ -832,15 +832,22 @@ export function createParkingUi({
         facts.push(['✂', '贴条 **' + money(hostFine) + ' → ' + money(car.model.fine8h || 0) + '**']);
       }
 
+      const coffeeActive = Boolean(view().reportCoffeeActive || view().shopState.reportCoffeeActive);
+      const isBystanderView = car.playerId !== me.id && slot.ownerId !== me.id;
+      const shownSuccessRate = isBystanderView && coffeeActive && !q.isBigFish && q.reportable
+        ? coffeeReportSuccessRate(q.successRate, q.driftRate, q.nightSuccessCap ?? 1)
+        : q.successRate;
+      const coffeeNote = isBystanderView && coffeeActive && !q.isBigFish && q.reportable ? '（☕含冰美式）' : '';
+
       if (parkedMs < reportMinMs) {
         facts.push(['🎣', '可报还差 **' + fmtDuration(reportMinMs - parkedMs) + '**']);
       } else {
-        facts.push(['🎣', (q.isBigFish ? '大肥鱼' : '早举报') + ' · 成功 **' + pct(q.successRate) + '**']);
+        facts.push(['🎣', (q.isBigFish ? '大肥鱼' : '早举报') + ' · 成功 **' + pct(shownSuccessRate) + '**' + coffeeNote]);
         facts.push(['💰', '扣 **' + money(q.fine) + '** · 赏金 **' + money(q.instantReward) + '**']);
       }
 
       if (car.model.style === 'A') {
-        facts.push(['💨', '成鱼后甩尾 **25%**（仅白天）']);
+        facts.push(['💨', '成鱼后甩尾 **25%**']);
       }
 
       if (car.playerId === me.id && q.reportable) {
@@ -957,14 +964,14 @@ export function createParkingUi({
           '<p><b>什么时候轮到你被举报</b>：这辆 <b>' + minHStr + ' 小时</b> 起可被举报、<b>' + fullHStr + ' 小时</b> 成大肥鱼。' +
             '早举报成功率 <b>40%→80%</b>（激进车再打 8 折），罚金只按 <b>45%→100%</b> 折算；成大肥鱼后白天必成、赏金 <b>35%→45%</b>。<br>' +
             '报价随昼夜变化：<b>00:00–08:00</b> 夜间路人举报成功率（<b>75%→40%</b>）与收益（<b>85%→55%</b>）下降、失败罚款升高（<b>115%→175%</b>），随手拍加急单暂停使用；同时夜间被贴条或举报还有 <b>30%→90%</b> 概率触发免费代驾（04:00 最高），自动挪至其他空位续停（优先玩家车场）。' +
-            (car.model.style === 'A' ? '<br>成鱼后每次停放还有 <b>25%</b> 概率甩尾（仅白天）让举报人扑空。' : '') + '</p>';
+            (car.model.style === 'A' ? '<br>成鱼后每次停放还有 <b>25%</b> 概率甩尾让举报人扑空。' : '') + '</p>';
       } else {
         formulaEl.innerHTML = '<p>停在自家车位不产生金币收益（但仍占用同时出车名额），也不会被贴条或举报。</p>';
       }
     }
   }
 
-  function reportDescription(q: TicketPenalty['report'], hiddenUntil = 0, driftUntil = 0) {
+  function reportDescription(q: TicketPenalty['report'], hiddenUntil = 0, driftUntil = 0, coffeeActive = false) {
     const pct = (n: number) => Math.round(n * 100) + '%';
     const money = (n: number) => n.toLocaleString('zh-CN');
     const now = Date.now();
@@ -973,14 +980,23 @@ export function createParkingUi({
     if (q.immune) return '车主买了违停险，停满 6 小时前免费举报拦不住（贴条、随手拍照常）。';
     if (!q.reportable) return '现在还不能举报：要停满 ' + q.minMinutes / 60 + ' 小时，主动拜访也报不了。';
 
+    const useCoffeeRate = coffeeActive && !q.isBigFish && q.reportable;
+    const shownSuccess = useCoffeeRate
+      ? coffeeReportSuccessRate(q.successRate, q.driftRate, q.nightSuccessCap ?? 1)
+      : q.successRate;
+    const shownFailure = useCoffeeRate
+      ? Math.max(0, 1 - shownSuccess - q.driftRate)
+      : q.failureRate;
+    const coffeeTag = useCoffeeRate ? '（☕含冰美式）' : '';
+
     const lines: string[] = [];
-    lines.push((q.isBigFish ? '🐟 大肥鱼 · 成功 ' + pct(q.successRate) : '早举报 · 成功 ' + pct(q.successRate)) +
+    lines.push((q.isBigFish ? '🐟 大肥鱼 · 成功 ' + pct(shownSuccess) : '早举报 · 成功 ' + pct(shownSuccess)) + coffeeTag +
       '：扣车主 ' + money(q.fine) + '、你现场拿 ' + money(q.instantReward) +
       (q.isBigFish ? '，另计次日分红' : '（不计分红）'));
     if (q.driftRate > 0) {
       lines.push((q.isNightStealth ? '🌙 雾夜隐匿 ' : '被甩尾 ') + pct(q.driftRate) + '：双方都不扣钱，你 15 分钟不能再举报');
     }
-    if (q.failureRate > 0) {
+    if (shownFailure > 0) {
       const cdMin = q.failCooldownMinutes || 30;
       // 次数用真实累计值持续往上加；次数超过封顶档位（第 4 档）后罚款/冷却不再递增，文案注明封顶
       const failCount = q.failCountToday || 0;
@@ -992,7 +1008,7 @@ export function createParkingUi({
         ? `，并扣当日分红贡献 ${pct(q.failCreditPenaltyRate)}`
         : '';
       const comp = Math.floor((q.baseFailureFine || q.failureFine) / 2);
-      lines.push('普通失败 ' + pct(q.failureRate) + tierText + '：你付 ' + money(q.failureFine) +
+      lines.push('普通失败 ' + pct(shownFailure) + tierText + '：你付 ' + money(q.failureFine) +
         '（车主拿 ' + money(comp) + '），冷却 ' + cdMin + ' 分钟' + creditText);
     }
     if (q.isNight || q.nightMultiplier < 1) {
@@ -1051,7 +1067,8 @@ export function createParkingUi({
             return;
           }
           if (bountyText && slot.car.ticketPenalty) bountyText.textContent = bountyDescription(slot.car.ticketPenalty);
-          reportText.textContent = reportDescription(fresh, slot.car.hiddenUntil, slot.car.driftUntil);
+          const freshCoffee = Boolean((state as { reportCoffeeActive?: boolean }).reportCoffeeActive ?? view().reportCoffeeActive ?? view().shopState.reportCoffeeActive);
+          reportText.textContent = reportDescription(fresh, slot.car.hiddenUntil, slot.car.driftUntil, freshCoffee);
         }
         const next = slot.car.ticketPenalty?.refreshInMs;
         if (($('#ticket-quote-amount') || reportText) && typeof next === 'number' && Number.isFinite(next)) delay = Math.min(delay, next + 120);
@@ -1240,7 +1257,7 @@ export function createParkingUi({
       }
       itemBar = barParts.join('');
       actions = '<footer class="parking-dialog-footer" id="vehicle-detail-actions">' +
-        '<p id="report-description" data-stage="' + quote.stage + ':' + quote.reportable + ':false">' + reportDescription(quote, car.hiddenUntil, car.driftUntil) + '</p>' +
+        '<p id="report-description" data-stage="' + quote.stage + ':' + quote.reportable + ':false">' + reportDescription(quote, car.hiddenUntil, car.driftUntil, coffeeActive) + '</p>' +
         (quote.reportable ? '<button class="dialog-action danger" id="report-confirm"' + (repCdLeftMin > 0 ? ' disabled' : '') + '>' +
           (repCdLeftMin > 0 ? '冷却中 (' + repCdLeftMin + 'm)' : '确认免费举报') + '</button>' : '') + '</footer>';
     }

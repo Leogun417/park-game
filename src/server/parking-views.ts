@@ -251,7 +251,7 @@ export function createParkingViews(services: Pick<GameServices,
           const mods = specialModsForCar(car.modelId, stink);
           car.ticketPenalty = enforcementQuote({
             bountyPrice: viewerId !== car.playerId && viewerId !== slot.ownerId && !hasShield ? bountyPrice : undefined,
-            ...modelOf(car), reporterIndex, dailyEarlyFailCount, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || 0, mods,
+            ...modelOf(car), reporterIndex, dailyEarlyFailCount, driftUsed: car.driftUntil > 0, driftCount: car.driftCount || (car.driftUntil > 0 ? 1 : 0), mods,
             nightProfile: nightReportProfile(time), parkedMs: time - car.parkedAt, boostBps: car.boostBps,
             insured: isInsured, escortDiscount: escortActiveSet.has(car.playerId),
             isPrime: isPublic || slot.index === PRIME_SLOT_INDEX

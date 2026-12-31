@@ -1263,3 +1263,107 @@ test('头号宿敌按双方损益差计算：复仇可扣减净仇恨直至销�
   assert.equal(meB.topRival.dealtFine, tkBA.fine);
   assert.equal(meB.topRival.totalFine, tkAB1.fine + rpAB.fine - tkBA.fine);
 });
+
+test('举报期望差 PRD 端到端持久化、免责券/甩尾/大肥鱼隔离、重置清零及甩尾符过期展示对齐', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-04T10:00:00+08:00') });
+  const { request, players: [a, b, c], db, adminToken, setRoll } = await game(t, { fixedRoll: 0.99 });
+  await request('admin/players/' + c.player.id + '/adjust', adminToken, { amount: 200000 });
+  const carA = (await request('cars', a.token)).cars[0];
+  const bSlot0 = (await request('slots', a.token)).slots.find(s => s.ownerId === b.player.id && s.index === 0);
+  const target = { carId: carA.id, slotId: bSlot0.id };
+
+  const resetReportEnv = async (minutesAgo) => {
+    const parked = (await request('cars', a.token)).cars.find(x => x.id === carA.id);
+    if (parked.status === 'PARKED') await request('unpark', a.token, target);
+    db.run('DELETE FROM lot_cooldowns');
+    db.run('DELETE FROM report_hides');
+    db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");
+    db.run('UPDATE reports SET createdAt = createdAt - 7200000 WHERE reporterId = ?', c.player.id);
+    await request('park', a.token, target);
+    const ts = Date.now() - minutesAgo * 60000;
+    db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ?, driftUntil = 0, driftCount = 0 WHERE id = ?', ts, ts, carA.id);
+  };
+
+  // 1) 早举报失败提升 reportLuckBps，随后落在 [baseRate, boostedRate) 区间内成功并回调运气值
+  await resetReportEnv(285);
+  const quote1 = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.report;
+  assert.equal(quote1.driftRate, 0);
+  const expectedLuckAfterFail = Math.round(10000 * 0.25 * quote1.successRate);
+  setRoll(0.99);
+  const fail1 = await request('report', c.token, target);
+  assert.equal(fail1.failed, true);
+  assert.ok(Math.abs(fail1.successRate - quote1.successRate) < 1e-9, '返回给前端的成功率不应泄露隐藏 PRD 偏移');
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, expectedLuckAfterFail);
+
+  await resetReportEnv(285);
+  const boostedRate = quote1.successRate + expectedLuckAfterFail / 10000;
+  setRoll(quote1.successRate + 0.02);
+  assert.ok(quote1.successRate + 0.02 < boostedRate);
+  const winBoosted = await request('report', c.token, target);
+  assert.ok(winBoosted.instantReward > 0);
+  const luckAfterBoostedWin = expectedLuckAfterFail - Math.round(10000 * 0.25 * (1 - quote1.successRate));
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, luckAfterBoostedWin);
+
+  // 2) 低胜率成功压低 reportLuckBps，随后落在 [dampedRate, baseRate) 区间内失败
+  db.run('UPDATE players SET reportLuckBps = 0 WHERE id = ?', c.player.id);
+  await resetReportEnv(180);
+  const qLow = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id).car.ticketPenalty.report;
+  setRoll(0.01);
+  const winLow = await request('report', c.token, target);
+  assert.ok(winLow.instantReward > 0);
+  const negativeLuck = -Math.round(10000 * 0.25 * (1 - qLow.successRate));
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, negativeLuck);
+
+  await resetReportEnv(180);
+  const dampedRate = Math.max(0.08, qLow.successRate + negativeLuck / 10000);
+  assert.ok(dampedRate < qLow.successRate - 0.02);
+  setRoll(qLow.successRate - 0.02);
+  const failDamped = await request('report', c.token, target);
+  assert.equal(failDamped.failed, true);
+
+  // 3) 执法免责券失败不涨运气值
+  const luckBeforeWaiver = db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps;
+  db.run("INSERT OR REPLACE INTO player_items (playerId, itemId, qty, lastPaidPrice) VALUES (?, 'report_waiver', 1, 0)", c.player.id);
+  await resetReportEnv(285);
+  setRoll(0.99);
+  const failWaiver = await request('report', c.token, { ...target, useWaiver: true });
+  assert.equal(failWaiver.failed, true);
+  assert.equal(failWaiver.waiverApplied, true);
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, luckBeforeWaiver);
+
+  // 4) 白天大肥鱼必成不改运气值
+  const luckBeforeBig = db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps;
+  await resetReportEnv(360);
+  setRoll(0.0);
+  const bigOk = await request('report', c.token, target);
+  assert.equal(bigOk.isBigFish, true);
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, luckBeforeBig);
+
+  // 5) 甩尾不改运气值，且 DRIFT_CHARM 过期后 /api/slots 预览与服务端 driftCount 判定一致
+  db.run('UPDATE players SET reportLuckBps = 500 WHERE id = ?', c.player.id);
+  db.run('DELETE FROM lot_cooldowns');
+  db.run('DELETE FROM report_hides');
+  db.run("DELETE FROM active_effects WHERE effectType = 'REPORT_FAIL_CD'");
+  db.run('UPDATE reports SET createdAt = createdAt - 7200000 WHERE reporterId = ?', c.player.id);
+  await request('cars/buy', a.token, { modelId: 'm01' });
+  await request('park', a.token, target);
+  db.run("INSERT INTO active_effects (id, scopeType, targetId, ownerId, effectType, payloadJson, expiresAt, createdAt) VALUES ('dc_test', 'car', ?, ?, 'DRIFT_CHARM', '{}', ?, ?)",
+    carA.id, a.player.id, Date.now() + 3600000, Date.now());
+  const tCharm = Date.now() - 240 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ?, driftUntil = 0, driftCount = 0 WHERE id = ?', tCharm, tCharm, carA.id);
+  const charmRes = await request('report', c.token, target);
+  assert.equal(charmRes.driftCharmTriggered, true);
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, 500);
+  // 模拟 30m 免疫过期后（driftUntil > 0 且 <= now，driftCount 仍为 0）切换到夜间，确认预览接口也视为已用过甩尾
+  db.run('UPDATE cars SET driftUntil = ?, driftCount = 0 WHERE id = ?', Date.now() - 1000, carA.id);
+  t.mock.timers.setTime(Date.parse('2026-01-05T02:00:00+08:00'));
+  const tNight = Date.now() - 420 * 60000;
+  db.run('UPDATE cars SET parkedAt = ?, lastSettleAt = ? WHERE id = ?', tNight, tNight, carA.id);
+  const nightSlotAfterCharm = (await request('slots', c.token)).slots.find(s => s.id === bSlot0.id);
+  assert.equal(nightSlotAfterCharm.car.ticketPenalty.report.driftRate, 0, '甩尾符过期后展示接口应与实际判定一致，不再显示雾夜隐匿/甩尾');
+
+  // 6) 管理台重置玩家清零 reportLuckBps
+  assert.notEqual(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, 0);
+  await request('admin/players/' + c.player.id + '/reset', adminToken, {});
+  assert.equal(db.get('SELECT reportLuckBps FROM players WHERE id = ?', c.player.id).reportLuckBps, 0);
+});

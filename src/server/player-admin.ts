@@ -193,7 +193,7 @@ export function createPlayerAdmin(services: Pick<GameServices,
             createStarter(player.id, time);
             db.run(`UPDATE players SET coins = 0, parkName = '', nicknameChangedAt = 0, lastLoginAt = ?, lastSeenAt = ?, lastActionAt = ?,
               unlockedModels = ?, pokedexClaimed = '', maxActiveCars = 2, valetDay = '', valetUsed = 0,
-              dailyTicketCount = 0, dailyTicketDay = '', economyIndex = 0, reportFailDay = '', reportFailCount = 0, reportCdClearedAt = 0
+              dailyTicketCount = 0, dailyTicketDay = '', economyIndex = 0, reportFailDay = '', reportFailCount = 0, reportLuckBps = 0, reportCdClearedAt = 0
               WHERE id = ?`,
             time, time, time, MODELS[0].id, player.id);
           } else {

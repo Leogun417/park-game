@@ -458,3 +458,54 @@ test('稳健/均衡夜间巡航补贴按夜间有效分钟占比计算，20:00 �
   assert.equal(temp.amount, 6000);
   assert.equal(short.amount, 0);
 });
+
+test('举报期望差 PRD 平滑与提神冰美式上限计算', () => {
+  // 零偏移保持标称成功率不变
+  const neutral = economy.applyReportPrd(0.60, 0, 0);
+  assert.equal(neutral.active, true);
+  assert.ok(Math.abs(neutral.successRate - 0.60) < 1e-9);
+  assert.ok(Math.abs(neutral.failureRate - 0.40) < 1e-9);
+
+  // 白天大肥鱼（failureRate = 0）不启用 PRD，也不改写甩尾率
+  const bigDay = economy.applyReportPrd(0.75, 0.25, 2000);
+  assert.equal(bigDay.active, false);
+  assert.equal(bigDay.successRate, 0.75);
+  assert.equal(bigDay.failureRate, 0);
+  const bigNoDrift = economy.applyReportPrd(1, 0, -2000);
+  assert.equal(bigNoDrift.active, false);
+  assert.equal(bigNoDrift.successRate, 1);
+  assert.equal(bigNoDrift.failureRate, 0);
+
+  // 60% 连败：0 -> +1500 -> +2000(封顶)，三次连续失败概率 0.40 * 0.25 * 0.20 = 2.0%
+  const luck1 = economy.nextReportLuckBps(0, 0.60, false);
+  assert.equal(luck1, 1500);
+  const prdAfter1 = economy.applyReportPrd(0.60, 0, luck1);
+  assert.ok(Math.abs(prdAfter1.successRate - 0.75) < 1e-9);
+  const luck2 = economy.nextReportLuckBps(luck1, 0.60, false);
+  assert.equal(luck2, 2000);
+  const prdAfter2 = economy.applyReportPrd(0.60, 0, luck2);
+  assert.ok(Math.abs(prdAfter2.successRate - 0.80) < 1e-9);
+  assert.ok(Math.abs((1 - 0.60) * prdAfter1.failureRate * prdAfter2.failureRate - 0.02) < 1e-9);
+
+  // 30% 成功：0 -> -1750，下次 30% 压至 12.5%
+  const winLuck1 = economy.nextReportLuckBps(0, 0.30, true);
+  assert.equal(winLuck1, -1750);
+  const damped = economy.applyReportPrd(0.30, 0, winLuck1);
+  assert.ok(Math.abs(damped.successRate - 0.125) < 1e-9);
+
+  // 免责券失败不涨运气值，防零成本垫刀
+  assert.equal(economy.nextReportLuckBps(500, 0.60, false, { waived: true }), 500);
+
+  // 上下限封顶：[-2000, +2000] bps 与条件概率 [0.08, 0.92]
+  assert.equal(economy.nextReportLuckBps(1900, 0.80, false), 2000);
+  assert.equal(economy.nextReportLuckBps(-1900, 0.20, true), -2000);
+  const lowClamped = economy.applyReportPrd(0.15, 0, -2000);
+  assert.ok(Math.abs(lowClamped.adjustedCond - 0.08) < 1e-9);
+  const highClamped = economy.applyReportPrd(0.85, 0, 2000);
+  assert.ok(Math.abs(highClamped.adjustedCond - 0.92) < 1e-9);
+
+  // 提神冰美式：+10% 且受 min(85%, (1 - driftRate) * nightSuccessCap) 封顶
+  assert.ok(Math.abs(economy.coffeeReportSuccessRate(0.50, 0, 1) - 0.60) < 1e-9);
+  assert.ok(Math.abs(economy.coffeeReportSuccessRate(0.80, 0, 1) - 0.85) < 1e-9);
+  assert.ok(Math.abs(economy.coffeeReportSuccessRate(0.45, 0.25, 0.60) - 0.45) < 1e-9);
+});
