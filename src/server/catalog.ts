@@ -12,8 +12,9 @@ export function baseIncomeForPrice(price: number) {
   return BASE_INC8H_ANCHOR * Math.pow(price / BASE_PRICE_ANCHOR, INCOME_ALPHA);
 }
 
-// 仅 m01..m26 有独立氛围特效版贴图；其余车型直接复用主图缓存，避免重复下载
+// 仅 m01..m26（不含 m15 劳斯莱斯幻影）有独立氛围特效版贴图；其余车型直接复用主图缓存，避免重复下载
 const HAS_FX_SHOWCASE = new Set(Array.from({ length: 26 }, (_, i) => 'm' + String(i + 1).padStart(2, '0')));
+HAS_FX_SHOWCASE.delete('m15');
 
 // 全公式驱动 36 款车型（全部新价 >= 旧价确保线上零资产缩水，未来追加 T8+ 只需往后加行）
 function car(id: string, name: string, tier: number, style: keyof typeof CAR_STYLES, price: number, imgVer = '') {
