@@ -59,6 +59,12 @@ async function game(t) {
 }
 
 test('每日热门商圈与 1 号黄金旺位倍率叠加（1.00× / 1.15× / 1.25× / 1.44×）', async t => {
+  // 固定到日间 18:00（前推 8h 为 10:00），避免 00:00-08:00 夜间巡航加成干扰纯商圈/旺位倍率断言
+  const fixedNow = Date.parse('2026-12-15T18:00:00+08:00');
+  const origDateNow = Date.now;
+  Date.now = () => fixedNow;
+  t.after(() => { Date.now = origDateNow; });
+
   const { request, players, db } = await game(t);
   const viewer = players[0];
   const slotsRes = await request('slots', viewer.token);

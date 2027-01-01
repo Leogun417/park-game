@@ -76,6 +76,12 @@ function insertLedger(db, playerId, id, type, amount, createdAt) {
 }
 
 test('流水时段查询：今日/昨日精确命中、summary 全窗聚合、旧无参调用轻量', async t => {
+  // 固定到月中午间，避免每月 1 号 monthStart === todayStart 导致 lp_c 落入「今日」窗口
+  const fixedNow = Date.parse('2026-12-15T12:00:00+08:00');
+  const origDateNow = Date.now;
+  Date.now = () => fixedNow;
+  t.after(() => { Date.now = origDateNow; });
+
   const { request, player, db } = await game(t);
   const now = Date.now();
   const todayStart = beijingDayStartMs(now);
